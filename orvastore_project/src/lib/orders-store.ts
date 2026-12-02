@@ -49,13 +49,13 @@ const globalForOrders = globalThis as unknown as GlobalOrdersStorage;
 
 function getFallbackFilePath(): string {
   const cwd = process.cwd();
-  // Check if running in next-shadcn-admin-dashboard-baseui-main
+  // Check if running in orvastore_project
   const candidate1 = path.join(cwd, 'src', 'data', 'fallback-orders.json');
   if (fs.existsSync(candidate1)) {
     return candidate1;
   }
   // Check if running from workspace root
-  const candidate2 = path.join(cwd, 'next-shadcn-admin-dashboard-baseui-main', 'src', 'data', 'fallback-orders.json');
+  const candidate2 = path.join(cwd, 'orvastore_project', 'src', 'data', 'fallback-orders.json');
   if (fs.existsSync(candidate2)) {
     return candidate2;
   }
@@ -63,7 +63,7 @@ function getFallbackFilePath(): string {
   if (fs.existsSync(path.join(cwd, 'src', 'data'))) {
     return candidate1;
   }
-  if (fs.existsSync(path.join(cwd, 'next-shadcn-admin-dashboard-baseui-main', 'src', 'data'))) {
+  if (fs.existsSync(path.join(cwd, 'orvastore_project', 'src', 'data'))) {
     return candidate2;
   }
   return candidate1;
