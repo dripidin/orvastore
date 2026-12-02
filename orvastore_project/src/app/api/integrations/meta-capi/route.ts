@@ -1,0 +1,93 @@
+import { type NextRequest, NextResponse } from "next/server";
+
+import { getVerifiedAdminSession } from "@/lib/auth/admin-auth";
+import {
+  claimAndFlushMetaCapiOutbox,
+  getServerMetaConfig,
+  listMetaOutboxEvents,
+  retryMetaOutboxEvent,
+} from "@/lib/integrations/meta/capi-service";
+
+export const dynamic = "force-dynamic";
+
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, private",
+  Pragma: "no-cache",
+};
+
+function jsonNoStore(body: Record<string, unknown>, status = 200) {
+  return NextResponse.json(body, { status, headers: NO_STORE_HEADERS });
+}
+
+async function authorizeAdmin(request: NextRequest) {
+  const session = await getVerifiedAdminSession(request);
+  if (!session?.sid) {
+    return jsonNoStore({ success: false, error: "Unauthorized: Valid admin session required" }, 401);
+  }
+  if (session.role !== "admin") {
+    return jsonNoStore({ success: false, error: "Forbidden: Admin role required" }, 403);
+  }
+  return null;
+}
+
+export async function GET(request: NextRequest) {
+  const denied = await authorizeAdmin(request);
+  if (denied) return denied;
+
+  const rawLimit = Number(request.nextUrl.searchParams.get("limit") ?? 20);
+  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, Math.floor(rawLimit))) : 20;
+
+  const [events, config] = await Promise.all([listMetaOutboxEvents(limit), getServerMetaConfig()]);
+
+  return jsonNoStore({
+    success: true,
+    events,
+    configSummary: {
+      pixelId: config.pixelId,
+      hasCapiToken: config.hasCapiToken,
+      capiTokenMask: config.capiTokenMask,
+      apiVersion: config.apiVersion,
+      usdToDzdRate: config.usdToDzdRate,
+      capiEnabled: config.capiEnabled,
+      isDemoMode: config.isDemoMode,
+    },
+  });
+}
+
+export async function POST(request: NextRequest) {
+  const denied = await authorizeAdmin(request);
+  if (denied) return denied;
+
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== "object") {
+    return jsonNoStore({ success: false, error: "Invalid JSON request body." }, 400);
+  }
+
+  const action = typeof body.action === "string" ? body.action.trim() : "";
+
+  if (action === "retry") {
+    const id = typeof body.id === "string" ? body.id.trim() : "";
+    if (!id) {
+      return jsonNoStore({ success: false, error: "Outbox event id is required." }, 400);
+    }
+
+    const result = await retryMetaOutboxEvent(id);
+    const status = result.error === "Outbox event not found." ? 404 : 200;
+    return jsonNoStore(
+      {
+        success: result.success,
+        alreadySent: result.alreadySent ?? false,
+        error: result.error,
+        event: result.event,
+      },
+      status,
+    );
+  }
+
+  if (action === "flush") {
+    const flushResult = await claimAndFlushMetaCapiOutbox({ limit: 25, timeBudgetMs: 12_000 });
+    return jsonNoStore({ success: true, flushResult });
+  }
+
+  return jsonNoStore({ success: false, error: "Unsupported action. Expected 'retry' or 'flush'." }, 400);
+}

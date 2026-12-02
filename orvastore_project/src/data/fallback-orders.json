@@ -1,0 +1,126 @@
+[
+  {
+    "id": "fallback-046a1bb2-8d26-4381-b14d-2ae34b5e540e",
+    "orderNumber": "REROUTE-PACK2-PUSHED-01-101",
+    "customerName": "Amine Reroute",
+    "customerPhone": "0770998877",
+    "customerPhone2": null,
+    "wilayaCode": 16,
+    "wilayaName": "Alger",
+    "communeName": "Hydra",
+    "deliveryType": "DOMICILE",
+    "deliveryAddress": "Rue 2",
+    "packId": "PACK2",
+    "productName": "Pack 2",
+    "productPrice": 12950,
+    "shippingFee": 500,
+    "totalPayable": 13450,
+    "status": "PENDING",
+    "originHub": "BISKRA_07",
+    "createdAt": "2026-12-02T20:00:53.196Z",
+    "remarks": [
+      {
+        "event": "ORDER_CONVERSION",
+        "switch_status": "switched",
+        "conversion_sequence": 101,
+        "timestamp_utc": "2026-12-02T20:00:53.196Z",
+        "operator": "Admin",
+        "reason": "Customer redirect",
+        "childOrderId": "REROUTE-PACK2-PUSHED-01-101",
+        "redex_tracking_code": null,
+        "maj_pushed": false,
+        "compact_maj": "SWITCH -> Amine Reroute | Tel: 0770998877 | W16 Hydra (DOM) | COD: 13450 DA | Ref: PACK2-PUSHED-01",
+        "override_applied": true,
+        "diff": {
+          "customer": {
+            "from": "Nabil Cherif",
+            "to": "Amine Reroute"
+          },
+          "phone": {
+            "from": "0661234567",
+            "to": "0770998877"
+          },
+          "wilaya": {
+            "from": "Alger",
+            "to": "Alger"
+          },
+          "commune": {
+            "from": "Kouba",
+            "to": "Hydra"
+          },
+          "shippingFee": {
+            "from": 500,
+            "to": 500
+          },
+          "total": {
+            "from": 13450,
+            "to": 13450
+          }
+        }
+      }
+    ],
+    "isSwitched": true,
+    "sourceOrderId": "ce5e46fa-3600-43f8-9788-919d274cb04d",
+    "metadata": {
+      "sourceOrderId": "ce5e46fa-3600-43f8-9788-919d274cb04d",
+      "sourceOrderNumber": "PACK2-PUSHED-01",
+      "packId": "PACK2",
+      "source": "order_reroute_action"
+    }
+  },
+  {
+    "id": "ORD-ADV-INJECT-001",
+    "orderNumber": "ORD-ADV-INJECT-001",
+    "customerName": "Attacker Malicious",
+    "customerPhone": "0555123456",
+    "wilaya": "16 - Alger",
+    "commune": "Bab El Oued",
+    "address": "Test Rue 1",
+    "status": "PUSHED",
+    "items": [
+      {
+        "name": "Pack ORVA",
+        "quantity": 1,
+        "unitPrice": 4500
+      }
+    ],
+    "total": 4500,
+    "createdAt": "2026-12-02T19:52:26.138Z",
+    "in_redex": true,
+    "redexTrackingId": "EC-ADV-CHALLENGE-01",
+    "redex_tracking_id": "EC-ADV-CHALLENGE-01",
+    "redex_tracking_code": "EC-ADV-CHALLENGE-01",
+    "tracking_code": "EC-ADV-CHALLENGE-01",
+    "carrier_status": "prete_a_expedier",
+    "carrier_status_ar": "جاهز للإرسال",
+    "courier_status": "prete_a_expedier",
+    "courier_status_ar": "جاهز للإرسال (Prêt à expédier)",
+    "courier_location_stage": "in_transit"
+  },
+  {
+    "id": "ORV-TEST-NAME-1",
+    "orderNumber": "ORV-TEST-NAME-1",
+    "customerName": "عبد القادر بن صالح",
+    "customerPhone": "0550123456",
+    "customerPhone2": null,
+    "wilayaCode": 16,
+    "wilayaName": "",
+    "communeName": "Bab Ezzouar",
+    "deliveryType": "DOMICILE",
+    "deliveryAddress": "Bab Ezzouar — Alger",
+    "packId": "custom",
+    "productName": "Pack ORVA",
+    "productPrice": 5000,
+    "shippingFee": 0,
+    "totalPayable": 5000,
+    "status": "PUSHED",
+    "originHub": "BISKRA_07",
+    "createdAt": "2026-12-02T19:55:06.874Z",
+    "remarks": [],
+    "in_redex": true,
+    "redex_tracking_code": "RDX-NAME-V9Q0Z9",
+    "tracking_code": "RDX-NAME-V9Q0Z9",
+    "carrier_status": "prete_a_expedier",
+    "carrier_status_ar": "جاهز للإرسال"
+  }
+]

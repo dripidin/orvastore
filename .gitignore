@@ -28,7 +28,7 @@ scratch/
 !.env.example
 !.env.production.example
 hostinger-media/bridge-auth.php
-next-shadcn-admin-dashboard-baseui-main/public/uploads/
+orvastore_project/public/uploads/
 *.pem
 *.key
 

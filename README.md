@@ -41,7 +41,7 @@
 
 ```
 Orvastore/
-├── next-shadcn-admin-dashboard-baseui-main/   # Main Next.js 16 application
+├── orvastore_project/                         # Main Next.js application
 │   ├── src/
 │   │   ├── app/                               # App Router (Storefront + Dashboard)
 │   │   │   ├── (storefront)/                  # /, /pack1, /pack2, /pack3, /checkout
@@ -82,7 +82,7 @@ Orvastore/
 
 1. Navigate to the Next.js application directory:
    ```bash
-   cd next-shadcn-admin-dashboard-baseui-main
+   cd orvastore_project
    ```
 
 2. Install dependencies:

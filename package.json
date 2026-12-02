@@ -4,10 +4,10 @@
   "private": true,
   "description": "ORVA Production COD E-Commerce & Admin Platform",
   "scripts": {
-    "dev": "npm --prefix next-shadcn-admin-dashboard-baseui-main run dev",
-    "build": "npm --prefix next-shadcn-admin-dashboard-baseui-main run build",
-    "test:e2e": "npm --prefix next-shadcn-admin-dashboard-baseui-main run test:e2e",
-    "tsc": "npm --prefix next-shadcn-admin-dashboard-baseui-main run tsc"
+    "dev": "npm --prefix orvastore_project run dev",
+    "build": "npm --prefix orvastore_project run build",
+    "test:e2e": "npm --prefix orvastore_project run test:e2e",
+    "tsc": "npm --prefix orvastore_project run tsc"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1"
