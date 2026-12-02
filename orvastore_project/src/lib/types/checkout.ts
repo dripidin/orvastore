@@ -30,6 +30,7 @@ export interface CodOrderSubmission {
   fbAdsetId?: string;
   fbAdId?: string;
   fbclid?: string;
+  fbc?: string;
   utmCampaign?: string;
   attributionSource?: string;
   fbp?: string;
@@ -218,7 +219,15 @@ export const codOrderSubmissionSchema = z
     fbCampaignId: z.string().trim().max(255).optional(),
     fbAdsetId: z.string().trim().max(255).optional(),
     fbAdId: z.string().trim().max(255).optional(),
-    fbclid: z.string().trim().max(255).optional(),
+    fbclid: z.string().trim().max(2048).optional(),
+    fbc: z
+      .string()
+      .trim()
+      .max(2048)
+      .refine((val) => !val || /^fb\.\d+\.\d+\..+$/.test(val), {
+        message: "Format fbc invalide",
+      })
+      .optional(),
     utmCampaign: z.string().trim().max(255).optional(),
     attributionSource: z.string().trim().max(100).optional(),
     fbp: z

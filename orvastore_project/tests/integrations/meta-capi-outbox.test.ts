@@ -37,6 +37,7 @@ import {
   generateSessionToken,
   SESSION_COOKIE_NAME,
 } from "../../src/lib/auth/admin-auth";
+import { __testResetDatabaseInstance, __testSetDatabaseClient } from "../../src/lib/db";
 import {
   claimAndFlushMetaCapiOutbox,
   DEFAULT_META_API_VERSION,
@@ -61,7 +62,6 @@ import {
   splitNameForMeta,
 } from "../../src/lib/integrations/meta/hashing";
 import { processNormalizedTikTokLead } from "../../src/lib/integrations/tiktok/leads";
-import { __testResetDatabaseInstance, __testSetDatabaseClient } from "../../src/lib/db";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -618,6 +618,32 @@ async function main() {
         assert.deepEqual(userData.country, [sha256Hex("dz")]);
         assert.equal(userData.fbc, expectedFbc);
         assert.equal(userData.fbp, "fb.1.1700000000000.987654321");
+
+        // Regression: Meta Ads >320-char mixed-case fbclid & _fbc must NEVER be truncated or lowercased
+        const longFbclid = `PAZXh0bgNhZW0BMABhZGlk.${"MixedCaseToken_0123456789-XYZ_".repeat(11)}END`;
+        assert.ok(longFbclid.length > 320);
+        const longFbc = `fb.1.1733170000000.${longFbclid}`;
+        assert.equal(buildMetaFbc(longFbclid, createdAt), `fb.1.${Date.parse(createdAt)}.${longFbclid}`);
+        const longUserData = buildMetaUserData({
+          phone: "0550123456",
+          fullName: "Karim Ben Ali",
+          externalId: "PACK1-999999",
+          fbc: longFbc,
+          fbclid: longFbclid,
+          createdAt,
+        });
+        assert.equal(longUserData.fbc, longFbc);
+        // Recovery if stored fbc had old truncation while full fbclid is preserved
+        const truncatedFbc = longFbc.slice(0, 255);
+        const recoveredUserData = buildMetaUserData({
+          phone: "0550123456",
+          fullName: "Karim Ben Ali",
+          externalId: "PACK1-999998",
+          fbc: truncatedFbc,
+          fbclid: longFbclid,
+          createdAt,
+        });
+        assert.equal(recoveredUserData.fbc, longFbc);
         const udSerialized = JSON.stringify(userData);
         assert.equal(udSerialized.includes("0550123456"), false);
         assert.equal(udSerialized.includes("Karim"), false);

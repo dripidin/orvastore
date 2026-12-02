@@ -54,6 +54,20 @@ async function runTests() {
     'Formats Meta CAPI fbc from raw fbclid'
   );
 
+  // Regression: >320-char mixed-case & dotted fbclid values are preserved verbatim (never truncated/lowercased)
+  const longFbclid = `IwZXh0bgNhZW0CMTAAAR.${'AbCdEfGhIjKlMnOpQrStUvWxYz_0123456789-'.repeat(8)}End`;
+  const longParsed = parseAttributionFromUrl(`?fbclid=${encodeURIComponent(longFbclid)}&utm_source=facebook`, {
+    nowMs: 1733170000123,
+  });
+  verify(longParsed?.fbclid === longFbclid, 'Preserves full >320-char mixed-case fbclid from URL without truncation');
+  verify(longParsed?.fbc === `fb.1.1733170000123.${longFbclid}`, 'Formats full fbc with landing timestamp & exact fbclid');
+
+  const dottedCookieParsed = parseAttributionFromUrl('?utm_source=facebook', {
+    cookieString: `_fbc=fb.1.1733170000000.${longFbclid}`,
+  });
+  verify(dottedCookieParsed?.fbclid === longFbclid, 'Extracts full dotted >320-char fbclid from _fbc cookie verbatim');
+  verify(dottedCookieParsed?.fbc === `fb.1.1733170000000.${longFbclid}`, 'Preserves full _fbc cookie verbatim');
+
   console.log('\n── 2. Checkout Persistence & Pre-Migration Metadata Fallback ──');
   const db = new DatabaseSync(':memory:');
   db.exec(`

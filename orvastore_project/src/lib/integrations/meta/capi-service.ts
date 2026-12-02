@@ -13,9 +13,15 @@
  * SERVER-ONLY MODULE: Never import into Client Components.
  */
 
+import {
+  getDatabaseClient,
+  isDatabaseConfigured,
+  type Json,
+  type MetaConversionEvent,
+  type MetaOutboxStatus,
+} from "@/lib/db";
 import { getStoredFallbackOrders } from "@/lib/orders-store";
 import { fallbackSettingsStore } from "@/lib/settings/settings-store";
-import { getDatabaseClient, isDatabaseConfigured, type Json, type MetaConversionEvent, type MetaOutboxStatus } from "@/lib/db";
 
 import { buildMetaUserData, convertDzdToUsd, type MetaUserData, sanitizeEventSourceUrl, sha256Hex } from "./hashing";
 import crypto from "node:crypto";
@@ -1112,6 +1118,7 @@ export async function onOrderStatusChangedMetaCapi(
   const createdAt = (order.createdAt ?? order.created_at) as string | Date | number | null | undefined;
   const metadata = asRecord(order.metadata);
   const metadataAttribution = asRecord(metadata.attribution);
+  const metaTelemetry = asRecord(metadata.metaTelemetry);
 
   const userData = buildMetaUserData({
     phone: asNullableString(order.customerPhone ?? order.customer_phone ?? order.phone),
@@ -1122,8 +1129,8 @@ export async function onOrderStatusChangedMetaCapi(
     country: "dz",
     externalId: orderNumber,
     fbp: asNullableString(order.fbp),
-    fbc: asNullableString(order.fbc),
-    fbclid: asNullableString(order.fbclid ?? metadataAttribution.fbclid),
+    fbc: asNullableString(order.fbc ?? metadataAttribution.fbc ?? metaTelemetry.fbc),
+    fbclid: asNullableString(order.fbclid ?? metadataAttribution.fbclid ?? metaTelemetry.fbclid),
     createdAt,
     clientIpAddress: asNullableString(order.clientIp ?? order.client_ip),
     clientUserAgent: asNullableString(order.clientUserAgent ?? order.client_user_agent),

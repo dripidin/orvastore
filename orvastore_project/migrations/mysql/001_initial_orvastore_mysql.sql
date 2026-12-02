@@ -171,7 +171,7 @@ CREATE TABLE IF NOT EXISTS orders (
     fb_campaign_id VARCHAR(128) NULL,
     fb_adset_id VARCHAR(128) NULL,
     fb_ad_id VARCHAR(128) NULL,
-    fbclid VARCHAR(255) NULL,
+    fbclid TEXT NULL,
     fbp VARCHAR(255) NULL,
     utm_campaign VARCHAR(191) NULL,
     attribution_source VARCHAR(100) NULL DEFAULT 'direct',
@@ -800,7 +800,7 @@ CREATE TABLE IF NOT EXISTS site_settings (
     CONSTRAINT chk_site_settings_singleton CHECK (id = 1)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE OR REPLACE VIEW public_site_settings AS
+CREATE OR REPLACE SQL SECURITY INVOKER VIEW public_site_settings AS
 SELECT
     brand_name,
     brand_name_ar,

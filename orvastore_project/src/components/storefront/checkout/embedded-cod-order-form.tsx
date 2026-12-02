@@ -45,6 +45,7 @@ interface RawCommune {
 import {
   captureAttributionFromUrl,
   getStoredAttribution,
+  readFbcFromCookie,
   readFbpFromCookie,
 } from "@/lib/analytics/attribution-tracker";
 import { trackMetaInitiateCheckout } from "@/lib/analytics/meta-pixel";
@@ -268,6 +269,7 @@ export function EmbeddedCodOrderForm({
 
     const attribution = captureAttributionFromUrl() ?? getStoredAttribution();
     const fbp = attribution?.fbp ?? readFbpFromCookie();
+    const fbc = attribution?.fbc ?? readFbcFromCookie();
     const cleanSourceUrl =
       typeof window !== "undefined" && window.location?.origin && window.location.origin !== "null"
         ? `${window.location.origin}${window.location.pathname}`
@@ -294,6 +296,7 @@ export function EmbeddedCodOrderForm({
       fbAdsetId: attribution?.fbAdsetId,
       fbAdId: attribution?.fbAdId,
       fbclid: attribution?.fbclid,
+      fbc,
       fbp,
       sourceUrl: cleanSourceUrl,
       utmCampaign: attribution?.utmCampaign,

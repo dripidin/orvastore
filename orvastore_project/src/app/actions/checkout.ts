@@ -237,7 +237,8 @@ function stripUrlQueryAndHash(raw?: string | null): string | undefined {
 async function captureMetaRequestTelemetry(
   validatedSourceUrl?: string,
   validatedFbp?: string,
-  validatedFbclid?: string
+  validatedFbclid?: string,
+  validatedFbc?: string
 ): Promise<{
   fbp?: string;
   fbc?: string;
@@ -247,8 +248,11 @@ async function captureMetaRequestTelemetry(
   eventSourceUrl?: string;
 }> {
   let fbp = validatedFbp?.trim() || undefined;
-  let fbc: string | undefined;
-  let fbclid = validatedFbclid?.trim() || undefined;
+  let fbc: string | undefined =
+    validatedFbc?.trim() && FBC_COOKIE_REGEX.test(validatedFbc.trim())
+      ? validatedFbc.trim().slice(0, 2048)
+      : undefined;
+  let fbclid = validatedFbclid?.trim() ? validatedFbclid.trim().slice(0, 2048) : undefined;
   let clientIp: string | undefined;
   let clientUserAgent: string | undefined;
   let refererUrl: string | undefined;
@@ -284,12 +288,24 @@ async function captureMetaRequestTelemetry(
       }
       const cookieFbc = cookieStore.get('_fbc')?.value?.trim();
       if (cookieFbc && FBC_COOKIE_REGEX.test(cookieFbc)) {
-        fbc = cookieFbc.slice(0, 255);
+        const cleanCookieFbc = cookieFbc.slice(0, 2048);
+        const parts = cleanCookieFbc.split('.');
+        const cookieFbclid = parts.length >= 4 ? parts.slice(3).join('.').trim().slice(0, 2048) : '';
         if (!fbclid) {
-          const parts = cookieFbc.split('.');
-          if (parts.length >= 4 && parts[3]) {
-            fbclid = parts.slice(3).join('.').trim().slice(0, 255);
+          fbc = cleanCookieFbc;
+          if (cookieFbclid) fbclid = cookieFbclid;
+        } else if (cookieFbclid === fbclid || !fbc) {
+          // Only adopt cookie _fbc when it matches current fbclid (or preserves a longer unmodified fbclid)
+          if (cookieFbclid === fbclid) {
+            fbc = cleanCookieFbc;
           }
+        }
+      }
+      // If client supplied _fbc for a different stale ad click than current fbclid, let buildMetaFbc synthesize from fresh fbclid
+      if (fbc && fbclid) {
+        const fbcSuffix = fbc.split('.').slice(3).join('.').trim();
+        if (fbcSuffix && fbcSuffix !== fbclid) {
+          fbc = undefined;
         }
       }
     } catch {
@@ -551,7 +567,8 @@ async function executeCodOrderSubmission(
     const telemetry = await captureMetaRequestTelemetry(
       validated.sourceUrl,
       validated.fbp,
-      validated.fbclid
+      validated.fbclid,
+      validated.fbc
     );
     const orderCreatedAt = new Date().toISOString();
 
@@ -626,7 +643,14 @@ async function executeCodOrderSubmission(
         metadata: {
           packId: validated.packId,
           productName: validated.productName,
-          attribution: attributionPayload,
+          attribution: {
+            ...attributionPayload,
+            ...(telemetry.fbc ? { fbc: telemetry.fbc } : {}),
+          },
+          metaTelemetry: {
+            fbc: telemetry.fbc ?? null,
+            fbclid: telemetry.fbclid ?? null,
+          },
           wilayaRisk: {
             warningTriggered: wilayaRisk.warningTriggered,
             deliveryRatePct: wilayaRisk.deliveryRatePct,

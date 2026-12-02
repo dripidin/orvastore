@@ -229,15 +229,15 @@ function resolveTimestampMs(value?: string | Date | number | null): number {
   return Date.now();
 }
 
-/** Builds Meta `fbc` (`fb.1.<unix_ms>.<fbclid>`) anchored to order creation time. */
+/** Builds Meta `fbc` (`fb.1.<unix_ms>.<fbclid>`) without lowercasing or truncating real fbclid values. */
 export function buildMetaFbc(
   fbclidOrFbc?: string | null,
   createdAt?: string | Date | number | null,
 ): string | undefined {
   const clean = String(fbclidOrFbc ?? "").trim();
   if (!clean) return undefined;
-  if (FBC_REGEX.test(clean)) return clean.slice(0, 255);
-  return `fb.1.${resolveTimestampMs(createdAt)}.${clean.slice(0, 220)}`;
+  if (FBC_REGEX.test(clean)) return clean.slice(0, 2048);
+  return `fb.1.${resolveTimestampMs(createdAt)}.${clean.slice(0, 2000)}`;
 }
 
 function normalizeClientIp(raw?: string | null): string | undefined {
@@ -288,10 +288,20 @@ export function buildMetaUserData(input: MetaUserDataInput): MetaUserData {
   }
 
   const explicitFbc = String(input.fbc ?? "").trim();
-  const fbc =
-    explicitFbc && FBC_REGEX.test(explicitFbc)
-      ? explicitFbc.slice(0, 255)
-      : buildMetaFbc(input.fbclid, input.createdAt);
+  const cleanFbclid = String(input.fbclid ?? "").trim();
+  let fbc: string | undefined;
+  if (explicitFbc && FBC_REGEX.test(explicitFbc)) {
+    const parts = explicitFbc.split(".");
+    const cookieFbclid = parts.slice(3).join(".");
+    // If the stored _fbc suffix was truncated compared to full fbclid, keep original timestamp + full fbclid
+    if (cleanFbclid && cleanFbclid.length > cookieFbclid.length && cleanFbclid.startsWith(cookieFbclid)) {
+      fbc = `${parts.slice(0, 3).join(".")}.${cleanFbclid.slice(0, 2000)}`;
+    } else {
+      fbc = explicitFbc.slice(0, 2048);
+    }
+  } else {
+    fbc = buildMetaFbc(cleanFbclid, input.createdAt);
+  }
   if (fbc) {
     userData.fbc = fbc;
   }

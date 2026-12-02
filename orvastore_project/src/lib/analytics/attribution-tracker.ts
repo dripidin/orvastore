@@ -16,6 +16,7 @@ export interface OrderAttribution {
   fbAdsetId?: string;
   fbAdId?: string;
   fbclid?: string;
+  fbc?: string;
   fbp?: string;
   utmCampaign?: string;
   utmSource?: string;
@@ -28,15 +29,35 @@ export interface OrderAttribution {
 }
 
 const FBP_COOKIE_REGEX = /^fb\.\d+\.\d+\.[A-Za-z0-9_-]+$/;
+const FBC_COOKIE_REGEX = /^fb\.\d+\.\d+\..+$/;
+const MAX_CLICK_ID_LENGTH = 2048;
 
 function readCleanParam(params: URLSearchParams, ...keys: string[]): string | undefined {
+  return readParamWithLimit(params, 255, ...keys);
+}
+
+function readParamWithLimit(params: URLSearchParams, maxLen: number, ...keys: string[]): string | undefined {
   for (const key of keys) {
     const val = params.get(key)?.trim();
     if (val && !val.startsWith("{{")) {
-      return val.slice(0, 255);
+      return val.slice(0, maxLen);
     }
   }
   return undefined;
+}
+
+/** Extracts Meta browser `_fbc` cookie verbatim if present and matching Meta's format. */
+export function readFbcFromCookie(cookieString?: string): string | undefined {
+  const source = cookieString ?? (typeof document !== "undefined" ? document.cookie : "");
+  if (!source) return undefined;
+  const match = source.match(/(?:^|;\s*)_fbc=([^;]+)/);
+  if (!match) return undefined;
+  try {
+    const value = decodeURIComponent(match[1]).trim();
+    return FBC_COOKIE_REGEX.test(value) ? value.slice(0, MAX_CLICK_ID_LENGTH) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Extracts Meta browser `_fbp` cookie safely if present and matching Meta's format. */
@@ -66,14 +87,14 @@ export function buildCleanLandingUrl(rawUrl?: string | null): string | undefined
   }
 }
 
-/** Extracts fbclid from browser `_fbc` cookie if present (format: fb.1.<ts>.<fbclid>). */
+/** Extracts full fbclid from browser `_fbc` cookie if present (format: fb.1.<ts>.<fbclid>). */
 export function readFbclidFromCookie(cookieString?: string): string | undefined {
-  const source = cookieString ?? (typeof document !== "undefined" ? document.cookie : "");
-  if (!source) return undefined;
-  const match = source.match(/(?:^|;\s*)_fbc=([^;]+)/);
-  if (!match) return undefined;
-  const parts = decodeURIComponent(match[1]).split(".");
-  return parts.length >= 4 && parts[3] ? parts[3].trim() : undefined;
+  const fbc = readFbcFromCookie(cookieString);
+  if (!fbc) return undefined;
+  const parts = fbc.split(".");
+  if (parts.length < 4) return undefined;
+  const extracted = parts.slice(3).join(".").trim();
+  return extracted ? extracted.slice(0, MAX_CLICK_ID_LENGTH) : undefined;
 }
 
 /** Converts a raw fbclid into Meta CAPI `fbc` format (`fb.1.<unix_ms>.<fbclid>`). */
@@ -143,7 +164,15 @@ export function parseAttributionFromUrl(
   const fbCampaignId = readCleanParam(params, "fb_campaign_id", "campaign_id", "utm_id");
   const fbAdsetId = readCleanParam(params, "fb_adset_id", "adset_id");
   const fbAdId = readCleanParam(params, "fb_ad_id", "ad_id");
-  const fbclid = readCleanParam(params, "fbclid") ?? readFbclidFromCookie(options?.cookieString);
+  const urlFbclid = readParamWithLimit(params, MAX_CLICK_ID_LENGTH, "fbclid");
+  const cookieFbc = readFbcFromCookie(options?.cookieString);
+  const cookieFbclid = readFbclidFromCookie(options?.cookieString);
+  const fbclid = urlFbclid ?? cookieFbclid;
+  const nowMs = options?.nowMs ?? Date.now();
+  let fbc = cookieFbc;
+  if (urlFbclid) {
+    fbc = cookieFbc?.endsWith(`.${urlFbclid}`) ? cookieFbc : buildFbcFromFbclid(urlFbclid, nowMs);
+  }
   const fbp = readFbpFromCookie(options?.cookieString);
   const ttclid = readCleanParam(params, "ttclid");
   const gclid = readCleanParam(params, "gclid");
@@ -179,12 +208,12 @@ export function parseAttributionFromUrl(
     return null;
   }
 
-  const nowMs = options?.nowMs ?? Date.now();
   return {
     fbCampaignId,
     fbAdsetId,
     fbAdId,
     fbclid,
+    fbc,
     fbp,
     utmCampaign,
     utmSource,
@@ -223,6 +252,7 @@ export function captureAttributionFromUrl(
   const existing = getStoredAttribution();
   const cookieString = typeof document !== "undefined" ? document.cookie : "";
   const currentFbp = readFbpFromCookie(cookieString);
+  const currentFbc = readFbcFromCookie(cookieString);
   const cleanLandingPath = (landingPathOverride ?? window.location.pathname).split("?")[0].split("#")[0] || "/";
   const origin = window.location?.origin && window.location.origin !== "null" ? window.location.origin : "";
   const currentLandingUrl = buildCleanLandingUrl(origin ? `${origin}${cleanLandingPath}` : undefined);
@@ -235,14 +265,18 @@ export function captureAttributionFromUrl(
   });
 
   if (!parsed) {
-    // Keep any previous non-expired ad click attribution; refresh fbp/landingUrl if newly available.
+    // Keep any previous non-expired ad click attribution; refresh fbp/fbc/landingUrl if newly available.
     if (existing) {
       const nextFbp = currentFbp ?? existing.fbp;
+      const nextFbc =
+        existing.fbc ??
+        (currentFbc && (!existing.fbclid || currentFbc.endsWith(`.${existing.fbclid}`)) ? currentFbc : undefined);
       const nextLandingUrl = existing.landingUrl ?? currentLandingUrl;
-      if (nextFbp !== existing.fbp || nextLandingUrl !== existing.landingUrl) {
+      if (nextFbp !== existing.fbp || nextFbc !== existing.fbc || nextLandingUrl !== existing.landingUrl) {
         const refreshed: OrderAttribution = {
           ...existing,
           fbp: nextFbp,
+          fbc: nextFbc,
           landingUrl: nextLandingUrl,
         };
         try {
@@ -257,6 +291,7 @@ export function captureAttributionFromUrl(
     const direct: OrderAttribution = {
       attributionSource: "direct",
       fbp: currentFbp,
+      fbc: currentFbc,
       landingPath: cleanLandingPath,
       landingUrl: currentLandingUrl,
       capturedAt: new Date().toISOString(),
@@ -271,11 +306,17 @@ export function captureAttributionFromUrl(
   }
 
   const sameSource = existing && existing.attributionSource === parsed.attributionSource;
+  const mergedFbclid = parsed.fbclid ?? (sameSource ? existing?.fbclid : undefined);
+  const mergedFbc =
+    parsed.fbc ??
+    (currentFbc && (!mergedFbclid || currentFbc.endsWith(`.${mergedFbclid}`)) ? currentFbc : undefined) ??
+    (sameSource ? existing?.fbc : undefined);
   const merged: OrderAttribution = {
     fbCampaignId: parsed.fbCampaignId ?? (sameSource ? existing?.fbCampaignId : undefined),
     fbAdsetId: parsed.fbAdsetId ?? (sameSource ? existing?.fbAdsetId : undefined),
     fbAdId: parsed.fbAdId ?? (sameSource ? existing?.fbAdId : undefined),
-    fbclid: parsed.fbclid ?? (sameSource ? existing?.fbclid : undefined),
+    fbclid: mergedFbclid,
+    fbc: mergedFbc,
     fbp: parsed.fbp ?? currentFbp ?? existing?.fbp,
     utmCampaign: parsed.utmCampaign ?? (sameSource ? existing?.utmCampaign : undefined),
     utmSource: parsed.utmSource ?? (sameSource ? existing?.utmSource : undefined),
