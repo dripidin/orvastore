@@ -622,7 +622,7 @@ function sanitizeErrorMessage(raw: unknown): string {
 }
 
 interface OutboxEnqueueInput {
-  eventName: "Lead" | "Purchase";
+  eventName: "Lead" | "Purchase" | "OrderDelivered";
   eventId: string;
   orderNumber: string;
   pixelId: string;
@@ -1104,6 +1104,9 @@ export async function onOrderStatusChangedMetaCapi(
   }
 
   const order = await resolveOrderForStatusChange(input.orderId, input.orderSnapshot);
+  if (order.is_spam === true || order.is_spam === 1 || order.isSpam === true) {
+    return { enqueued: false, skipped: true, reason: "spam_quarantined" };
+  }
   if (isTikTokLeadGenOrder(order)) {
     return { enqueued: false, skipped: true, reason: "tiktok_lead_gen_excluded" };
   }
@@ -1159,6 +1162,116 @@ export async function onOrderStatusChangedMetaCapi(
       eventSourceUrl,
       userData,
       customData,
+      testEventCode: config.testEventCode || undefined,
+    },
+    config,
+    options,
+  );
+}
+
+/**
+ * Enqueues and best-effort dispatches a verified actual delivery signal (`OrderDelivered`,
+ * `delivered:<orderNumber>`) to Meta CAPI when an order reaches `DELIVERED`.
+ * Also idempotently backfills `Purchase` (`purchase:<orderNumber>`) if the order bypassed
+ * `CONFIRMED/PUSHED` (e.g. rescued from Spams and delivered).
+ */
+export async function onOrderDeliveredMetaCapi(
+  input: { orderId: string; orderSnapshot?: Record<string, unknown> },
+  options?: MetaDispatchOptions,
+): Promise<MetaEnqueueResult> {
+  if (isServerDemoMode()) {
+    return { enqueued: false, skipped: true, reason: "demo_mode" };
+  }
+
+  const config = await getServerMetaConfig();
+  if (!config.capiEnabled) {
+    return { enqueued: false, skipped: true, reason: "capi_disabled" };
+  }
+  if (!config.pixelId) {
+    return { enqueued: false, skipped: true, reason: "missing_pixel_id" };
+  }
+
+  const order = await resolveOrderForStatusChange(input.orderId, input.orderSnapshot);
+  if (isTikTokLeadGenOrder(order)) {
+    return { enqueued: false, skipped: true, reason: "tiktok_lead_gen_excluded" };
+  }
+
+  const orderNumber = String(order.orderNumber ?? order.order_id ?? order.order_number ?? input.orderId ?? "").trim();
+  if (!orderNumber) {
+    return { enqueued: false, skipped: true, reason: "missing_order_number" };
+  }
+
+  const eventSourceUrl = sanitizeEventSourceUrl(asNullableString(order.eventSourceUrl ?? order.event_source_url));
+  const createdAt = (order.createdAt ?? order.created_at) as string | Date | number | null | undefined;
+  const metadata = asRecord(order.metadata);
+  const metadataAttribution = asRecord(metadata.attribution);
+  const metaTelemetry = asRecord(metadata.metaTelemetry);
+
+  const userData = buildMetaUserData({
+    phone: asNullableString(order.customerPhone ?? order.customer_phone ?? order.phone),
+    phone2: asNullableString(order.customerPhone2 ?? order.customer_phone2),
+    fullName: asNullableString(order.customerName ?? order.customer_name ?? order.full_name),
+    city: asNullableString(order.communeName ?? order.commune_name ?? order.commune),
+    wilaya: asNullableString(order.wilayaName ?? order.wilaya_name ?? order.wilaya),
+    country: "dz",
+    externalId: orderNumber,
+    fbp: asNullableString(order.fbp),
+    fbc: asNullableString(order.fbc ?? metadataAttribution.fbc ?? metaTelemetry.fbc),
+    fbclid: asNullableString(order.fbclid ?? metadataAttribution.fbclid ?? metaTelemetry.fbclid),
+    createdAt,
+    clientIpAddress: asNullableString(order.clientIp ?? order.client_ip),
+    clientUserAgent: asNullableString(order.clientUserAgent ?? order.client_user_agent),
+  });
+
+  const subtotalDzd = resolveOrderSubtotalDzd(order);
+  const valueUsd = convertDzdToUsd(subtotalDzd, config.usdToDzdRate);
+  const packId = order.packId ?? order.pack_id ?? metadata.packId;
+  const productName = order.productName ?? order.product_name ?? order.product_title;
+
+  // Idempotent Purchase backfill in case the order skipped CONFIRMED/PUSHED
+  await enqueueAndMaybeDispatch(
+    {
+      eventName: "Purchase",
+      eventId: `purchase:${orderNumber}`,
+      orderNumber,
+      pixelId: config.pixelId,
+      eventTime: toUnixSeconds(createdAt),
+      eventSourceUrl,
+      userData,
+      customData: {
+        currency: "USD",
+        value: valueUsd,
+        content_ids: packId ? [String(packId)] : [],
+        ...(productName ? { content_name: String(productName) } : {}),
+        content_type: "product",
+        order_id: orderNumber,
+      },
+      testEventCode: config.testEventCode || undefined,
+    },
+    config,
+    options,
+  ).catch(() => null);
+
+  return enqueueAndMaybeDispatch(
+    {
+      eventName: "OrderDelivered",
+      eventId: `delivered:${orderNumber}`,
+      orderNumber,
+      pixelId: config.pixelId,
+      eventTime: Math.floor(Date.now() / 1000),
+      eventSourceUrl,
+      userData,
+      customData: {
+        currency: "USD",
+        value: valueUsd,
+        content_ids: packId ? [String(packId)] : [],
+        ...(productName ? { content_name: String(productName) } : {}),
+        content_type: "product",
+        order_id: orderNumber,
+        is_fake_order: false,
+        customer_verified: true,
+        delivery_status: "delivered",
+      },
       testEventCode: config.testEventCode || undefined,
     },
     config,

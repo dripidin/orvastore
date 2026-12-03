@@ -3,6 +3,8 @@
 import { getAdminSettingsAction } from '@/app/actions/settings';
 import { evaluateWilayaRiskForCheckout } from '@/lib/analytics/wilaya-risk-guardrails';
 import { onOrderCreatedMetaCapi } from '@/lib/integrations/meta/capi-service';
+import type { OrderRiskAssessment } from '@/lib/risk/contracts';
+import { evaluateOrderRiskForCheckout, updateCustomerRiskReputation } from '@/lib/risk/order-risk-engine';
 import {
   FallbackOrderRecord,
   fallbackOrdersStore,
@@ -332,6 +334,7 @@ function buildConfirmationRedirectUrl(params: {
   productPrice: number;
   shippingFee: number;
   deliveryType: string;
+  quarantined?: boolean;
 }): string {
   const searchParams = new URLSearchParams({
     orderNumber: params.orderNumber,
@@ -341,6 +344,9 @@ function buildConfirmationRedirectUrl(params: {
     shipping: params.shippingFee.toString(),
     deliveryType: params.deliveryType,
   });
+  if (params.quarantined) {
+    searchParams.set('q', '1');
+  }
   return `/checkout/confirmation?${searchParams.toString()}`;
 }
 
@@ -572,6 +578,40 @@ async function executeCodOrderSubmission(
     );
     const orderCreatedAt = new Date().toISOString();
 
+    let riskAssessment: OrderRiskAssessment = {
+      score: 0,
+      level: 'LOW',
+      decision: 'ALLOW',
+      isSpam: false,
+      wilayaWarning: wilayaRisk.warningTriggered,
+      wilayaDeliveryRate: wilayaRisk.warningTriggered ? wilayaRisk.deliveryRatePct : null,
+      wilayaReturnedOrders: wilayaRisk.returnedOrders,
+      wilayaOutcomesCount: wilayaRisk.outcomesCount,
+      reasons: wilayaRisk.warningTriggered ? wilayaRisk.riskReasons : [],
+      telegramWarningLine: wilayaRisk.warningTriggered ? wilayaRisk.telegramWarningLine : null,
+      clientIpHash: null,
+      deviceId: validated.behavioralSignals?.deviceId ?? null,
+      behavioralSignals: validated.behavioralSignals ?? null,
+    };
+    try {
+      riskAssessment = await evaluateOrderRiskForCheckout({
+        customerName: validated.customerName,
+        customerPhone: normalizedPhone,
+        wilayaCode: validated.wilayaCode,
+        packId: validated.packId,
+        clientIp: telemetry.clientIp,
+        behavioralSignals: validated.behavioralSignals ?? null,
+        wilayaRisk,
+      });
+    } catch {
+      // Non-blocking: fall back to baseline risk assessment
+    }
+
+    const resolvedTtclid =
+      validated.ttclid?.trim() || validated.behavioralSignals?.ttclid?.trim() || null;
+    const resolvedTtp =
+      validated.ttp?.trim() || validated.behavioralSignals?.ttp?.trim() || null;
+
     let persistedToDatabase = false;
     let persistenceErrorMessage: string | null = null;
     let finalOrderNumber = orderNumber;
@@ -598,6 +638,18 @@ async function executeCodOrderSubmission(
         client_ip: telemetry.clientIp ?? null,
         client_user_agent: telemetry.clientUserAgent ?? null,
         event_source_url: telemetry.eventSourceUrl ?? null,
+      };
+
+      const riskExtendedPayload = {
+        is_spam: riskAssessment.isSpam,
+        wilaya_warning: riskAssessment.wilayaWarning,
+        wilaya_delivery_rate: riskAssessment.wilayaDeliveryRate,
+        risk_reasons: riskAssessment.reasons,
+        device_id: riskAssessment.deviceId,
+        client_ip_hash: riskAssessment.clientIpHash,
+        behavioral_signals: riskAssessment.behavioralSignals,
+        ttclid: resolvedTtclid,
+        ttp: resolvedTtp,
       };
 
       const baseOrderRow = {
@@ -636,9 +688,9 @@ async function executeCodOrderSubmission(
         status: 'pending',
         in_redex: false,
         notes: address,
-        risk_score: wilayaRisk.riskScore,
-        risk_level: wilayaRisk.riskLevel,
-        risk_decision: wilayaRisk.riskDecision,
+        risk_score: riskAssessment.score,
+        risk_level: riskAssessment.level,
+        risk_decision: riskAssessment.decision,
         courier: 'REDEX',
         metadata: {
           packId: validated.packId,
@@ -646,10 +698,22 @@ async function executeCodOrderSubmission(
           attribution: {
             ...attributionPayload,
             ...(telemetry.fbc ? { fbc: telemetry.fbc } : {}),
+            ...(resolvedTtclid ? { ttclid: resolvedTtclid } : {}),
+            ...(resolvedTtp ? { ttp: resolvedTtp } : {}),
           },
           metaTelemetry: {
             fbc: telemetry.fbc ?? null,
             fbclid: telemetry.fbclid ?? null,
+          },
+          risk: {
+            isSpam: riskAssessment.isSpam,
+            score: riskAssessment.score,
+            level: riskAssessment.level,
+            decision: riskAssessment.decision,
+            wilayaWarning: riskAssessment.wilayaWarning,
+            wilayaDeliveryRate: riskAssessment.wilayaDeliveryRate,
+            reasons: riskAssessment.reasons,
+            behavioralSignals: riskAssessment.behavioralSignals,
           },
           wilayaRisk: {
             warningTriggered: wilayaRisk.warningTriggered,
@@ -668,13 +732,40 @@ async function executeCodOrderSubmission(
           ...baseOrderRow,
           ...attributionPayload,
           ...telemetryPayload,
+          ...riskExtendedPayload,
         })
         .select('id, order_id')
         .single();
 
-      // Pre-migration telemetry & attribution column fallbacks
+      // Pre-migration telemetry, behavioral risk & attribution column fallbacks
       const isMissingColumnMatching = (err: any, re: RegExp) =>
-        Boolean(err && (err.code === 'PGRST204' || err.message?.includes('column')) && re.test(err.message || ''));
+        Boolean(
+          err &&
+            (err.code === 'PGRST204' ||
+              err.code === 'ER_BAD_FIELD_ERROR' ||
+              err.message?.includes('column') ||
+              err.message?.includes('Unknown column')) &&
+            re.test(err.message || '')
+        );
+
+      if (
+        isMissingColumnMatching(
+          orderErr,
+          /(is_spam|wilaya_warning|wilaya_delivery_rate|risk_reasons|device_id|client_ip_hash|behavioral_signals|ttclid|ttp)/
+        )
+      ) {
+        const retryWithoutRiskCols = await supabase
+          .from('orders')
+          .insert({
+            ...baseOrderRow,
+            ...attributionPayload,
+            ...telemetryPayload,
+          })
+          .select('id, order_id')
+          .single();
+        orderData = retryWithoutRiskCols.data;
+        orderErr = retryWithoutRiskCols.error;
+      }
 
       if (isMissingColumnMatching(orderErr, /(fbp|client_ip|client_user_agent|event_source_url)/)) {
         console.warn('[Pre-Migration Notice]: Telemetry columns not in DB yet; retrying without telemetry columns.');
@@ -952,63 +1043,73 @@ async function executeCodOrderSubmission(
       }
     }
 
-    // 4. Reliable Fast External Alerts (Telegram & CAPI) with explicit failure logging
-    const alertResults = await Promise.allSettled([
-      triggerTelegramAlert({
-        orderNumber: finalOrderNumber,
-        customerName: validated.customerName,
-        customerPhone: normalizedPhone,
-        customerPhone2: normalizedPhone2,
-        wilaya: `${validated.wilayaCode} - ${validated.wilayaName}`,
-        commune: validated.communeName,
-        deliveryType:
-          validated.deliveryType === 'DOMICILE'
-            ? 'توصيل للمنزل'
-            : 'توصيل للمكتب (Stop Desk)',
-        deliveryAddress: address,
-        productName: validated.productName,
-        packId: validated.packId,
-        productPrice: validated.productPrice,
-        shippingFee: validated.shippingFee,
-        quantity: 1,
-        total: validated.totalPayable,
-        attributionSource: validated.attributionSource?.trim() || 'direct',
-        utmCampaign: validated.utmCampaign?.trim() || undefined,
-        wilayaWarningLine: wilayaRisk.telegramWarningLine,
-      }),
-      onOrderCreatedMetaCapi({
-        orderNumber: finalOrderNumber,
-        customerName: validated.customerName,
-        customerPhone: normalizedPhone,
-        customerPhone2: normalizedPhone2,
-        wilayaCode: validated.wilayaCode,
-        wilayaName: validated.wilayaName,
-        communeName: validated.communeName,
-        packId: validated.packId,
-        productName: validated.productName,
-        subtotal: validated.productPrice,
-        totalPayable: validated.totalPayable,
-        fbclid: telemetry.fbclid,
-        fbp: telemetry.fbp,
-        fbc: telemetry.fbc,
-        clientIp: telemetry.clientIp,
-        clientUserAgent: telemetry.clientUserAgent,
-        eventSourceUrl: telemetry.eventSourceUrl,
-        createdAt: orderCreatedAt,
-        attributionSource: validated.attributionSource?.trim() || 'direct',
-        idempotencyKey: validated.idempotencyKey,
-        source: 'storefront',
-      }),
-    ]);
+    // 4. Shadow Quarantine Gate vs Reliable External Alerts (Telegram & Meta CAPI)
+    if (riskAssessment.isSpam) {
+      await updateCustomerRiskReputation({
+        phone: normalizedPhone,
+        deviceId: riskAssessment.deviceId,
+        clientIpHash: riskAssessment.clientIpHash,
+        event: 'SPAM_QUARANTINED',
+        notes: riskAssessment.reasons[0] || 'Auto-quarantined at checkout',
+      });
+    } else {
+      const alertResults = await Promise.allSettled([
+        triggerTelegramAlert({
+          orderNumber: finalOrderNumber,
+          customerName: validated.customerName,
+          customerPhone: normalizedPhone,
+          customerPhone2: normalizedPhone2,
+          wilaya: `${validated.wilayaCode} - ${validated.wilayaName}`,
+          commune: validated.communeName,
+          deliveryType:
+            validated.deliveryType === 'DOMICILE'
+              ? 'توصيل للمنزل'
+              : 'توصيل للمكتب (Stop Desk)',
+          deliveryAddress: address,
+          productName: validated.productName,
+          packId: validated.packId,
+          productPrice: validated.productPrice,
+          shippingFee: validated.shippingFee,
+          quantity: 1,
+          total: validated.totalPayable,
+          attributionSource: validated.attributionSource?.trim() || 'direct',
+          utmCampaign: validated.utmCampaign?.trim() || undefined,
+          wilayaWarningLine: riskAssessment.telegramWarningLine,
+        }),
+        onOrderCreatedMetaCapi({
+          orderNumber: finalOrderNumber,
+          customerName: validated.customerName,
+          customerPhone: normalizedPhone,
+          customerPhone2: normalizedPhone2,
+          wilayaCode: validated.wilayaCode,
+          wilayaName: validated.wilayaName,
+          communeName: validated.communeName,
+          packId: validated.packId,
+          productName: validated.productName,
+          subtotal: validated.productPrice,
+          totalPayable: validated.totalPayable,
+          fbclid: telemetry.fbclid,
+          fbp: telemetry.fbp,
+          fbc: telemetry.fbc,
+          clientIp: telemetry.clientIp,
+          clientUserAgent: telemetry.clientUserAgent,
+          eventSourceUrl: telemetry.eventSourceUrl,
+          createdAt: orderCreatedAt,
+          attributionSource: validated.attributionSource?.trim() || 'direct',
+          idempotencyKey: validated.idempotencyKey,
+          source: 'storefront',
+        }),
+      ]);
 
-    if (alertResults[0].status === 'rejected') {
-      console.warn('[Telegram Alert Failed Non-Blocking]:', alertResults[0].reason);
-    }
-    if (alertResults[1].status === 'rejected') {
-      console.warn('[Meta CAPI Dispatch Failed Non-Blocking]:', alertResults[1].reason);
+      if (alertResults[0].status === 'rejected') {
+        console.warn('[Telegram Alert Failed Non-Blocking]:', alertResults[0].reason);
+      }
+      if (alertResults[1].status === 'rejected') {
+        console.warn('[Meta CAPI Dispatch Failed Non-Blocking]:', alertResults[1].reason);
+      }
     }
 
-    // 5. Success Redirect URL Formulation (PII-free)
+    // 5. Success Redirect URL Formulation (PII-free; `&q=1` silently suppresses pixels for quarantined spams)
     return {
       success: true,
       orderNumber: finalOrderNumber,
@@ -1019,6 +1120,7 @@ async function executeCodOrderSubmission(
         productPrice: validated.productPrice,
         shippingFee: validated.shippingFee,
         deliveryType: validated.deliveryType,
+        quarantined: riskAssessment.isSpam,
       }),
     };
   } catch (err: any) {

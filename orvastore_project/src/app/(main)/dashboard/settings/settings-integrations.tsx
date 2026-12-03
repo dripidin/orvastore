@@ -102,6 +102,8 @@ interface PublicSettingsPayload {
   tiktokPixel?: {
     enabled: boolean;
     pixelId: string;
+    hasEventsApiToken?: boolean;
+    eventsApiTokenMask?: string;
     isConfigured: boolean;
     scope: "all" | "selected" | string;
     pages: string[];
@@ -289,6 +291,7 @@ export function SettingsIntegrations() {
   // TikTok Pixel State
   const [ttPixelEnabled, setTtPixelEnabled] = React.useState<boolean>(true);
   const [ttPixelId, setTtPixelId] = React.useState<string>("DC4QJAJC77U6QF2N05JG");
+  const [ttEventsApiToken, setTtEventsApiToken] = React.useState<string>("");
   const [ttPixelScope, setTtPixelScope] = React.useState<"all" | "selected">("all");
   const [ttPixelPages, setTtPixelPages] = React.useState<string[]>(STOREFRONT_PAGE_OPTIONS.map((p) => p.path));
   const [ttPixelSaving, setTtPixelSaving] = React.useState<boolean>(false);
@@ -950,10 +953,12 @@ export function SettingsIntegrations() {
         tiktokPixel: {
           enabled: ttPixelEnabled,
           pixelId: cleanId,
+          ...(ttEventsApiToken.trim() ? { eventsApiToken: ttEventsApiToken.trim() } : {}),
           scope: ttPixelScope,
           pages: ttPixelScope === "all" ? STOREFRONT_PAGE_OPTIONS.map((p) => p.path) : ttPixelPages,
         },
       });
+      setTtEventsApiToken("");
       setTtPixelFeedback({
         type: "success",
         message: "تم حفظ إعدادات TikTok Pixel وتحديث التتبع في <head> لصفحات المتجر بنجاح.",
@@ -2325,6 +2330,28 @@ export function SettingsIntegrations() {
                       dir="ltr"
                     />
                     <div className="text-[11px] text-muted-foreground">الافتراضي المفعّل: DC4QJAJC77U6QF2N05JG</div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="tiktok-events-api-token" className="text-xs font-semibold">
+                      رمز Events API v1.3 لإرسال التسليم الفعلي (اختياري):
+                    </Label>
+                    <Input
+                      id="tiktok-events-api-token"
+                      type="password"
+                      placeholder={
+                        serverSettings?.tiktokPixel?.hasEventsApiToken
+                          ? `مخزّن ومشفّر (${serverSettings.tiktokPixel.eventsApiTokenMask || "••••"})`
+                          : "ألصق TikTok Events API Access Token (اختياري)"
+                      }
+                      value={ttEventsApiToken}
+                      onChange={(e) => setTtEventsApiToken(e.target.value)}
+                      className="font-mono text-xs"
+                      dir="ltr"
+                    />
+                    <div className="text-[11px] text-muted-foreground">
+                      يُستخدم لإرسال حدث OrderDelivered خادميّاً عند استلام الطرد فعلياً، وتُحجب عنه طلبيات السبام تلقائياً.
+                    </div>
                   </div>
                 </div>
 

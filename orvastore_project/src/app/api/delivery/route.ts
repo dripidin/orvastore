@@ -24,7 +24,7 @@ import { mapCourierStatusRich } from "@/lib/delivery/courier-status-mapper";
 import { computeCourierStatusBridgeUpdate } from "@/lib/delivery/status-bridge";
 import { extractWilayaCode69 } from "@/lib/geo/algeria-69";
 import { getReturnFeesByWilayaMap } from "@/lib/geo/coverage";
-import { onOrderStatusChangedMetaCapi } from "@/lib/integrations/meta/capi-service";
+import { notifyOrderLifecycleStatusChange } from "@/lib/integrations/order-lifecycle-signals";
 import { normalizeOrderItemsPayload, recalculateOrderTotalsWithItems } from "@/lib/order-items";
 import { fallbackOrdersStore, getStoredFallbackOrders, saveAllFallbackOrders } from "@/lib/orders-store";
 import { DEFAULT_MOCK_ORDERS } from "@/lib/repository/mock-orders-dataset";
@@ -201,9 +201,9 @@ async function notifyMetaCapiStatusChange(params: {
   orderSnapshot?: Record<string, unknown>;
 }): Promise<void> {
   try {
-    await onOrderStatusChangedMetaCapi(params);
+    await notifyOrderLifecycleStatusChange(params);
   } catch (err) {
-    console.warn("[API /api/delivery] Meta CAPI status hook warning:", err);
+    console.warn("[API /api/delivery] Order lifecycle signal hook warning:", err);
   }
 }
 
@@ -1020,6 +1020,41 @@ export async function GET(request: NextRequest) {
 
           // Operational status only
           const opStatus = (row.status || "pending").toLowerCase();
+          const rowMetaObj =
+            row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata) ? row.metadata : {};
+          const metaRiskObj =
+            rowMetaObj.risk && typeof rowMetaObj.risk === "object" && !Array.isArray(rowMetaObj.risk)
+              ? rowMetaObj.risk
+              : {};
+          const metaWilayaRiskObj =
+            rowMetaObj.wilayaRisk && typeof rowMetaObj.wilayaRisk === "object" && !Array.isArray(rowMetaObj.wilayaRisk)
+              ? rowMetaObj.wilayaRisk
+              : {};
+
+          const resolvedIsSpam =
+            row.is_spam === true ||
+            row.is_spam === 1 ||
+            metaRiskObj.isSpam === true ||
+            String(row.risk_decision || "").toUpperCase() === "SPAM" ||
+            String(row.risk_decision || "").toUpperCase() === "BLOCK";
+          const resolvedRiskReasons = Array.isArray(row.risk_reasons)
+            ? row.risk_reasons
+            : Array.isArray(metaRiskObj.reasons)
+              ? metaRiskObj.reasons
+              : Array.isArray(metaWilayaRiskObj.riskReasons)
+                ? metaWilayaRiskObj.riskReasons
+                : [];
+          const resolvedWilayaWarning = Boolean(
+            row.wilaya_warning ?? metaRiskObj.wilayaWarning ?? metaWilayaRiskObj.warningTriggered ?? false,
+          );
+          const resolvedWilayaRate =
+            row.wilaya_delivery_rate != null
+              ? Number(row.wilaya_delivery_rate)
+              : metaRiskObj.wilayaDeliveryRate != null
+                ? Number(metaRiskObj.wilayaDeliveryRate)
+                : metaWilayaRiskObj.warningTriggered && metaWilayaRiskObj.deliveryRatePct != null
+                  ? Number(metaWilayaRiskObj.deliveryRatePct)
+                  : null;
 
           combinedOrders.push({
             orderId: id,
@@ -1060,9 +1095,17 @@ export async function GET(request: NextRequest) {
             attribution_source: row.attribution_source || attrMeta.attribution_source || "direct",
             carrier_status: deliveryInfo?.carrier_status || (resolvedTracking ? "prete_a_expedier" : null),
             carrier_status_ar: deliveryInfo?.carrier_status_ar || (resolvedTracking ? "جاهز للإرسال" : null),
+            is_spam: resolvedIsSpam,
+            risk_score: Number(row.risk_score ?? metaRiskObj.score ?? 0) || 0,
+            risk_level: String(row.risk_level || metaRiskObj.level || "LOW"),
+            risk_decision: String(row.risk_decision || metaRiskObj.decision || "ALLOW"),
+            risk_reasons: resolvedRiskReasons,
+            wilaya_warning: resolvedWilayaWarning,
+            wilaya_delivery_rate: resolvedWilayaRate,
+            ai_risk_verdict: row.ai_risk_verdict || metaRiskObj.aiRiskVerdict || null,
+            delivery_verified_at: row.delivery_verified_at || null,
             created_at: row.created_at || new Date().toISOString(),
-            metadata:
-              row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata) ? row.metadata : {},
+            metadata: rowMetaObj,
             remarks:
               Array.isArray(row.remarks) && row.remarks.length > 0
                 ? row.remarks
@@ -1145,10 +1188,18 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    const scope = (searchParams.get("scope") || "active").toLowerCase();
+    const scopedOrders =
+      scope === "all"
+        ? combinedOrders
+        : scope === "spams"
+          ? combinedOrders.filter((o) => Boolean(o.is_spam || o.isSpam))
+          : combinedOrders.filter((o) => !o.is_spam && !o.isSpam);
+
     return NextResponse.json({
       success: true,
-      data: combinedOrders,
-      total: combinedOrders.length,
+      data: scopedOrders,
+      total: scopedOrders.length,
     });
   }
 

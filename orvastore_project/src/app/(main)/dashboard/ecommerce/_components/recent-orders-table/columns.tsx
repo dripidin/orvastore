@@ -209,6 +209,7 @@ export function createRecentOrdersColumns(
   onViewRisk?: (order: OrderRow) => void,
   onDeleteOrder?: (order: OrderRow) => void,
   onEditCustomerName?: (order: OrderRow) => void,
+  onOpenWilayaWarning?: (order: OrderRow) => void,
 ): ColumnDef<DataTableFeatures, OrderRow>[] {
   return [
     {
@@ -304,7 +305,31 @@ export function createRecentOrdersColumns(
       header: "الولاية والبلدية (Location)",
       cell: ({ row }) => (
         <div className="flex flex-col gap-0.5 text-xs">
-          <span className="font-medium text-foreground">{row.original.wilaya || "-"}</span>
+          <div className="flex items-center gap-1.5">
+            <span className="font-medium text-foreground">{row.original.wilaya || "-"}</span>
+            {row.original.wilayaWarning && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (onOpenWilayaWarning) {
+                    onOpenWilayaWarning(row.original);
+                  } else {
+                    onViewRisk?.(row.original);
+                  }
+                }}
+                className="inline-flex size-5 items-center justify-center rounded-full border border-amber-500/60 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300 font-black text-[11px] leading-none shadow-2xs transition-colors cursor-pointer"
+                title={
+                  row.original.wilayaDeliveryRate != null
+                    ? `تنبيه: نسبة التسليم في الولاية منخفضة (${row.original.wilayaDeliveryRate}%) — اضغط للتفاصيل`
+                    : "تنبيه: ولاية منخفضة التسليم — اضغط للتفاصيل"
+                }
+                aria-label={`تنبيه ولاية منخفضة التسليم للطلبية ${row.original.id}`}
+              >
+                !
+              </button>
+            )}
+          </div>
           <span className="text-[11px] text-muted-foreground">{row.original.commune || "-"}</span>
         </div>
       ),

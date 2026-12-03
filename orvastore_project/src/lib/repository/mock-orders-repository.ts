@@ -16,8 +16,8 @@ import type {
 } from "./types";
 import { COURIER_DZ_PROVIDERS, generateSyntheticTrackingCode } from "../couriers/courier-catalog";
 
-const STORAGE_KEY = "orva_mock_orders_v2";
-const AUDIT_STORAGE_KEY = "orva_mock_audit_logs_v2";
+const STORAGE_KEY = "orva_mock_orders_v3";
+const AUDIT_STORAGE_KEY = "orva_mock_audit_logs_v3";
 
 function normalizeRawOrder(raw: RawOrvaOrder): OrvaOrder {
   const id = String(raw.orderId || raw.order_id || raw.id || "");
@@ -81,6 +81,22 @@ function normalizeRawOrder(raw: RawOrvaOrder): OrvaOrder {
     conversions,
     isSwitched: conversions.length > 0,
     conversionCount: conversions.length,
+    isSpam: Boolean(raw.is_spam ?? raw.isSpam),
+    riskScore: Number(raw.risk_score ?? raw.riskScore ?? 0) || 0,
+    riskLevel: String(raw.risk_level ?? raw.riskLevel ?? "LOW"),
+    riskDecision: String(raw.risk_decision ?? raw.riskDecision ?? "ALLOW"),
+    riskReasons: Array.isArray(raw.risk_reasons ?? raw.riskReasons)
+      ? ((raw.risk_reasons ?? raw.riskReasons) as string[])
+      : [],
+    wilayaWarning: Boolean(raw.wilaya_warning ?? raw.wilayaWarning),
+    wilayaDeliveryRate:
+      raw.wilaya_delivery_rate != null
+        ? Number(raw.wilaya_delivery_rate)
+        : raw.wilayaDeliveryRate != null
+          ? Number(raw.wilayaDeliveryRate)
+          : null,
+    aiRiskVerdict: (raw.ai_risk_verdict ?? raw.aiRiskVerdict ?? null) as string | null,
+    deliveryVerifiedAt: (raw.delivery_verified_at ?? raw.deliveryVerifiedAt ?? null) as string | null,
     raw,
   };
 }
@@ -582,6 +598,37 @@ ${payload.notes ? `ملاحظات: ${payload.notes}\n` : ""}بواسطة: ${oper
       return true;
     }
     return false;
+  }
+
+  updateRiskDisposition(
+    orderId: string,
+    patch: { isSpam?: boolean; riskScore?: number; riskLevel?: string; riskDecision?: string },
+  ): boolean {
+    if (!this.initialized) this.init();
+    const cleanId = orderId.trim().toLowerCase();
+    const target = this.orders.find(
+      (o) => String(o.orderId || o.id || "").trim().toLowerCase() === cleanId,
+    );
+    if (!target) return false;
+    if (patch.isSpam !== undefined) {
+      target.is_spam = patch.isSpam;
+      target.isSpam = patch.isSpam;
+    }
+    if (patch.riskScore !== undefined) {
+      target.risk_score = patch.riskScore;
+      target.riskScore = patch.riskScore;
+    }
+    if (patch.riskLevel !== undefined) {
+      target.risk_level = patch.riskLevel;
+      target.riskLevel = patch.riskLevel;
+    }
+    if (patch.riskDecision !== undefined) {
+      target.risk_decision = patch.riskDecision;
+      target.riskDecision = patch.riskDecision;
+    }
+    this.persist();
+    this.notifyUpdate("RISK_DISPOSITION", orderId);
+    return true;
   }
 
   async getAuditLogs(): Promise<AuditLogEntry[]> {

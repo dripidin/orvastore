@@ -43,10 +43,15 @@ export interface OrvaOrder {
   conversions?: any[];
   isSwitched?: boolean;
   conversionCount?: number;
+  isSpam?: boolean;
   riskScore?: number;
   riskLevel?: string;
   riskDecision?: string;
   riskReasons?: string[];
+  wilayaWarning?: boolean;
+  wilayaDeliveryRate?: number | null;
+  aiRiskVerdict?: string | null;
+  deliveryVerifiedAt?: string | null;
   raw: RawOrvaOrder;
 }
 
@@ -274,6 +279,12 @@ export function normalizeOrvaOrder(value: unknown): OrvaOrder | null {
     conversions,
     isSwitched: conversions.length > 0,
     conversionCount: conversions.length,
+    isSpam:
+      raw.isSpam === true ||
+      raw.is_spam === true ||
+      raw.is_spam === 1 ||
+      String(raw.riskDecision ?? raw.risk_decision ?? "").toUpperCase() === "SPAM" ||
+      String(raw.riskDecision ?? raw.risk_decision ?? "").toUpperCase() === "BLOCK",
     riskScore: (() => {
       const n = Number(raw.riskScore ?? raw.risk_score ?? 0);
       return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : 0;
@@ -284,6 +295,12 @@ export function normalizeOrvaOrder(value: unknown): OrvaOrder | null {
       const v = raw.riskReasons ?? raw.risk_reasons;
       if (Array.isArray(v)) return v.map(String).filter(Boolean);
       if (typeof v === "string" && v.trim()) {
+        try {
+          const parsed = JSON.parse(v);
+          if (Array.isArray(parsed)) return parsed.map(String).filter(Boolean);
+        } catch {
+          // Not JSON, split on pipe
+        }
         return v
           .split("|")
           .map((s) => s.trim())
@@ -291,6 +308,15 @@ export function normalizeOrvaOrder(value: unknown): OrvaOrder | null {
       }
       return [];
     })(),
+    wilayaWarning: raw.wilayaWarning === true || raw.wilaya_warning === true || raw.wilaya_warning === 1,
+    wilayaDeliveryRate: (() => {
+      const r = raw.wilayaDeliveryRate ?? raw.wilaya_delivery_rate;
+      if (r == null || r === "") return null;
+      const n = Number(r);
+      return Number.isFinite(n) ? n : null;
+    })(),
+    aiRiskVerdict: readOptionalString(raw, "aiRiskVerdict", "ai_risk_verdict"),
+    deliveryVerifiedAt: readOptionalString(raw, "deliveryVerifiedAt", "delivery_verified_at"),
     raw,
   };
 }

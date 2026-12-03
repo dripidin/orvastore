@@ -58,6 +58,8 @@ export interface AdminSettingsPayload {
   };
   tiktokPixel?: {
     pixelId?: string;
+    eventsApiToken?: string;
+    testEventCode?: string;
     enabled?: boolean;
     scope?: "all" | "selected";
     pages?: string[];
@@ -124,6 +126,10 @@ export interface AdminSettingsRecord {
   };
   tiktokPixel: {
     pixelId: string;
+    eventsApiToken?: string;
+    hasEventsApiToken?: boolean;
+    eventsApiTokenMask?: string;
+    testEventCode?: string;
     enabled: boolean;
     scope: "all" | "selected";
     pages: string[];
@@ -188,6 +194,10 @@ export const fallbackSettingsStore: AdminSettingsRecord = {
     pixelId:
       sanitizeTikTokPixelId(process.env.NEXT_PUBLIC_TIKTOK_PIXEL_ID || process.env.TIKTOK_PIXEL_ID) ||
       DEFAULT_TIKTOK_PIXEL_ID,
+    eventsApiToken: "",
+    hasEventsApiToken: Boolean((process.env.TIKTOK_EVENTS_API_TOKEN || "").trim()),
+    eventsApiTokenMask: "",
+    testEventCode: (process.env.TIKTOK_TEST_EVENT_CODE || "").trim(),
     enabled: true,
     scope: "all",
     pages: ["/checkout", "/pack1", "/pack2", "/pack3"],
@@ -244,6 +254,10 @@ export function sanitizeSettingsForClient(record: AdminSettingsRecord): AdminSet
     metaPixel: {
       ...record.metaPixel,
       capiToken: "",
+    },
+    tiktokPixel: {
+      ...record.tiktokPixel,
+      eventsApiToken: "",
     },
   };
 }

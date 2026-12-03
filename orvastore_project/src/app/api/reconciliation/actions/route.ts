@@ -5,7 +5,7 @@ import { getCourierProviderManager } from "@/lib/couriers";
 import { computeCourierStatusBridgeUpdate } from "@/lib/delivery/status-bridge";
 import { getWilayaNameAr69 } from "@/lib/geo/algeria-69";
 import { getReturnFeesByWilayaMap } from "@/lib/geo/coverage";
-import { onOrderStatusChangedMetaCapi } from "@/lib/integrations/meta/capi-service";
+import { notifyOrderLifecycleStatusChange } from "@/lib/integrations/order-lifecycle-signals";
 import { getStoredFallbackOrders, saveAllFallbackOrders } from "@/lib/orders-store";
 import { persistAuthoritativeOrderPatch } from "@/lib/reconciliation/reconciliation-engine";
 import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
@@ -62,9 +62,9 @@ async function notifyMetaCapiTransition(params: {
     return;
   }
   try {
-    await onOrderStatusChangedMetaCapi(params);
+    await notifyOrderLifecycleStatusChange(params);
   } catch (err) {
-    console.warn("[API /api/reconciliation/actions] Meta CAPI status hook warning:", err);
+    console.warn("[API /api/reconciliation/actions] Order lifecycle signal hook warning:", err);
   }
 }
 

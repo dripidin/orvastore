@@ -48,6 +48,7 @@ import {
   readFbcFromCookie,
   readFbpFromCookie,
 } from "@/lib/analytics/attribution-tracker";
+import { readTtpFromCookie, StorefrontBehaviorTracker } from "@/lib/analytics/behavioral-telemetry";
 import { trackMetaInitiateCheckout } from "@/lib/analytics/meta-pixel";
 import { trackTikTokInitiateCheckout } from "@/lib/analytics/tiktok-pixel";
 import { CheckoutKeyLifecycle } from "@/lib/idempotency-lifecycle";
@@ -106,10 +107,23 @@ export function EmbeddedCodOrderForm({
     keyLifecycleRef.current ??= new CheckoutKeyLifecycle();
     return keyLifecycleRef.current;
   };
+  const behaviorTrackerRef = useRef<StorefrontBehaviorTracker | null>(null);
+  const getBehaviorTracker = () => {
+    behaviorTrackerRef.current ??= new StorefrontBehaviorTracker();
+    return behaviorTrackerRef.current;
+  };
   const [formIdempotencyKey, setFormIdempotencyKey] = useState<string>(() => getKeyLifecycle().getOrCreateKey());
 
   useEffect(() => {
     setFormIdempotencyKey(getKeyLifecycle().getOrCreateKey());
+    const tracker = getBehaviorTracker();
+    const onPointerOrScroll = () => tracker.recordPointerOrScroll();
+    window.addEventListener("pointerdown", onPointerOrScroll, { passive: true });
+    window.addEventListener("scroll", onPointerOrScroll, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", onPointerOrScroll);
+      window.removeEventListener("scroll", onPointerOrScroll);
+    };
   }, []);
 
   // Validation & Server feedback
@@ -270,6 +284,9 @@ export function EmbeddedCodOrderForm({
     const attribution = captureAttributionFromUrl() ?? getStoredAttribution();
     const fbp = attribution?.fbp ?? readFbpFromCookie();
     const fbc = attribution?.fbc ?? readFbcFromCookie();
+    const ttclid = attribution?.ttclid;
+    const ttp = attribution?.ttp ?? readTtpFromCookie();
+    const behavioralSignals = getBehaviorTracker().snapshot({ ttclid, ttp });
     const cleanSourceUrl =
       typeof window !== "undefined" && window.location?.origin && window.location.origin !== "null"
         ? `${window.location.origin}${window.location.pathname}`
@@ -298,6 +315,9 @@ export function EmbeddedCodOrderForm({
       fbclid: attribution?.fbclid,
       fbc,
       fbp,
+      ttclid,
+      ttp,
+      behavioralSignals,
       sourceUrl: cleanSourceUrl,
       utmCampaign: attribution?.utmCampaign,
       attributionSource: attribution?.attributionSource || "direct",
@@ -394,7 +414,15 @@ export function EmbeddedCodOrderForm({
         </div>
       )}
 
-      <form onSubmit={handleSubmit} onFocusCapture={fireInitiateCheckoutOnce} className="space-y-4">
+      <form
+        onSubmit={handleSubmit}
+        onFocusCapture={() => {
+          getBehaviorTracker().recordFocus();
+          fireInitiateCheckoutOnce();
+        }}
+        onKeyDownCapture={() => getBehaviorTracker().recordKeystroke()}
+        className="space-y-4"
+      >
         {/* Anti-spam Honeypot */}
         <input
           type="text"
@@ -429,6 +457,7 @@ export function EmbeddedCodOrderForm({
             value={customerName}
             aria-invalid={Boolean(fieldErrors.customerName)}
             aria-describedby={fieldErrors.customerName ? `${formId}-name-error` : undefined}
+            onPaste={() => getBehaviorTracker().recordPaste("name")}
             onChange={(e) => {
               setCustomerName(e.target.value);
               setFieldErrors((prev) => ({ ...prev, customerName: "" }));
@@ -465,7 +494,9 @@ export function EmbeddedCodOrderForm({
               value={customerPhone}
               aria-invalid={Boolean(fieldErrors.customerPhone)}
               aria-describedby={fieldErrors.customerPhone ? `${formId}-phone-error` : undefined}
+              onPaste={() => getBehaviorTracker().recordPaste("phone")}
               onChange={(e) => {
+                getBehaviorTracker().recordPhoneValue(e.target.value);
                 setCustomerPhone(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, customerPhone: "" }));
               }}

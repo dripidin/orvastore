@@ -14,7 +14,7 @@ import {
 import { computeCourierStatusBridgeUpdate } from "@/lib/delivery/status-bridge";
 import { parseWilayaCode69, resolveCarrierWilayaCode } from "@/lib/geo/algeria-69";
 import { getReturnFeesByWilayaMap } from "@/lib/geo/coverage";
-import { onOrderStatusChangedMetaCapi } from "@/lib/integrations/meta/capi-service";
+import { notifyOrderLifecycleStatusChange } from "@/lib/integrations/order-lifecycle-signals";
 import { getStoredFallbackOrders, saveAllFallbackOrders } from "@/lib/orders-store";
 import { normalizeOrvaOrder, type OrvaOrder } from "@/lib/orva-api";
 import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
@@ -1440,13 +1440,13 @@ export async function persistAuthoritativeOrderPatch(params: {
     (!previousStatus || previousStatus.trim().toUpperCase() !== patch.storeStatus.trim().toUpperCase())
   ) {
     try {
-      await onOrderStatusChangedMetaCapi({
+      await notifyOrderLifecycleStatusChange({
         orderId,
         previousStatus,
         nextStatus: patch.storeStatus,
       });
     } catch (capiErr) {
-      console.warn("[Reconciliation] Meta CAPI status hook warning:", capiErr);
+      console.warn("[Reconciliation] Order lifecycle signal hook warning:", capiErr);
     }
   }
 

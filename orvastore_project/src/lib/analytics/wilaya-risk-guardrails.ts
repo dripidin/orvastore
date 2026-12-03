@@ -153,7 +153,7 @@ export async function evaluateWilayaRiskForCheckout(
   }
 
   const isCritical = stat.riskTier === "CRITICAL";
-  const reason = `⚠️ ولاية عالية المخاطر (${wilayaCode} - ${wilayaName}): نسبة التسليم ${stat.deliveryRatePct}% فقط (${stat.returnedOrders} مرتجع من أصل ${stat.outcomesCount} طلبية منتهية). ${stat.recommendedActionAr}`;
+  const reason = `⚠️ ولاية منخفضة التسليم (${wilayaCode} - ${wilayaName}): نسبة التسليم ${stat.deliveryRatePct}% (${stat.returnedOrders} مرتجع من أصل ${stat.outcomesCount} طلبية منتهية).`;
 
   return {
     wilayaCode,
@@ -162,11 +162,11 @@ export async function evaluateWilayaRiskForCheckout(
     deliveryRatePct: stat.deliveryRatePct,
     outcomesCount: stat.outcomesCount,
     returnedOrders: stat.returnedOrders,
-    riskScore: isCritical ? 82 : 64,
+    riskScore: isCritical ? 25 : 18,
     riskLevel: stat.riskTier,
     riskDecision: "REVIEW",
     riskReasons: [reason],
     recommendedActionAr: stat.recommendedActionAr,
-    telegramWarningLine: `⚠️ <b>تنبيه ولاية عالية المخاطر:</b> نسبة تسليم <b>${stat.deliveryRatePct}%</b> (${stat.returnedOrders} مرتجع / ${stat.outcomesCount}) — يُنصح بـ: ${stat.recommendedActionAr}`,
+    telegramWarningLine: `⚠️ نسبة التسليم في الولاية: <b>${stat.deliveryRatePct}%</b>`,
   };
 }

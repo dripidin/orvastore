@@ -110,6 +110,9 @@ export function filterOrdersByOverviewFilters(
 ): OrvaOrder[] {
   const { start, end } = getPeriodBounds(period, now);
   return orders.filter((order) => {
+    if (order.isSpam) {
+      return false;
+    }
     if (channel !== "all-channels" && resolveOrderChannelKey(order) !== channel) {
       return false;
     }
@@ -373,9 +376,11 @@ export function EcommerceOverviewProvider({ children }: { children: React.ReactN
     }
   }, [refreshOrders, loadProducts]);
 
+  const activeOrders = React.useMemo(() => orders.filter((order) => !order.isSpam), [orders]);
+
   const filteredOrders = React.useMemo(
-    () => filterOrdersByOverviewFilters(orders, period, channel),
-    [orders, period, channel],
+    () => filterOrdersByOverviewFilters(activeOrders, period, channel),
+    [activeOrders, period, channel],
   );
 
   const inventoryStats = React.useMemo(() => computeInventoryStats(products), [products]);
@@ -389,7 +394,7 @@ export function EcommerceOverviewProvider({ children }: { children: React.ReactN
       setPeriod,
       channel,
       setChannel,
-      allOrders: orders,
+      allOrders: activeOrders,
       filteredOrders,
       products,
       inventoryStats,
@@ -403,7 +408,7 @@ export function EcommerceOverviewProvider({ children }: { children: React.ReactN
     [
       period,
       channel,
-      orders,
+      activeOrders,
       filteredOrders,
       products,
       inventoryStats,

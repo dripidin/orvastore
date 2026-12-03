@@ -121,10 +121,15 @@ export interface OrvaOrder {
   conversions?: OrderConversionRecord[];
   isSwitched?: boolean;
   conversionCount?: number;
+  isSpam?: boolean;
   riskScore?: number;
   riskLevel?: string;
   riskDecision?: string;
   riskReasons?: string[];
+  wilayaWarning?: boolean;
+  wilayaDeliveryRate?: number | null;
+  aiRiskVerdict?: string | null;
+  deliveryVerifiedAt?: string | null;
   raw: RawOrvaOrder;
 }
 

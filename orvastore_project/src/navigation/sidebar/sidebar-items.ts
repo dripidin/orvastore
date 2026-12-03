@@ -12,6 +12,7 @@ import {
   MapPin,
   Package,
   Settings2,
+  ShieldAlert,
   ShoppingBag,
   TrendingUp,
 } from "lucide-react";
@@ -71,6 +72,13 @@ export const sidebarItems: NavGroup[] = [
         title: "Orders Management",
         url: "/dashboard/orders",
         icon: ShoppingBag,
+      },
+      {
+        id: "spams",
+        title: "Spams",
+        url: "/dashboard/spams",
+        icon: ShieldAlert,
+        badge: "new",
       },
       {
         id: "reconciliation",

@@ -126,6 +126,7 @@ export function matchesOrderFilter(
     | "riskScore"
     | "riskLevel"
     | "riskDecision"
+    | "wilayaWarning"
   >,
   filter: OrderFilter | "Redex Station",
 ): boolean {
@@ -145,7 +146,8 @@ export function matchesOrderFilter(
 
   if (filter === "Risk") {
     return Boolean(
-      (order.riskScore && order.riskScore >= 40) ||
+      order.wilayaWarning ||
+        (order.riskScore && order.riskScore >= 40) ||
         order.riskLevel === "HIGH" ||
         order.riskDecision === "BLOCK" ||
         order.riskDecision === "REVIEW" ||
@@ -212,9 +214,13 @@ export type OrderRow = {
   conversions: ConversionEvent[];
   isSwitched: boolean;
   conversionCount: number;
+  isSpam?: boolean;
   riskScore: number;
   riskLevel: string;
   riskDecision: string;
   riskReasons: string[];
+  wilayaWarning?: boolean;
+  wilayaDeliveryRate?: number | null;
+  aiRiskVerdict?: string | null;
   rawOrder?: any;
 };

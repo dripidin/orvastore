@@ -34,9 +34,24 @@ export const MYSQL_TABLE_META: Record<string, TableMeta> = {
   product_private: meta(["product_id"], false, { dates: ["updated_at"] }),
   customers: meta(["id"], true, { dates: ["created_at", "updated_at"] }),
   orders: meta(["id"], true, {
-    bools: ["in_redex", "manual_status_override"],
-    dates: ["courier_last_synced_at", "created_at", "updated_at"],
-    json: ["tracking_checkpoints", "desk_info", "courier_remarks", "risk_reasons", "remarks", "metadata"],
+    bools: ["in_redex", "manual_status_override", "is_spam", "wilaya_warning"],
+    dates: ["courier_last_synced_at", "delivery_verified_at", "created_at", "updated_at"],
+    json: [
+      "tracking_checkpoints",
+      "desk_info",
+      "courier_remarks",
+      "risk_reasons",
+      "behavioral_signals",
+      "remarks",
+      "metadata",
+    ],
+  }),
+  customer_risk_profiles: meta(["id"], true, {
+    dates: ["last_delivered_at", "created_at", "updated_at"],
+  }),
+  tiktok_conversion_events: meta(["id"], true, {
+    dates: ["sent_at", "created_at", "updated_at"],
+    json: ["payload"],
   }),
   order_items: meta(["id"], true, { dates: ["created_at"] }),
   product_requests: meta(["id"], true, { bools: ["is_read"], dates: ["created_at"] }),

@@ -5,7 +5,7 @@ import { ECOTRACK_STATUS_MAP_AR, EcoTrackClient, getCourierProviderManager, load
 import { mapCourierStatusRich } from "@/lib/delivery/courier-status-mapper";
 import { computeCourierStatusBridgeUpdate } from "@/lib/delivery/status-bridge";
 import { extractWilayaCode69 } from "@/lib/geo/algeria-69";
-import { onOrderStatusChangedMetaCapi } from "@/lib/integrations/meta/capi-service";
+import { notifyOrderLifecycleStatusChange } from "@/lib/integrations/order-lifecycle-signals";
 import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -234,14 +234,14 @@ export async function POST(request: NextRequest, context: RouteContext) {
         storeStatusChangedCount += 1;
         if (dbUpdateOk && bridgePatch.status) {
           try {
-            await onOrderStatusChangedMetaCapi({
+            await notifyOrderLifecycleStatusChange({
               orderId: matched.order_id || matched.order_number || matched.id,
               previousStatus,
               nextStatus: bridgePatch.status,
               orderSnapshot: matched,
             });
           } catch (capiErr) {
-            console.warn("[API /api/couriers/sync] Meta CAPI status hook warning:", capiErr);
+            console.warn("[API /api/couriers/sync] Order lifecycle signal hook warning:", capiErr);
           }
         }
       }

@@ -52,6 +52,7 @@ import { createRecentOrdersColumns } from "./recent-orders-table/columns";
 import { matchesOrderFilter, type OrderFilter, type OrderRow, orderFilters } from "./recent-orders-table/schema";
 import { getAvailableTransitions, STATUS_LABELS_AR } from "./recent-orders-table/status-transitions";
 import { RiskOverrideDialog } from "./risk-override-dialog";
+import { WilayaRiskAlertDialog } from "./wilaya-risk-alert-dialog";
 
 function extractConversionsFromRemarks(remarks: any): {
   conversions: any[];
@@ -197,6 +198,8 @@ export function RecentOrders() {
   const [pushDialogOpen, setPushDialogOpen] = React.useState(false);
   const [selectedOrderForRisk, setSelectedOrderForRisk] = React.useState<OrderRow | null>(null);
   const [riskDialogOpen, setRiskDialogOpen] = React.useState(false);
+  const [selectedOrderForWilayaAlert, setSelectedOrderForWilayaAlert] = React.useState<OrderRow | null>(null);
+  const [wilayaAlertDialogOpen, setWilayaAlertDialogOpen] = React.useState(false);
   const [selectedOrderForNameEdit, setSelectedOrderForNameEdit] = React.useState<OrderRow | null>(null);
   const [nameEditDialogOpen, setNameEditDialogOpen] = React.useState(false);
 
@@ -241,7 +244,7 @@ export function RecentOrders() {
     setLoadError(null);
 
     try {
-      const sourceOrders = await fetchOrvaOrders();
+      const sourceOrders = (await fetchOrvaOrders()).filter((order) => !order.isSpam);
       setOrders(
         sourceOrders.map((order) => {
           const { conversions, isSwitched, count } = extractConversionsFromRemarks(order.remarks);
@@ -287,10 +290,14 @@ export function RecentOrders() {
             conversions,
             isSwitched,
             conversionCount: count,
+            isSpam: Boolean(order.isSpam),
             riskScore: order.riskScore || 0,
             riskLevel: order.riskLevel || "LOW",
             riskDecision: order.riskDecision || "ALLOW",
             riskReasons: order.riskReasons || [],
+            wilayaWarning: Boolean(order.wilayaWarning),
+            wilayaDeliveryRate: order.wilayaDeliveryRate ?? null,
+            aiRiskVerdict: order.aiRiskVerdict ?? null,
             rawOrder: order.raw,
           };
         }),
@@ -508,7 +515,24 @@ export function RecentOrders() {
     [],
   );
 
+  const handleOpenWilayaWarning = React.useCallback((order: OrderRow) => {
+    setSelectedOrderForWilayaAlert(order);
+    setWilayaAlertDialogOpen(true);
+  }, []);
+
+  const handleMovedToSpams = React.useCallback((orderId: string) => {
+    setOrders((prev) => prev.filter((o) => o.id !== orderId));
+    setSelectedOrderForDetails((prev) => (prev?.id === orderId ? null : prev));
+    setSelectedOrderForWilayaAlert((prev) => (prev?.id === orderId ? null : prev));
+  }, []);
+
   const handleRiskUpdated = React.useCallback((orderId: string, patch: Partial<OrderRow>) => {
+    if (patch.isSpam) {
+      setOrders((prev) => prev.filter((o) => o.id !== orderId));
+      setSelectedOrderForDetails((prev) => (prev?.id === orderId ? null : prev));
+      setSelectedOrderForRisk(null);
+      return;
+    }
     setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o)));
     setSelectedOrderForDetails((prev) => (prev?.id === orderId ? { ...prev, ...patch } : prev));
     setSelectedOrderForRisk((prev) => (prev?.id === orderId ? { ...prev, ...patch } : prev));
@@ -837,6 +861,7 @@ export function RecentOrders() {
         handleOpenRiskDialog,
         handleDeleteOrder,
         handleOpenNameEditDialog,
+        handleOpenWilayaWarning,
       ),
     [
       handleOpenDetails,
@@ -848,6 +873,7 @@ export function RecentOrders() {
       handleOpenRiskDialog,
       handleDeleteOrder,
       handleOpenNameEditDialog,
+      handleOpenWilayaWarning,
     ],
   );
 
@@ -1269,10 +1295,22 @@ export function RecentOrders() {
                     </div>
                     <div className="rounded-lg bg-muted/50 p-2">
                       <span className="block text-muted-foreground">الوجهة</span>
-                      <span className="block truncate">
-                        {order.wilaya}
-                        {order.commune ? ` — ${order.commune}` : ""}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="block truncate">
+                          {order.wilaya}
+                          {order.commune ? ` — ${order.commune}` : ""}
+                        </span>
+                        {order.wilayaWarning && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenWilayaWarning(order)}
+                            className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-amber-500/60 bg-amber-500/15 text-[11px] font-black text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+                            aria-label={`تنبيه نسبة التسليم في الولاية للطلبية ${order.id}`}
+                          >
+                            !
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="rounded-lg bg-muted/50 p-2">
                       <span className="block text-muted-foreground">تاريخ التسجيل</span>
@@ -1467,6 +1505,13 @@ export function RecentOrders() {
         open={riskDialogOpen}
         onOpenChange={setRiskDialogOpen}
         onUpdated={handleRiskUpdated}
+      />
+
+      <WilayaRiskAlertDialog
+        order={selectedOrderForWilayaAlert}
+        open={wilayaAlertDialogOpen}
+        onOpenChange={setWilayaAlertDialogOpen}
+        onMovedToSpams={handleMovedToSpams}
       />
     </Card>
   );

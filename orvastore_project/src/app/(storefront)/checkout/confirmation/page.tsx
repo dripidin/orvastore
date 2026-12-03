@@ -60,6 +60,7 @@ function ConfirmationContent() {
   const shipping = parsePositiveOrZeroParam(searchParams.get("shipping"), 500);
   const urlProductName = searchParams.get("productName")?.trim() || "";
   const isStopDesk = searchParams.get("deliveryType") === "STOP_DESK";
+  const isQuarantined = searchParams.get("q") === "1";
 
   const [sessionSummary, setSessionSummary] = useState<ConfirmSummary | null>(null);
   const [copied, setCopied] = useState(false);
@@ -119,6 +120,11 @@ function ConfirmationContent() {
       // Ignore storage restrictions
     }
 
+    // Shadow Quarantine Gate: suppress browser Meta & TikTok pixel signals for quarantined spams
+    if (isQuarantined) {
+      return;
+    }
+
     const trackedProductName = summaryProductName || urlProductName || packLabels[packId]?.ar || packId;
 
     trackMetaLead({
@@ -148,7 +154,7 @@ function ConfirmationContent() {
         valueDzd: total,
       });
     }
-  }, [orderNumber, packId, subtotal, total, urlProductName]);
+  }, [isQuarantined, orderNumber, packId, subtotal, total, urlProductName]);
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">

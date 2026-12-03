@@ -67,7 +67,7 @@ export function OrderSoundWatcher() {
           if (!order.id || knownIdsRef.current.has(order.id)) continue;
           knownIdsRef.current.add(order.id);
 
-          if (order.status !== "deleted" && order.status !== "cancelled") {
+          if (order.status !== "deleted" && order.status !== "cancelled" && !order.isSpam) {
             newlyArrived.push(order);
           }
         }

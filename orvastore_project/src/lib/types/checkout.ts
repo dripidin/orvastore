@@ -6,6 +6,7 @@
 import { z } from "zod";
 
 import { ALGERIA_69_WILAYAS as GEO_ALGERIA_69_WILAYAS, getMotherWilayaCode } from "@/lib/geo/algeria-69";
+import { type BehavioralSignals, BehavioralSignalsSchema } from "@/lib/risk/contracts";
 
 // ── 1. Storefront Checkout ↔ Orders Domain Contract ──────────────────────────
 
@@ -34,6 +35,9 @@ export interface CodOrderSubmission {
   utmCampaign?: string;
   attributionSource?: string;
   fbp?: string;
+  ttclid?: string;
+  ttp?: string;
+  behavioralSignals?: BehavioralSignals;
   sourceUrl?: string;
 }
 
@@ -238,6 +242,9 @@ export const codOrderSubmissionSchema = z
         message: "Format fbp invalide",
       })
       .optional(),
+    ttclid: z.string().trim().max(2048).optional(),
+    ttp: z.string().trim().max(255).optional(),
+    behavioralSignals: BehavioralSignalsSchema.optional(),
     sourceUrl: z
       .string()
       .trim()

@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { AlertTriangle, Loader2, ShieldCheck, ShieldOff, ShieldQuestion } from "lucide-react";
+
+import { AlertTriangle, Bot, Loader2, ShieldAlert, ShieldCheck, ShieldOff, ShieldQuestion } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -14,12 +15,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { orvaFetch } from "@/lib/orva-api";
 import { toast } from "@/components/ui/toast";
+import { getAppRepositoryMode, getOrdersRepository, orvaFetch } from "@/lib/orva-api";
 
 import type { OrderRow } from "./recent-orders-table/schema";
 
-type RiskAction = "trust" | "block" | "unblock";
+type RiskAction = "TRUST_SENDER" | "MOVE_TO_SPAMS" | "BLOCK_SENDER" | "MOVE_TO_ORDERS";
 
 interface RiskOverrideDialogProps {
   order: OrderRow | null;
@@ -28,18 +29,18 @@ interface RiskOverrideDialogProps {
   onUpdated?: (orderId: string, patch: Partial<OrderRow>) => void;
 }
 
-export function RiskOverrideDialog({
-  order,
-  open,
-  onOpenChange,
-  onUpdated,
-}: RiskOverrideDialogProps) {
+export function RiskOverrideDialog({ order, open, onOpenChange, onUpdated }: RiskOverrideDialogProps) {
   const [busy, setBusy] = React.useState<RiskAction | null>(null);
+  const [aiBusy, setAiBusy] = React.useState(false);
+  const [aiVerdict, setAiVerdict] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    if (open) setError(null);
-  }, [open, order?.id]);
+    if (open) {
+      setError(null);
+      setAiVerdict(order?.aiRiskVerdict ?? null);
+    }
+  }, [open, order?.aiRiskVerdict]);
 
   if (!order) return null;
 
@@ -49,45 +50,97 @@ export function RiskOverrideDialog({
   const reasons =
     order.riskReasons && order.riskReasons.length > 0
       ? order.riskReasons
-      : ["لا توجد مؤشرات خطر مسجّلة — تقييم أساسي."];
+      : ["لا توجد مؤشرات خطر سلوكية مسجّلة — تقييم نظيف."];
+
+  const requestAiVerdict = async () => {
+    if (aiBusy) return;
+    setAiBusy(true);
+    setError(null);
+    try {
+      const isDemo = getAppRepositoryMode() === "mock";
+      const res = await orvaFetch(
+        `/api/risk/orders/${encodeURIComponent(order.id)}/ai-verdict${isDemo ? "?demo=1" : ""}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ demo: isDemo }),
+        },
+      );
+      const json = (await res.json().catch(() => null)) as {
+        success?: boolean;
+        data?: { verdict?: string };
+        error?: { message?: string };
+      } | null;
+
+      if (!res.ok || !json?.success || !json.data?.verdict) {
+        setError(json?.error?.message || "تعذر استخراج حكم الوكيل الذكي.");
+        return;
+      }
+      setAiVerdict(json.data.verdict);
+      onUpdated?.(order.id, { aiRiskVerdict: json.data.verdict });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "خطأ في الاتصال بالوكيل الذكي");
+    } finally {
+      setAiBusy(false);
+    }
+  };
 
   const runAction = async (action: RiskAction) => {
     if (busy) return;
     setBusy(action);
     setError(null);
     try {
-      const res = await orvaFetch("/api/risk", {
-        method: "POST",
+      const isDemo = getAppRepositoryMode() === "mock";
+      const res = await orvaFetch(`/api/risk/orders/${encodeURIComponent(order.id)}${isDemo ? "?demo=1" : ""}`, {
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderId: order.id, action }),
+        body: JSON.stringify({ action, demo: isDemo }),
       });
       const json = (await res.json().catch(() => null)) as {
         success?: boolean;
-        error?: string;
-        updated?: { riskDecision?: string };
+        data?: {
+          isSpam: boolean;
+          riskScore: number;
+          riskLevel: string;
+          riskDecision: string;
+        };
+        error?: { message?: string };
       } | null;
 
-      if (!res.ok || !json?.success) {
+      if (!res.ok || !json?.success || !json.data) {
         const msg =
           res.status === 401
             ? "انتهت جلسة الإدارة. سجّل الدخول ثم أعد المحاولة."
-            : json?.error || "تعذر تطبيق إجراء المخاطر.";
+            : json?.error?.message || "تعذر تطبيق إجراء المخاطر.";
         setError(msg);
         toast.add({ title: "فشل إجراء المخاطر", description: msg, type: "error" });
         return;
       }
 
-      const nextDecision =
-        action === "block" ? "BLOCK" : action === "trust" || action === "unblock" ? "ALLOW" : decision;
-      const patch: Partial<OrderRow> = {
-        riskDecision: nextDecision,
-        riskScore: action === "block" ? Math.max(score, 80) : action === "trust" ? 0 : score,
-        riskLevel: action === "block" ? "HIGH" : action === "trust" ? "LOW" : level,
-      };
-      onUpdated?.(order.id, patch);
+      if (isDemo) {
+        const repo = getOrdersRepository() as any;
+        if (typeof repo.updateRiskDisposition === "function") {
+          repo.updateRiskDisposition(order.id, {
+            isSpam: json.data.isSpam,
+            riskScore: json.data.riskScore,
+            riskLevel: json.data.riskLevel,
+            riskDecision: json.data.riskDecision,
+          });
+        }
+      }
+
+      onUpdated?.(order.id, {
+        isSpam: json.data.isSpam,
+        riskScore: json.data.riskScore,
+        riskLevel: json.data.riskLevel,
+        riskDecision: json.data.riskDecision,
+      });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("orva:orders-updated"));
+      }
       toast.add({
-        title: "تم تحديث قرار المخاطر",
-        description: `${order.id} → ${nextDecision}`,
+        title: json.data.isSpam ? "تم نقل الطلبية إلى جدول السبام" : "تم تحديث قرار المخاطر",
+        description: `${order.id} → ${json.data.riskDecision}`,
         type: "success",
       });
       onOpenChange(false);
@@ -102,14 +155,14 @@ export function RiskOverrideDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg text-right" dir="ltr">
-        <DialogHeader>
+      <DialogContent className="max-w-lg text-right" dir="rtl">
+        <DialogHeader className="text-right">
           <DialogTitle className="flex items-center gap-2 text-base">
             <ShieldQuestion className="size-5 text-primary" />
-            تحليل المخاطر — {order.id}
+            <span>فحص السلوك والمخاطر — #{order.id}</span>
           </DialogTitle>
           <DialogDescription className="text-xs">
-            القرار الحالي من محرك المخاطر عبر `/api/risk` (يتطلب جلسة إدارة).
+            تقييم سلوك الزبون وسجل التسليم وإدارة العزل بين الطلبيات وSpams.
           </DialogDescription>
         </DialogHeader>
 
@@ -135,30 +188,49 @@ export function RiskOverrideDialog({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline" className="font-mono">
-              Score {score}/100
-            </Badge>
-            <Badge variant="secondary">{level}</Badge>
-            <Badge
-              className={
-                decision === "BLOCK"
-                  ? "bg-rose-600 text-white"
-                  : decision === "REVIEW"
-                    ? "bg-amber-500 text-white"
-                    : "bg-emerald-600 text-white"
-              }
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline" className="font-mono">
+                Score {score}/100
+              </Badge>
+              <Badge variant="secondary">{level}</Badge>
+              <Badge
+                className={
+                  decision === "BLOCK"
+                    ? "bg-rose-600 text-white"
+                    : decision === "SPAM" || decision === "REVIEW"
+                      ? "bg-amber-500 text-white"
+                      : "bg-emerald-600 text-white"
+                }
+              >
+                {decision}
+              </Badge>
+            </div>
+            <Button
+              type="button"
+              size="xs"
+              variant="secondary"
+              className="gap-1.5 text-xs"
+              disabled={aiBusy}
+              onClick={() => void requestAiVerdict()}
             >
-              {decision}
-            </Badge>
+              {aiBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Bot className="size-3.5 text-primary" />}
+              <span>تحليل الوكيل الذكي</span>
+            </Button>
           </div>
+
+          {aiVerdict ? (
+            <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-xs font-medium leading-relaxed text-foreground">
+              {aiVerdict}
+            </div>
+          ) : null}
 
           <div className="rounded-md border p-3 text-xs space-y-1.5">
             <p className="font-bold mb-1">أسباب التقييم</p>
             {reasons.map((r) => (
               <div key={r} className="flex gap-2">
                 <AlertTriangle className="size-3.5 shrink-0 text-amber-600 mt-0.5" />
-                <code className="text-[11px]">{r}</code>
+                <span className="text-[11px] leading-relaxed">{r}</span>
               </div>
             ))}
           </div>
@@ -171,39 +243,53 @@ export function RiskOverrideDialog({
           ) : null}
         </div>
 
-        <DialogFooter className="flex-row-reverse gap-2 sm:justify-start">
+        <DialogFooter className="flex-wrap gap-2 sm:justify-between">
           <Button
             type="button"
             size="sm"
             className="gap-1.5"
             disabled={!!busy}
-            onClick={() => void runAction("trust")}
+            onClick={() => void runAction("TRUST_SENDER")}
           >
-            {busy === "trust" ? <Loader2 className="size-3.5 animate-spin" /> : <ShieldCheck className="size-3.5" />}
-            توثيق (Trust)
+            {busy === "TRUST_SENDER" ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <ShieldCheck className="size-3.5" />
+            )}
+            <span>توثيق الزبون (Trust)</span>
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="destructive"
-            className="gap-1.5"
-            disabled={!!busy}
-            onClick={() => void runAction("block")}
-          >
-            {busy === "block" ? <Loader2 className="size-3.5 animate-spin" /> : <ShieldOff className="size-3.5" />}
-            حظر (Block)
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="gap-1.5"
-            disabled={!!busy}
-            onClick={() => void runAction("unblock")}
-          >
-            {busy === "unblock" ? <Loader2 className="size-3.5 animate-spin" /> : null}
-            إزالة التجاوز
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="gap-1.5 border-amber-500/40 text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+              disabled={!!busy}
+              onClick={() => void runAction("MOVE_TO_SPAMS")}
+            >
+              {busy === "MOVE_TO_SPAMS" ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <ShieldAlert className="size-3.5" />
+              )}
+              <span>نقل إلى السبام</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              className="gap-1.5"
+              disabled={!!busy}
+              onClick={() => void runAction("BLOCK_SENDER")}
+            >
+              {busy === "BLOCK_SENDER" ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <ShieldOff className="size-3.5" />
+              )}
+              <span>حظر (Block)</span>
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -18,6 +18,8 @@ export interface OrderAttribution {
   fbclid?: string;
   fbc?: string;
   fbp?: string;
+  ttclid?: string;
+  ttp?: string;
   utmCampaign?: string;
   utmSource?: string;
   utmMedium?: string;
@@ -174,7 +176,17 @@ export function parseAttributionFromUrl(
     fbc = cookieFbc?.endsWith(`.${urlFbclid}`) ? cookieFbc : buildFbcFromFbclid(urlFbclid, nowMs);
   }
   const fbp = readFbpFromCookie(options?.cookieString);
-  const ttclid = readCleanParam(params, "ttclid");
+  const ttclid = readParamWithLimit(params, MAX_CLICK_ID_LENGTH, "ttclid");
+  const ttpMatch = (options?.cookieString ?? "").match(/(?:^|;\s*)_ttp=([^;]+)/);
+  let ttp: string | undefined;
+  if (ttpMatch) {
+    try {
+      const decoded = decodeURIComponent(ttpMatch[1]).trim();
+      if (/^[A-Za-z0-9_.-]{6,200}$/.test(decoded)) ttp = decoded;
+    } catch {
+      // Ignore malformed _ttp cookie
+    }
+  }
   const gclid = readCleanParam(params, "gclid");
   const utmCampaign = readCleanParam(params, "utm_campaign");
   const utmSource = readCleanParam(params, "utm_source");
@@ -215,6 +227,8 @@ export function parseAttributionFromUrl(
     fbclid,
     fbc,
     fbp,
+    ttclid,
+    ttp,
     utmCampaign,
     utmSource,
     utmMedium,
@@ -318,6 +332,8 @@ export function captureAttributionFromUrl(
     fbclid: mergedFbclid,
     fbc: mergedFbc,
     fbp: parsed.fbp ?? currentFbp ?? existing?.fbp,
+    ttclid: parsed.ttclid ?? (sameSource ? existing?.ttclid : undefined),
+    ttp: parsed.ttp ?? existing?.ttp,
     utmCampaign: parsed.utmCampaign ?? (sameSource ? existing?.utmCampaign : undefined),
     utmSource: parsed.utmSource ?? (sameSource ? existing?.utmSource : undefined),
     utmMedium: parsed.utmMedium ?? (sameSource ? existing?.utmMedium : undefined),

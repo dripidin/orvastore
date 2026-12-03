@@ -2,6 +2,7 @@
 
 import { getCourierProviderManager } from "@/lib/couriers";
 import {
+  decryptMetaToken,
   encryptMetaToken,
   getServerMetaConfig,
   isMaskedMetaToken,
@@ -43,6 +44,8 @@ export interface AdminSettingsPayload {
   };
   tiktokPixel?: {
     pixelId?: string;
+    eventsApiToken?: string;
+    testEventCode?: string;
     enabled?: boolean;
     scope?: "all" | "selected";
     pages?: string[];
@@ -184,10 +187,29 @@ export async function saveSettingsAction(
     }
   }
 
+  let encryptedTikTokTokenEnvelope: string | null = null;
   if (payload.tiktokPixel) {
     if (payload.tiktokPixel.pixelId !== undefined) {
       const trimmedId = payload.tiktokPixel.pixelId.trim();
       fallbackSettingsStore.tiktokPixel.pixelId = trimmedId ? sanitizeTikTokPixelId(trimmedId) : "";
+    }
+    if (payload.tiktokPixel.eventsApiToken !== undefined) {
+      const rawTtToken = payload.tiktokPixel.eventsApiToken.trim();
+      if (rawTtToken && !isMaskedMetaToken(rawTtToken)) {
+        try {
+          encryptedTikTokTokenEnvelope = encryptMetaToken(rawTtToken);
+          fallbackSettingsStore.tiktokPixel.eventsApiToken = rawTtToken;
+          fallbackSettingsStore.tiktokPixel.hasEventsApiToken = true;
+          fallbackSettingsStore.tiktokPixel.eventsApiTokenMask = maskMetaToken(rawTtToken);
+        } catch {
+          fallbackSettingsStore.tiktokPixel.eventsApiToken = rawTtToken;
+          fallbackSettingsStore.tiktokPixel.hasEventsApiToken = true;
+          fallbackSettingsStore.tiktokPixel.eventsApiTokenMask = maskMetaToken(rawTtToken);
+        }
+      }
+    }
+    if (payload.tiktokPixel.testEventCode !== undefined) {
+      fallbackSettingsStore.tiktokPixel.testEventCode = payload.tiktokPixel.testEventCode.trim();
     }
     if (payload.tiktokPixel.enabled !== undefined) {
       fallbackSettingsStore.tiktokPixel.enabled = Boolean(payload.tiktokPixel.enabled);
@@ -400,6 +422,12 @@ export async function saveSettingsAction(
           enabled: fallbackSettingsStore.tiktokPixel.enabled,
           scope: fallbackSettingsStore.tiktokPixel.scope,
           pages: fallbackSettingsStore.tiktokPixel.pages,
+          ...(fallbackSettingsStore.tiktokPixel.testEventCode !== undefined
+            ? { test_event_code: fallbackSettingsStore.tiktokPixel.testEventCode }
+            : {}),
+          ...(encryptedTikTokTokenEnvelope
+            ? { events_api_token_encrypted: encryptedTikTokTokenEnvelope }
+            : {}),
         };
       }
       if (payload.telegram) {
@@ -778,6 +806,18 @@ export async function getAdminSettingsAction(): Promise<AdminSettingsRecord> {
           if (tp.enabled !== undefined) fallbackSettingsStore.tiktokPixel.enabled = Boolean(tp.enabled);
           if (tp.scope === "all" || tp.scope === "selected") fallbackSettingsStore.tiktokPixel.scope = tp.scope;
           if (Array.isArray(tp.pages)) fallbackSettingsStore.tiktokPixel.pages = tp.pages;
+          if (typeof tp.test_event_code === "string") {
+            fallbackSettingsStore.tiktokPixel.testEventCode = tp.test_event_code.trim();
+          }
+          if (typeof tp.events_api_token_encrypted === "string" && tp.events_api_token_encrypted.trim()) {
+            try {
+              const dec = decryptMetaToken(tp.events_api_token_encrypted.trim());
+              fallbackSettingsStore.tiktokPixel.hasEventsApiToken = Boolean(dec);
+              fallbackSettingsStore.tiktokPixel.eventsApiTokenMask = maskMetaToken(dec);
+            } catch {
+              fallbackSettingsStore.tiktokPixel.hasEventsApiToken = false;
+            }
+          }
         }
         if (data.telegram_bot_token !== undefined)
           fallbackSettingsStore.telegram.botToken = data.telegram_bot_token || "";
