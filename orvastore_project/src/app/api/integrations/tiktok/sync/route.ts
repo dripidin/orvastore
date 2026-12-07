@@ -10,8 +10,11 @@
  *         Schedules optional opt-in Telegram promises via Next.js `after()` without blocking HTTP response.
  */
 
-import { NextRequest } from "next/server";
+import type { NextRequest } from "next/server";
+
 import { z } from "zod";
+
+import { getDatabaseClient } from "@/lib/db";
 import { listStoredAdvertisers } from "@/lib/integrations/tiktok/accounts";
 import {
   reconcileHistoricalLeads,
@@ -27,8 +30,8 @@ import {
   type TikTokLeadRow,
   type TikTokSyncLogRow,
 } from "@/lib/integrations/tiktok/types";
-import { getDatabaseClient } from "@/lib/db";
 import { maskPhoneForPrivacy } from "@/lib/types/checkout";
+
 import {
   jsonNoStore,
   mapTikTokErrorToResponse,
@@ -110,9 +113,7 @@ async function resolveAndValidateAdvertiserId(requestedId?: string): Promise<str
     });
   }
 
-  const validSelected = accounts.find(
-    (a) => a.advertiserId === selectedId && a.accountStatus !== "STATUS_REVOKED",
-  );
+  const validSelected = accounts.find((a) => a.advertiserId === selectedId && a.accountStatus !== "STATUS_REVOKED");
   if (!validSelected) {
     throw new TikTokApiError({
       category: "AUTH_PERMISSION_DENIED",
@@ -183,9 +184,7 @@ export async function GET(request: NextRequest) {
     // Expose only masked phone numbers & non-sensitive metadata for recoverable/recent leads
     const recoverableLeads = typedLeads
       .filter((l) =>
-        ["order_creation_failed", "unmapped_form", "invalid_phone", "pending"].includes(
-          String(l.sync_status || ""),
-        ),
+        ["order_creation_failed", "unmapped_form", "invalid_phone", "pending"].includes(String(l.sync_status || "")),
       )
       .slice(0, 50)
       .map((l) => ({
@@ -194,9 +193,7 @@ export async function GET(request: NextRequest) {
         formId: l.form_id,
         advertiserId: l.advertiser_id,
         customerName: l.customer_name ?? null,
-        maskedPhone: l.customer_phone_normalized
-          ? maskPhoneForPrivacy(l.customer_phone_normalized)
-          : null,
+        maskedPhone: l.customer_phone_normalized ? maskPhoneForPrivacy(l.customer_phone_normalized) : null,
         phoneValid: Boolean(l.phone_valid),
         wilayaCode: l.wilaya_code ?? null,
         wilayaName: l.wilaya_name ?? null,

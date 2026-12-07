@@ -1063,8 +1063,15 @@ async function main() {
         );
         mockGraphStatus = 200;
         mockGraphBody = { events_received: 1, fbtrace_id: "fb_cron_recovered" };
-        const cronRes = await cronReconcileGET(
+        const querySecretRejected = await cronReconcileGET(
           new NextRequest(`https://orva-store.com/api/cron/reconcile-couriers/?secret=${TEST_CRON_SECRET}`),
+        );
+        assert.equal(querySecretRejected.status, 401);
+
+        const cronRes = await cronReconcileGET(
+          new NextRequest("https://orva-store.com/api/cron/reconcile-couriers/", {
+            headers: { authorization: `Bearer ${TEST_CRON_SECRET}` },
+          }),
         );
         assert.equal(cronRes.status, 200);
         const cronJson = (await cronRes.json()) as {

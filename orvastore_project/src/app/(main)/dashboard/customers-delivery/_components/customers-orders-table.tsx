@@ -1,37 +1,29 @@
 "use client";
 
 import * as React from "react";
+
 import {
-  RefreshCw,
-  Copy,
-  Clock,
-  Eye,
-  Truck,
-  CheckCircle2,
-  XCircle,
   AlertCircle,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
+  Copy,
   ExternalLink,
+  Eye,
+  RefreshCw,
+  Truck,
+  XCircle,
 } from "lucide-react";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { OrvaOrder } from "@/lib/repository/types";
-import type { CourierTrackingResult } from "@/lib/delivery/delivery-tracking-types";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { getReceiptClassificationBadge, mapExternalCourierStatus } from "@/lib/delivery/courier-status-mapper";
 import { resolveOrderTrackingCode } from "@/lib/delivery/delivery-metrics-calculator";
-import {
-  mapExternalCourierStatus,
-  getReceiptClassificationBadge,
-} from "@/lib/delivery/courier-status-mapper";
+import type { CourierTrackingResult } from "@/lib/delivery/delivery-tracking-types";
 import { maskDemoPhone } from "@/lib/phone-utils";
+import type { OrvaOrder } from "@/lib/repository/types";
 
 interface CustomersOrdersTableProps {
   orders: OrvaOrder[];
@@ -71,23 +63,23 @@ export function CustomersOrdersTable({
   };
 
   return (
-    <div className="bg-card rounded-xl border shadow-xs overflow-hidden" dir="ltr">
+    <div className="bg-card rounded-xl border shadow-xs overflow-hidden" dir="rtl">
       <div className="overflow-x-auto">
         <Table className="w-full text-xs">
           <TableHeader className="bg-muted/50 border-b">
             <TableRow>
-              <TableHead className="text-right font-bold py-3 text-foreground w-40">اسم الزبون</TableHead>
-              <TableHead className="text-right font-bold py-3 text-foreground w-28">رقم الهاتف</TableHead>
-              <TableHead className="text-right font-bold py-3 text-foreground w-28">رقم الطلب</TableHead>
-              <TableHead className="text-right font-bold py-3 text-foreground">المنتج</TableHead>
-              <TableHead className="text-right font-bold py-3 text-foreground w-36">الولاية / البلدية</TableHead>
-              <TableHead className="text-right font-bold py-3 text-foreground w-24">التاريخ</TableHead>
-              <TableHead className="text-right font-bold py-3 text-foreground w-24">المبلغ (COD)</TableHead>
-              <TableHead className="text-right font-bold py-3 text-foreground w-24">حالة ORVA</TableHead>
-              <TableHead className="text-right font-bold py-3 text-foreground w-36">حالة الناقل (Courier)</TableHead>
-              <TableHead className="text-right font-bold py-3 text-foreground w-28">الناقل</TableHead>
-              <TableHead className="text-right font-bold py-3 text-foreground w-32">رمز التتبع</TableHead>
-              <TableHead className="text-right font-bold py-3 text-foreground w-28">آخر مزامنة</TableHead>
+              <TableHead className="text-start font-bold py-3 text-foreground w-40">اسم الزبون</TableHead>
+              <TableHead className="text-start font-bold py-3 text-foreground w-28">رقم الهاتف</TableHead>
+              <TableHead className="text-start font-bold py-3 text-foreground w-28">رقم الطلب</TableHead>
+              <TableHead className="text-start font-bold py-3 text-foreground">المنتج</TableHead>
+              <TableHead className="text-start font-bold py-3 text-foreground w-36">الولاية / البلدية</TableHead>
+              <TableHead className="text-start font-bold py-3 text-foreground w-24">التاريخ</TableHead>
+              <TableHead className="text-start font-bold py-3 text-foreground w-24">المبلغ (COD)</TableHead>
+              <TableHead className="text-start font-bold py-3 text-foreground w-24">حالة ORVA</TableHead>
+              <TableHead className="text-start font-bold py-3 text-foreground w-36">حالة الناقل (Courier)</TableHead>
+              <TableHead className="text-start font-bold py-3 text-foreground w-28">الناقل</TableHead>
+              <TableHead className="text-start font-bold py-3 text-foreground w-32">رمز التتبع</TableHead>
+              <TableHead className="text-start font-bold py-3 text-foreground w-28">آخر مزامنة</TableHead>
               <TableHead className="text-center font-bold py-3 text-foreground w-32">الإجراءات</TableHead>
             </TableRow>
           </TableHeader>
@@ -125,7 +117,10 @@ export function CustomersOrdersTable({
 
                     {/* Customer Phone */}
                     <TableCell className="font-mono text-foreground text-[11px] py-2.5 whitespace-nowrap">
-                      <a href={order.phone ? `tel:${order.phone}` : undefined} className="text-primary hover:underline font-semibold">
+                      <a
+                        href={order.phone ? `tel:${order.phone}` : undefined}
+                        className="text-primary hover:underline font-semibold"
+                      >
                         {order.phone || "—"}
                       </a>
                     </TableCell>
@@ -142,7 +137,10 @@ export function CustomersOrdersTable({
 
                     {/* Wilaya / Commune */}
                     <TableCell className="text-xs py-2.5">
-                      <div className="truncate max-w-[130px]" title={`${order.wilaya || "—"} - ${order.commune || "—"}`}>
+                      <div
+                        className="truncate max-w-[130px]"
+                        title={`${order.wilaya || "—"} - ${order.commune || "—"}`}
+                      >
                         <span className="font-medium">{order.wilaya || "—"}</span>
                         <span className="text-[10px] text-muted-foreground block">{order.commune || "—"}</span>
                       </div>
@@ -167,14 +165,21 @@ export function CustomersOrdersTable({
 
                     {/* External Courier Status */}
                     <TableCell className="py-2.5 whitespace-nowrap">
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full border font-semibold ${courierStatusInfo.badgeClass}`}>
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-full border font-semibold ${courierStatusInfo.badgeClass}`}
+                      >
                         {courierStatusInfo.labelAr}
                       </span>
                     </TableCell>
 
                     {/* Courier Name */}
                     <TableCell className="text-xs font-medium py-2.5 whitespace-nowrap">
-                      {tracking?.courierName || (trackingCode.startsWith("RDX") ? "Redex DZ" : trackingCode.startsWith("ECO") ? "Ecotrack DZ" : "—")}
+                      {tracking?.courierName ||
+                        (trackingCode.startsWith("RDX")
+                          ? "Redex DZ"
+                          : trackingCode.startsWith("ECO")
+                            ? "Ecotrack DZ"
+                            : "—")}
                     </TableCell>
 
                     {/* Tracking Code */}

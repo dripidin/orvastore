@@ -113,17 +113,17 @@ export function DeliveryFilters({
     filters.dateRange !== "all";
 
   return (
-    <div className="flex flex-col gap-3 p-4 bg-card rounded-xl border shadow-xs" dir="ltr">
+    <div className="flex flex-col gap-3 p-4 bg-card rounded-xl border shadow-xs" dir="rtl">
       {/* Search Bar & Result Count */}
       <div className="flex flex-col md:flex-row items-center justify-between gap-3">
         <div className="relative w-full md:w-96">
-          <Search className="absolute right-3 top-2.5 size-4 text-muted-foreground" />
+          <Search className="absolute start-3 top-2.5 size-4 text-muted-foreground" />
           <Input
             type="text"
             placeholder="البحث بالاسم، الهاتف، رقم الطلب (ORVA-...)، أو رمز التتبع (RDX-...)..."
             value={filters.searchTerm}
             onChange={handleSearchChange}
-            className="pr-9 text-xs"
+            className="ps-9 text-xs"
           />
         </div>
 
@@ -151,7 +151,7 @@ export function DeliveryFilters({
         {/* Wilaya Filter */}
         <Select value={filters.wilayaCode} onValueChange={(val) => handleSelectChange("wilayaCode", val)}>
           <SelectTrigger size="sm" className="w-full text-xs">
-            <MapPin className="size-3.5 ml-1 text-muted-foreground" />
+            <MapPin className="size-3.5 me-1 text-muted-foreground" />
             <SelectValue placeholder="الولاية" />
           </SelectTrigger>
           <SelectContent>
@@ -169,7 +169,7 @@ export function DeliveryFilters({
         {/* Courier Filter */}
         <Select value={filters.courierId} onValueChange={(val) => handleSelectChange("courierId", val)}>
           <SelectTrigger size="sm" className="w-full text-xs">
-            <Truck className="size-3.5 ml-1 text-muted-foreground" />
+            <Truck className="size-3.5 me-1 text-muted-foreground" />
             <SelectValue placeholder="شركة التوصيل" />
           </SelectTrigger>
           <SelectContent>
@@ -187,7 +187,7 @@ export function DeliveryFilters({
         {/* ORVA Internal Status Filter */}
         <Select value={filters.orvaStatus} onValueChange={(val) => handleSelectChange("orvaStatus", val)}>
           <SelectTrigger size="sm" className="w-full text-xs">
-            <Layers className="size-3.5 ml-1 text-muted-foreground" />
+            <Layers className="size-3.5 me-1 text-muted-foreground" />
             <SelectValue placeholder="حالة ORVA الداخلية" />
           </SelectTrigger>
           <SelectContent>
@@ -205,7 +205,7 @@ export function DeliveryFilters({
         {/* Courier Status Filter */}
         <Select value={filters.courierStatus} onValueChange={(val) => handleSelectChange("courierStatus", val)}>
           <SelectTrigger size="sm" className="w-full text-xs">
-            <CheckCircle className="size-3.5 ml-1 text-muted-foreground" />
+            <CheckCircle className="size-3.5 me-1 text-muted-foreground" />
             <SelectValue placeholder="حالة الناقل الخارجي" />
           </SelectTrigger>
           <SelectContent>
@@ -223,7 +223,7 @@ export function DeliveryFilters({
         {/* Date Range Filter */}
         <Select value={filters.dateRange} onValueChange={(val) => handleSelectChange("dateRange", val)}>
           <SelectTrigger size="sm" className="w-full text-xs">
-            <Calendar className="size-3.5 ml-1 text-muted-foreground" />
+            <Calendar className="size-3.5 me-1 text-muted-foreground" />
             <SelectValue placeholder="الفترة الزمنية" />
           </SelectTrigger>
           <SelectContent>

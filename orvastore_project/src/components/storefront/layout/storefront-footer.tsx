@@ -9,12 +9,31 @@ import {
   ORVA_CONTACT_PHONE_DISPLAY,
   ORVA_WHATSAPP_URL,
 } from "@/lib/seo/storefront-schema";
+import {
+  resolveStorefrontLocale,
+  STOREFRONT_DICTIONARY,
+  type StorefrontLanguageMode,
+  type StorefrontLocale,
+} from "@/lib/i18n/storefront-dictionary";
 import { normalizeStoreLogoUrl } from "@/lib/settings/settings-store";
 
 import { PhoneBadge } from "./phone-badge";
 
-export function StorefrontFooter({ products = [], logoUrl }: { products?: NavProduct[]; logoUrl?: string }) {
+export function StorefrontFooter({
+  products = [],
+  logoUrl,
+  brandName = "ORVA Store",
+  language = "ar",
+  languageMode = "fixed",
+}: {
+  products?: NavProduct[];
+  logoUrl?: string;
+  brandName?: string;
+  language?: StorefrontLocale;
+  languageMode?: StorefrontLanguageMode;
+}) {
   const activeLogoUrl = normalizeStoreLogoUrl(logoUrl);
+  const t = STOREFRONT_DICTIONARY[resolveStorefrontLocale(language, languageMode)] || STOREFRONT_DICTIONARY.ar;
   return (
     <footer className="w-full overflow-x-clip bg-slate-950 text-slate-300 border-t border-slate-800 pt-10 sm:pt-12 pb-8">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8 sm:space-y-10">
@@ -31,17 +50,13 @@ export function StorefrontFooter({ products = [], logoUrl }: { products?: NavPro
                 className="size-10 sm:size-12 rounded-full object-contain shrink-0 drop-shadow-md"
               />
               <div className="flex items-baseline gap-1">
-                <span className="font-black text-xl sm:text-2xl text-amber-500 tracking-tight">ORVA</span>
-                <span className="font-black text-xl sm:text-2xl text-white tracking-tight">STORE</span>
+                <span className="font-black text-xl sm:text-2xl text-white tracking-tight">{brandName}</span>
               </div>
             </div>
 
-            <p className="text-amber-400 font-bold text-sm sm:text-base">&ldquo;الباك ما يتعاودش فيه كل لي تحتاجو&rdquo;</p>
+            <p className="text-amber-400 font-bold text-sm sm:text-base">&ldquo;{t.footerTagline}&rdquo;</p>
 
-            <p className="text-slate-400 text-xs leading-relaxed">
-              متجر أورفا DZ هو وجهتك الموثوقة للحصول على باقات أدوات وعتاد الصيانة الأصلية من كراون (CROWN) وستاركل برو
-              (STARCLE PRO) بأفضل الأسعار وضمان المعاينة قبل الدفع.
-            </p>
+            <p className="text-slate-400 text-xs leading-relaxed">{t.footerDescription}</p>
 
             <div className="space-y-2 pt-1 text-xs max-w-full">
               <PhoneBadge phone="0798282495" className="bg-amber-500/15 text-amber-200 border-amber-400/40 hover:bg-amber-500/25" />
@@ -68,15 +83,15 @@ export function StorefrontFooter({ products = [], logoUrl }: { products?: NavPro
                   rel="me noopener noreferrer"
                   className="inline-flex items-center gap-2 text-emerald-400 hover:underline transition"
                 >
-                  <span>واتساب خدمة الزبائن</span>
+                  <span>{t.footerWhatsappSupport}</span>
                 </a>
               </div>
             </div>
           </div>
 
           {/* Col 2: Quick Links */}
-          <nav aria-label="باقات العتاد المتوفرة" className="min-w-0 space-y-3">
-            <h3 className="text-white font-bold text-sm tracking-wide">باقات العتاد المتوفرة</h3>
+          <nav aria-label={t.footerPacksNavAria} className="min-w-0 space-y-3">
+            <h3 className="text-white font-bold text-sm tracking-wide">{t.footerPacksHeading}</h3>
             <ul className="space-y-2 text-xs text-slate-400">
               {products.slice(0, 6).map((p) => (
                 <li key={p.id} className="min-w-0">
@@ -87,29 +102,29 @@ export function StorefrontFooter({ products = [], logoUrl }: { products?: NavPro
               ))}
               <li>
                 <Link href="/shop/" className="hover:text-amber-400 transition">
-                  الكتالوج الكامل للمتجر
+                  {t.footerFullCatalog}
                 </Link>
               </li>
             </ul>
           </nav>
 
           {/* Col 3: About, Contact & Legal */}
-          <nav aria-label="معلومات المتجر والسياسات" className="min-w-0 space-y-3">
-            <h3 className="text-white font-bold text-sm tracking-wide">معلومات المتجر والسياسات</h3>
+          <nav aria-label={t.footerInfoNavAria} className="min-w-0 space-y-3">
+            <h3 className="text-white font-bold text-sm tracking-wide">{t.footerInfoHeading}</h3>
             <ul className="space-y-2 text-xs text-slate-400">
               <li>
                 <Link href="/about/" className="hover:text-amber-400 transition">
-                  من نحن (About Us)
+                  {t.footerAboutUs}
                 </Link>
               </li>
               <li>
                 <Link href="/contact/" className="hover:text-amber-400 transition">
-                  اتصل بنا (Contact Us)
+                  {t.footerContactUs}
                 </Link>
               </li>
               <li>
                 <Link href="/terms/" className="hover:text-amber-400 transition">
-                  الشروط والأحكام وسياسة الخصوصية (Terms)
+                  {t.footerTerms}
                 </Link>
               </li>
               <li>

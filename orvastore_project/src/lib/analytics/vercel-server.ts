@@ -1,4 +1,4 @@
-import { getAdminSettingsAction } from "@/app/actions/settings";
+import { getAdminSettingsInternal } from "@/lib/settings/server";
 
 import fs from "node:fs";
 import path from "node:path";
@@ -50,7 +50,7 @@ export async function resolveVercelAnalyticsRuntimeConfig(overrides?: {
   projectId?: string;
   teamId?: string;
 }) {
-  const settings = await getAdminSettingsAction();
+  const settings = await getAdminSettingsInternal();
   const envToken = pickNonEmpty(process.env.VERCEL_TOKEN, process.env.VERCEL_ACCESS_TOKEN);
   const savedToken = settings.vercelAnalytics.token.trim();
   const token = pickNonEmpty(overrides?.token, envToken, savedToken);

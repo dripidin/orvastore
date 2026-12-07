@@ -9,8 +9,10 @@
  *         { action: "unsubscribe_webhook", advertiserId }  -> unsubscribes LEAD webhook
  */
 
-import { NextRequest } from "next/server";
+import type { NextRequest } from "next/server";
+
 import { z } from "zod";
+
 import {
   listStoredAdvertisers,
   manageAdvertiserWebhookSubscription,
@@ -18,6 +20,7 @@ import {
   syncAuthorizedAdvertisers,
 } from "@/lib/integrations/tiktok/accounts";
 import { DEFAULT_ORVA_STORE_ID } from "@/lib/integrations/tiktok/types";
+
 import {
   jsonNoStore,
   mapTikTokErrorToResponse,
@@ -54,25 +57,15 @@ export async function GET(request: NextRequest) {
   const auth = await requireAdminRouteSession(request);
   if (!auth.ok) return auth.response;
 
-  const shouldRefresh = ["1", "true"].includes(
-    (request.nextUrl.searchParams.get("refresh") || "").trim().toLowerCase(),
-  );
+  const refreshParam = (request.nextUrl.searchParams.get("refresh") || "").trim().toLowerCase();
+  if (refreshParam === "1" || refreshParam === "true") {
+    return jsonNoStore(
+      { success: false, error: 'Method Not Allowed: Use POST { action: "refresh" } to sync accounts.' },
+      405,
+    );
+  }
 
   try {
-    if (shouldRefresh) {
-      const synced = await syncAuthorizedAdvertisers({
-        storeId: DEFAULT_ORVA_STORE_ID,
-      });
-      return jsonNoStore({
-        success: true,
-        refreshed: true,
-        accounts: synced.accounts,
-        authorizedIds: synced.authorizedIds,
-        revokedIds: synced.revokedIds,
-        metadataWarning: synced.metadataWarning,
-      });
-    }
-
     const accounts = await listStoredAdvertisers(DEFAULT_ORVA_STORE_ID);
     return jsonNoStore({
       success: true,

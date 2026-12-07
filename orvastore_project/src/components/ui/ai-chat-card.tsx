@@ -24,11 +24,6 @@ import {
 } from "lucide-react";
 import { type FormEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
 
-import {
-  getDashboardSettingsFallbackAction,
-  probeAiChatConnectionFallbackAction,
-  sendAiChatMessageFallbackAction,
-} from "@/app/actions/ai-agent";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -162,21 +157,33 @@ export function AIChatCard({
   }, [messages, isLoading, disconnectedError, isExpanded, scrollToBottom]);
 
   const buildAuthHeaders = () => {
-    const headers: Record<string, string> = {
+    return {
       "Content-Type": "application/json",
       "X-Requested-With": "XMLHttpRequest",
     };
-    if (typeof window !== "undefined") {
-      const token = localStorage.getItem("orva_admin_token");
-      if (token) headers.Authorization = `Bearer ${token}`;
-    }
-    return headers;
   };
 
   const syncSettingsMetadata = useCallback(async () => {
     try {
-      const data = await getDashboardSettingsFallbackAction();
-      const g = data.settings.geminiAi;
+      const res = await fetch("/api/admin-settings", {
+        method: "GET",
+        headers: buildAuthHeaders(),
+        credentials: "same-origin",
+      });
+      if (!res.ok) return;
+      const data = (await res.json().catch(() => null)) as {
+        settings?: {
+          geminiAi?: {
+            name?: string;
+            projectNumber?: string;
+            model?: string;
+            enabled?: boolean;
+            isConfigured?: boolean;
+          };
+        };
+      } | null;
+      const g = data?.settings?.geminiAi;
+      if (!g) return;
       if (g.name) setAgentName(g.name);
       if (g.projectNumber) setProjectNumber(g.projectNumber);
       if (g.model) {
@@ -308,7 +315,7 @@ export function AIChatCard({
           }),
         });
 
-        let data: {
+        const data = (await res.json().catch(() => ({}))) as {
           success?: boolean;
           disconnected?: boolean;
           reply?: string;
@@ -320,12 +327,9 @@ export function AIChatCard({
         };
 
         if (res.status === 401 || res.status === 403) {
-          data = await sendAiChatMessageFallbackAction({
-            message: trimmed,
-            history: historyPayload,
-          });
-        } else {
-          data = (await res.json()) as typeof data;
+          setDisconnectedError("يتطلب تسجيل الدخول كمسؤول لاستخدام Orva Agent AI.");
+          setLastFailedPrompt(trimmed);
+          return;
         }
 
         if (data.agentName) setAgentName(data.agentName);
@@ -373,15 +377,17 @@ export function AIChatCard({
         credentials: "same-origin",
       });
 
-      const probe =
-        res.status === 401 || res.status === 403
-          ? await probeAiChatConnectionFallbackAction(true)
-          : ((await res.json()) as {
-              connected?: boolean;
-              activeModel?: string | null;
-              error?: string;
-              enabled?: boolean;
-            });
+      if (res.status === 401 || res.status === 403) {
+        setDisconnectedError("يتطلب تسجيل الدخول كمسؤول لإعادة الاتصال بـ Orva Agent AI.");
+        return;
+      }
+
+      const probe = (await res.json().catch(() => ({}))) as {
+        connected?: boolean;
+        activeModel?: string | null;
+        error?: string;
+        enabled?: boolean;
+      };
 
       if (probe.connected && probe.enabled !== false) {
         setDisconnectedError(null);

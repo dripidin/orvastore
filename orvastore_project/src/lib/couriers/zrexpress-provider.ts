@@ -1,5 +1,6 @@
 import { resolveCarrierWilayaCode } from "@/lib/geo/algeria-69";
 
+import { shouldAllowEnvCourierFallback } from "./credentials-store";
 import { throttledCourierFetch } from "./ecotrack-rate-limiter";
 import type {
   CourierConnectionResult,
@@ -8,6 +9,8 @@ import type {
   CourierProvider,
   CourierTrackingStatus,
 } from "./types";
+
+const OFFICIAL_ZREXPRESS_ORIGIN = "https://procolis.com";
 
 /**
  * ZR Express (Procolis) Provider
@@ -26,10 +29,15 @@ export class ZrExpressCourierProvider implements CourierProvider {
   }
 
   private resolveCreds(credentials?: Record<string, string>) {
-    const apiKey = credentials?.apiKey || credentials?.key || process.env.ZR_EXPRESS_API_KEY || "";
+    const baseUrl = (credentials?.baseUrl?.trim() || this.baseUrl).replace(/\/+$/, "");
+    const allowEnv = shouldAllowEnvCourierFallback(baseUrl, OFFICIAL_ZREXPRESS_ORIGIN, credentials);
+    const apiKey = credentials?.apiKey || credentials?.key || (allowEnv ? process.env.ZR_EXPRESS_API_KEY || "" : "");
     const apiSecret =
-      credentials?.apiSecret || credentials?.token || credentials?.apiToken || process.env.ZR_EXPRESS_API_SECRET || "";
-    return { apiKey: apiKey.trim(), apiSecret: apiSecret.trim() };
+      credentials?.apiSecret ||
+      credentials?.token ||
+      credentials?.apiToken ||
+      (allowEnv ? process.env.ZR_EXPRESS_API_SECRET || "" : "");
+    return { apiKey: apiKey.trim(), apiSecret: apiSecret.trim(), baseUrl };
   }
 
   private isSyntheticTestCred(apiKey: string): boolean {
@@ -37,7 +45,7 @@ export class ZrExpressCourierProvider implements CourierProvider {
   }
 
   async testConnection(credentials?: Record<string, string>): Promise<CourierConnectionResult> {
-    const { apiKey, apiSecret } = this.resolveCreds(credentials);
+    const { apiKey, apiSecret, baseUrl } = this.resolveCreds(credentials);
     if (!apiKey || !apiSecret) {
       return { success: false, message: "Missing ZR Express API Key or Secret" };
     }
@@ -50,7 +58,7 @@ export class ZrExpressCourierProvider implements CourierProvider {
       const start = Date.now();
       const res = await throttledCourierFetch({
         courierId: this.id,
-        url: `${this.baseUrl}/token`,
+        url: `${baseUrl}/token`,
         endpointLabel: "GET /token (ZR Express)",
         init: {
           method: "GET",
@@ -72,7 +80,7 @@ export class ZrExpressCourierProvider implements CourierProvider {
     request: CourierParcelRequest,
     credentials?: Record<string, string>,
   ): Promise<CourierParcelResponse> {
-    const { apiKey, apiSecret } = this.resolveCreds(credentials);
+    const { apiKey, apiSecret, baseUrl } = this.resolveCreds(credentials);
     if (!apiKey || !apiSecret) {
       return { success: false, trackingCode: "", error: "Unauthenticated ZR Express request" };
     }
@@ -115,7 +123,7 @@ export class ZrExpressCourierProvider implements CourierProvider {
     try {
       const res = await throttledCourierFetch({
         courierId: this.id,
-        url: `${this.baseUrl}/add_colis`,
+        url: `${baseUrl}/add_colis`,
         endpointLabel: "POST /add_colis (ZR Express)",
         init: {
           method: "POST",
@@ -148,7 +156,7 @@ export class ZrExpressCourierProvider implements CourierProvider {
   }
 
   async getTrackingStatus(trackingCode: string, credentials?: Record<string, string>): Promise<CourierTrackingStatus> {
-    const { apiKey, apiSecret } = this.resolveCreds(credentials);
+    const { apiKey, apiSecret, baseUrl } = this.resolveCreds(credentials);
     if (!apiKey || !apiSecret || this.isSyntheticTestCred(apiKey)) {
       return {
         status: "IN_TRANSIT",
@@ -160,7 +168,7 @@ export class ZrExpressCourierProvider implements CourierProvider {
     try {
       const res = await throttledCourierFetch({
         courierId: this.id,
-        url: `${this.baseUrl}/lire`,
+        url: `${baseUrl}/lire`,
         endpointLabel: "POST /lire (ZR Express)",
         init: {
           method: "POST",

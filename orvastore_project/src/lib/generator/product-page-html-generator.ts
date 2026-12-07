@@ -2,6 +2,7 @@ import type { ProductPageLayoutConfig, ProductPageSectionId } from "../repositor
 import type { Product, PublicProductDTO } from "../repository/product-types";
 import { toPublicProductDTO } from "../repository/product-types";
 import type { StorePage } from "../repository/store-pages-types";
+import { safeJsonForScript } from "../security/html-csv-sanitize";
 
 /**
  * ORVA Store — Product Page HTML Generator
@@ -35,16 +36,57 @@ export function escapeHtml(str: unknown): string {
     .replace(/'/g, "&#039;");
 }
 
+const UNSAFE_IMAGE_URL_CHAR_REGEX = /["'<>`\\\r\n\t]/;
+
 export function sanitizeImageUrl(url: unknown, defaultFallback = ""): string {
   if (!url || typeof url !== "string") return defaultFallback;
   const trimmed = url.trim();
+  if (!trimmed || trimmed.includes("\0") || UNSAFE_IMAGE_URL_CHAR_REGEX.test(trimmed)) {
+    return defaultFallback;
+  }
+
+  const lower = trimmed.toLowerCase();
   if (
-    /^(?:https?:\/\/|\/|[a-zA-Z0-9_.\-/ ]+\.(?:webp|jpg|jpeg|png|svg)|data:image\/(?:png|jpeg|webp|svg\+xml);base64,)/i.test(
-      trimmed,
-    )
+    lower.startsWith("javascript:") ||
+    lower.startsWith("vbscript:") ||
+    lower.startsWith("data:image/svg+xml") ||
+    lower.startsWith("data:text/")
+  ) {
+    return defaultFallback;
+  }
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if ((parsed.protocol === "https:" || parsed.protocol === "http:") && !/\s/.test(trimmed)) {
+        return trimmed;
+      }
+    } catch {
+      return defaultFallback;
+    }
+    return defaultFallback;
+  }
+
+  if (/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+
+  if (trimmed.startsWith("/")) {
+    if (trimmed.startsWith("//") || trimmed.includes("..")) return defaultFallback;
+    if (/^\/[a-zA-Z0-9_.\-/ %?=&]+$/.test(trimmed)) {
+      return trimmed;
+    }
+    return defaultFallback;
+  }
+
+  if (
+    !trimmed.includes("..") &&
+    !/^[a-zA-Z][a-zA-Z0-9+.-]*:/i.test(trimmed) &&
+    /^[a-zA-Z0-9_.\-/ ]+\.(?:webp|jpg|jpeg|png|svg)$/i.test(trimmed)
   ) {
     return trimmed;
   }
+
   return defaultFallback;
 }
 
@@ -99,10 +141,17 @@ export function generateProductPageHtml(options: GeneratorOptions): string {
         </div>
     </div>`;
 
+  const resolveImageSrc = (src: string): string => {
+    const resolved = /^(?:https?:\/\/|\/|data:image\/(?:png|jpeg|webp);base64,)/i.test(src)
+      ? src
+      : `${assetPrefix}${src}`;
+    return escapeHtml(resolved);
+  };
+
   const renderGallerySection = () => `
     <div class="product-gallery-card" style="margin-bottom:20px;">
         <div class="main-image-container" style="border-radius:12px; overflow:hidden; background:#1c1917; text-align:center; padding:10px; border:1px solid #2e2a27;">
-            <img src="${primaryImage.startsWith("/") ? primaryImage : assetPrefix + primaryImage}" alt="${safeTitle}" style="max-width:100%; height:auto; border-radius:8px; display:inline-block;" loading="eager">
+            <img src="${resolveImageSrc(primaryImage)}" alt="${safeTitle}" style="max-width:100%; height:auto; border-radius:8px; display:inline-block;" loading="eager">
         </div>
         ${
           secondaryImages.length > 0
@@ -111,7 +160,7 @@ export function generateProductPageHtml(options: GeneratorOptions): string {
             ${secondaryImages
               .map(
                 (img) => `
-                <img src="${img.startsWith("/") ? img : assetPrefix + img}" alt="${safeTitle}" style="width:100%; border-radius:6px; border:1px solid #332f2c;" loading="lazy">
+                <img src="${resolveImageSrc(img)}" alt="${safeTitle}" style="width:100%; border-radius:6px; border:1px solid #332f2c;" loading="lazy">
             `,
               )
               .join("")}
@@ -367,9 +416,9 @@ export function generateProductPageHtml(options: GeneratorOptions): string {
         document.addEventListener('DOMContentLoaded', function() {
             if (typeof initPackForm === 'function') {
                 initPackForm({
-                    packId: '${safeSku}',
+                    packId: ${safeJsonForScript(publicProduct.sku || "ORVA-PACK")},
                     packPrice: ${sellingPrice},
-                    productName: '${safeTitle}'
+                    productName: ${safeJsonForScript(publicProduct.title || storePage.title || "عرض خاص — ORVA Store")}
                 });
             }
         });

@@ -1,14 +1,14 @@
-import { getAdminSettingsAction } from "@/app/actions/settings";
 import { type CodAccountingReport, computeCodAccountingReport } from "@/lib/analytics/accounting-report";
 import { type CampaignProfitabilityRow, computeCampaignProfitability } from "@/lib/analytics/campaign-profitability";
 import { adminListProducts } from "@/lib/catalog/server";
+import { getDatabaseClient } from "@/lib/db";
 import { getReturnFeesByWilayaMap } from "@/lib/geo/coverage";
 import { getStoredFallbackOrders } from "@/lib/orders-store";
 import { normalizeOrvaOrder } from "@/lib/orva-api";
 import { getMemoryReconRuns, listStoredAiFiles } from "@/lib/reconciliation/reconciliation-engine";
 import { DEFAULT_MOCK_ORDERS } from "@/lib/repository/mock-orders-dataset";
 import { computeEstimatedOrderProfit, computeUnitMargin, type Product } from "@/lib/repository/product-types";
-import { getDatabaseClient } from "@/lib/db";
+import { getAdminSettingsInternal } from "@/lib/settings/server";
 
 export interface NormalizedAiOrder {
   id: string;
@@ -880,7 +880,7 @@ export async function probeOrvaGeminiConnection(options?: {
   errorCode?: GeminiErrorCode;
   apiError?: string;
 }> {
-  const settings = await getAdminSettingsAction();
+  const settings = await getAdminSettingsInternal();
   const gemini = settings.geminiAi;
 
   const apiKey = (options?.overrideApiKey?.trim() || gemini.apiKey || "").trim();
@@ -1013,7 +1013,7 @@ export async function runOrvaGeminiAgentQuery(options: {
   apiError?: string;
 }> {
   const startTime = Date.now();
-  const settings = await getAdminSettingsAction();
+  const settings = await getAdminSettingsInternal();
   const gemini = settings.geminiAi;
 
   const apiKey = (options.overrideApiKey?.trim() || gemini.apiKey || "").trim();
@@ -1216,7 +1216,7 @@ export async function runGeminiSettingsTestReport(input: {
   apiKey?: string;
   model?: string;
 }) {
-  const settings = await getAdminSettingsAction();
+  const settings = await getAdminSettingsInternal();
   const apiKey = (input.apiKey?.trim() || settings.geminiAi.apiKey || "").trim();
   const model = (input.model?.trim() || settings.geminiAi.model || "auto").trim() || "auto";
   const configured = Boolean(apiKey.length >= 10);

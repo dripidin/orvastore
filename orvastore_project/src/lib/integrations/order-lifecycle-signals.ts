@@ -13,7 +13,7 @@
  * 3. `RETURNED` -> Records return history in `customer_risk_profiles` (`returned_count + 1`).
  */
 
-import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
+import { applyOrEquals, getDatabaseClient, isDatabaseConfigured, sanitizeOrIdentifier } from "@/lib/db";
 import {
   type MetaDispatchOptions,
   onOrderDeliveredMetaCapi,
@@ -39,24 +39,24 @@ export interface OrderLifecycleDispatchOptions {
   tiktok?: TikTokDispatchOptions;
 }
 
-async function resolveOrderRow(
+export async function resolveOrderRow(
   orderId: string,
   snapshot?: Record<string, unknown>,
 ): Promise<{ dbId: string | null; orderNumber: string; merged: Record<string, unknown> }> {
-  const cleanId = orderId.trim().replace(/[,()]/g, "");
+  const cleanId = sanitizeOrIdentifier(orderId);
   let dbRow: Record<string, unknown> | null = null;
 
   if (isDatabaseConfigured() && cleanId) {
     try {
       const db = getDatabaseClient() as any;
-      const filters = [
-        `order_id.eq.${cleanId}`,
-        `order_number.eq.${cleanId}`,
-        `tracking_code.eq.${cleanId}`,
-        `redex_tracking_code.eq.${cleanId}`,
+      const pairs: Array<[string, string]> = [
+        ["order_id", cleanId],
+        ["order_number", cleanId],
+        ["tracking_code", cleanId],
+        ["redex_tracking_code", cleanId],
       ];
-      if (UUID_REGEX.test(cleanId)) filters.unshift(`id.eq.${cleanId}`);
-      const q = db.from("orders").select("*").or(filters.join(","));
+      if (UUID_REGEX.test(cleanId)) pairs.unshift(["id", cleanId]);
+      const q = applyOrEquals(db.from("orders").select("*"), pairs);
       const res = await (typeof q.limit === "function" ? q.limit(1).maybeSingle() : q.maybeSingle());
       if (res?.data && typeof res.data === "object") {
         dbRow = res.data as Record<string, unknown>;

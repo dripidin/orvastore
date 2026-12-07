@@ -7,23 +7,26 @@ import { BarChart3, RefreshCw, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 
-import { EcommerceOverviewProvider, useEcommerceOverview } from "../../ecommerce/_components/ecommerce-overview-context";
+import {
+  EcommerceOverviewProvider,
+  useEcommerceOverview,
+} from "../../ecommerce/_components/ecommerce-overview-context";
 import { RecentOrders } from "../../ecommerce/_components/recent-orders";
 
 function OrdersManagementContent() {
   const { allOrders, isRefreshing, refreshAll, formattedToday } = useEcommerceOverview();
 
   return (
-    <div className="flex flex-col gap-4" dir="ltr">
+    <div className="flex flex-col gap-4" dir="rtl">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1">
-          <h1 className="text-3xl leading-none tracking-tight">Orders Management</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold leading-none">إدارة الطلبيات (Orders Management)</h1>
           <p className="text-muted-foreground text-sm">
             {formattedToday} • {allOrders.length.toLocaleString("en-US")} total orders
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-start sm:justify-end gap-2">
           <Button
             nativeButton={false}
             render={<Link href="/dashboard/ecommerce" />}

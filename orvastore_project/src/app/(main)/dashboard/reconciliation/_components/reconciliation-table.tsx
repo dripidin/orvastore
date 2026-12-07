@@ -178,7 +178,7 @@ export function ReconciliationTable({ rows, counts, busyRowId, onRowAction }: Re
                 if (v) setManualStatusChoice(v);
               }}
             >
-              <SelectTrigger className="h-7 w-28 text-[11px]">
+              <SelectTrigger size="sm" className="w-28 text-[11px]">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -189,7 +189,7 @@ export function ReconciliationTable({ rows, counts, busyRowId, onRowAction }: Re
               </SelectContent>
             </Select>
             <Button
-              size="xs"
+              size="sm"
               variant="secondary"
               onClick={() =>
                 void onRowAction("manual_override_status", selectedItems, {
@@ -327,10 +327,9 @@ export function ReconciliationTable({ rows, counts, busyRowId, onRowAction }: Re
                             variant="outline"
                             disabled={isBusy}
                             onClick={() =>
-                              void onRowAction(
-                                (r.codDiffDzd ?? 0) !== 0 ? "sync_status_and_amount" : "sync_status",
-                                [r],
-                              )
+                              void onRowAction((r.codDiffDzd ?? 0) !== 0 ? "sync_status_and_amount" : "sync_status", [
+                                r,
+                              ])
                             }
                           >
                             {isBusy ? (

@@ -18,7 +18,9 @@ import {
   getWilayaCapital69,
   resolveCarrierWilayaCode,
 } from "@/lib/geo/algeria-69";
+import { validateExternalHttpsUrlSyntax } from "@/lib/security/url-guard";
 
+import { getOfficialCourierOrigin, shouldAllowEnvCourierFallback } from "./credentials-store";
 import {
   getCachedCourierData,
   getRateLimitSnapshot,
@@ -271,12 +273,12 @@ export function cleanAlgerianPhone(raw: string | undefined | null): string {
   if (!raw) return "";
   let cleaned = raw.replace(/[^\d]/g, "");
   if (cleaned.startsWith("213") && cleaned.length === 12) {
-    cleaned = "0" + cleaned.slice(3);
+    cleaned = `0${cleaned.slice(3)}`;
   } else if (cleaned.startsWith("00213") && cleaned.length === 14) {
-    cleaned = "0" + cleaned.slice(5);
+    cleaned = `0${cleaned.slice(5)}`;
   }
   if (cleaned.length === 9 && !cleaned.startsWith("0")) {
-    cleaned = "0" + cleaned;
+    cleaned = `0${cleaned}`;
   }
   return cleaned;
 }
@@ -290,14 +292,33 @@ export class EcoTrackClient {
 
   constructor(options?: { courierId?: string; baseUrl?: string; token?: string }) {
     this.courierId = (options?.courierId || "redex").trim().toLowerCase();
-    this.baseUrl = (
-      options?.baseUrl ||
-      process.env.REDEX_BASE_URL ||
-      process.env.ECOTRACK_BASE_URL ||
-      "https://redex.ecotrack.dz"
-    ).replace(/\/+$/, "");
+    const rawBaseUrl =
+      options?.baseUrl !== undefined && options.baseUrl.trim() !== ""
+        ? options.baseUrl
+        : process.env.REDEX_BASE_URL || process.env.ECOTRACK_BASE_URL || "https://redex.ecotrack.dz";
+    this.baseUrl = validateExternalHttpsUrlSyntax(rawBaseUrl);
 
-    this.token = (options?.token || process.env.REDEX_API_TOKEN || process.env.ECOTRACK_API_TOKEN || "").trim();
+    const explicitCreds: Record<string, string> = {};
+    if (options?.baseUrl !== undefined) explicitCreds.baseUrl = options.baseUrl;
+    if (options?.token !== undefined) explicitCreds.token = options.token;
+
+    const officialOrigin = getOfficialCourierOrigin(this.courierId, "ecotrack");
+    const allowEnvFallback =
+      this.courierId === "redex" &&
+      Boolean(officialOrigin) &&
+      shouldAllowEnvCourierFallback(
+        this.baseUrl,
+        officialOrigin,
+        Object.keys(explicitCreds).length > 0 ? explicitCreds : undefined,
+      );
+
+    this.token = (
+      options?.token !== undefined
+        ? options.token
+        : allowEnvFallback
+          ? process.env.REDEX_API_TOKEN || process.env.ECOTRACK_API_TOKEN || ""
+          : ""
+    ).trim();
   }
 
   public getCourierId(): string {
@@ -333,8 +354,7 @@ export class EcoTrackClient {
     customToken?: string,
     customBaseUrl?: string,
   ): Promise<{ success: boolean; message: string; latencyMs: number; raw?: unknown }> {
-    const urlBase = (customBaseUrl || this.baseUrl).replace(/\/+$/, "");
-    const tokenToTest = (customToken || this.token).trim();
+    const tokenToTest = (customToken ?? this.token).trim();
     const start = Date.now();
 
     if (!tokenToTest) {
@@ -342,6 +362,7 @@ export class EcoTrackClient {
     }
 
     try {
+      const urlBase = customBaseUrl ? validateExternalHttpsUrlSyntax(customBaseUrl) : this.baseUrl;
       const targetUrl = `${urlBase}/api/v1/validate/token?api_token=${encodeURIComponent(tokenToTest)}`;
       const res = await throttledCourierFetch({
         courierId: this.courierId,
@@ -397,10 +418,10 @@ export class EcoTrackClient {
       const clientForWilayas =
         customToken || customBaseUrl
           ? new EcoTrackClient({
-            courierId: this.courierId,
-            baseUrl: customBaseUrl || this.baseUrl,
-            token: customToken || this.token,
-          })
+              courierId: this.courierId,
+              baseUrl: customBaseUrl || this.baseUrl,
+              token: customToken || this.token,
+            })
           : this;
       const wRes = await clientForWilayas.getWilayas();
       if (wRes.success && wRes.wilayas) {
@@ -626,7 +647,9 @@ export class EcoTrackClient {
     const original = (rawCommune || "").trim();
     const isNewWilaya = wilayaCode >= 59;
     const isDeskEnabled = (commune?: EcoTrackCommuneItem | null) =>
-      Boolean(!isNewWilaya && commune && (Number(commune.has_stop_desk) === 1 || (commune.has_stop_desk as unknown) === true));
+      Boolean(
+        !isNewWilaya && commune && (Number(commune.has_stop_desk) === 1 || (commune.has_stop_desk as unknown) === true),
+      );
     const normAr = (val: string) =>
       val.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/\s+/g, " ").trim();
     const normLat = (val: string) =>
@@ -1282,9 +1305,7 @@ export class EcoTrackClient {
             };
           })
           .filter((item: CourierRemarkItem) => item.remarque.length > 0);
-        const remarksSummary = remarks
-          .map((m) => (m.livreur ? `${m.livreur}: ${m.remarque}` : m.remarque))
-          .join(" | ");
+        const remarksSummary = remarks.map((m) => (m.livreur ? `${m.livreur}: ${m.remarque}` : m.remarque)).join(" | ");
 
         return {
           tracking: String(r.tracking || r.code_tracking || ""),
@@ -1308,7 +1329,11 @@ export class EcoTrackClient {
           remarksSummary: remarksSummary || undefined,
           createdAt: r.created_at ? String(r.created_at) : undefined,
           updatedAt: r.updated_at ? String(r.updated_at) : undefined,
-          lastUpdatedAt: r.last_updated_at ? String(r.last_updated_at) : r.updated_at ? String(r.updated_at) : undefined,
+          lastUpdatedAt: r.last_updated_at
+            ? String(r.last_updated_at)
+            : r.updated_at
+              ? String(r.updated_at)
+              : undefined,
           raw: r,
         };
       });
@@ -1366,9 +1391,7 @@ export class EcoTrackClient {
 
             const rawActs = Array.isArray(detail.activity) ? detail.activity : [];
             const lastAct = rawActs[rawActs.length - 1];
-            const detailedStatus = String(
-              lastAct?.status || detail.last_status || detail.status || "",
-            ).trim();
+            const detailedStatus = String(lastAct?.status || detail.last_status || detail.status || "").trim();
             if (detailedStatus && detailedStatus.toLowerCase() !== "en_process") {
               order.status = detailedStatus;
             }
@@ -1566,24 +1589,24 @@ export class EcoTrackClient {
       const rawDesk = data.desk_info && typeof data.desk_info === "object" ? data.desk_info : data;
       let deskInfo: CourierDeskInfo | undefined =
         rawDesk?.phone ||
-          rawDesk?.desk_phone ||
-          rawDesk?.address ||
-          rawDesk?.desk_address ||
-          rawDesk?.map_link ||
-          rawDesk?.desk_map_link ||
-          rawDesk?.commune ||
-          rawDesk?.desk_commune
+        rawDesk?.desk_phone ||
+        rawDesk?.address ||
+        rawDesk?.desk_address ||
+        rawDesk?.map_link ||
+        rawDesk?.desk_map_link ||
+        rawDesk?.commune ||
+        rawDesk?.desk_commune
           ? {
-            deskPhone: rawDesk.desk_phone || rawDesk.phone ? String(rawDesk.desk_phone || rawDesk.phone) : undefined,
-            deskCommune:
-              rawDesk.desk_commune || rawDesk.commune ? String(rawDesk.desk_commune || rawDesk.commune) : undefined,
-            deskAddress:
-              rawDesk.desk_address || rawDesk.address ? String(rawDesk.desk_address || rawDesk.address) : undefined,
-            deskMapLink:
-              rawDesk.desk_map_link || rawDesk.map_link
-                ? String(rawDesk.desk_map_link || rawDesk.map_link)
-                : undefined,
-          }
+              deskPhone: rawDesk.desk_phone || rawDesk.phone ? String(rawDesk.desk_phone || rawDesk.phone) : undefined,
+              deskCommune:
+                rawDesk.desk_commune || rawDesk.commune ? String(rawDesk.desk_commune || rawDesk.commune) : undefined,
+              deskAddress:
+                rawDesk.desk_address || rawDesk.address ? String(rawDesk.desk_address || rawDesk.address) : undefined,
+              deskMapLink:
+                rawDesk.desk_map_link || rawDesk.map_link
+                  ? String(rawDesk.desk_map_link || rawDesk.map_link)
+                  : undefined,
+            }
           : undefined;
       let remarks: CourierRemarkItem[] | undefined;
 
@@ -1724,7 +1747,7 @@ export class EcoTrackClient {
         if (all.length > 0) return { success: true, products: all };
         return { success: false, products: [], error: res.error };
       }
-      const list = res.products || [];
+      const list = res.products ?? [];
       all.push(...list);
       const lastPage = Number(res.pagination?.last_page ?? res.pagination?.total_pages ?? 1);
       if (page >= lastPage || list.length === 0) break;

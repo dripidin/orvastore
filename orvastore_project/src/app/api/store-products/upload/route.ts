@@ -2,8 +2,12 @@ import { type NextRequest, NextResponse } from "next/server";
 
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
 import { uploadProductImage, uploadProductImageBuffer } from "@/lib/catalog/server";
+import { getMediaSettingsInternal } from "@/lib/settings/server";
+import { clampMaxUploadSizeMb } from "@/lib/settings/settings-store";
 
 export const dynamic = "force-dynamic";
+
+const MAX_UPLOAD_FILES = 20;
 
 /** Admin: upload one product image (multipart binary or { dataUrl, name }) to Hostinger media storage. */
 export async function POST(request: NextRequest) {
@@ -14,15 +18,32 @@ export async function POST(request: NextRequest) {
     const contentType = (request.headers.get("content-type") || "").toLowerCase();
     if (contentType.includes("multipart/form-data")) {
       const form = await request.formData();
+      if (form.getAll("file").length + form.getAll("files").length > MAX_UPLOAD_FILES) {
+        return NextResponse.json(
+          { success: false, error: `الحد الأقصى لعدد الملفات المسموح به هو ${MAX_UPLOAD_FILES} ملفاً.` },
+          { status: 400 },
+        );
+      }
       const file = form.get("file");
       if (!(file instanceof File) || file.size <= 0) {
         throw new Error("ملف الصورة مطلوب");
+      }
+      const mediaSettings = await getMediaSettingsInternal().catch(() => ({ maxUploadSizeMb: 10 }));
+      const maxBytes = clampMaxUploadSizeMb(mediaSettings.maxUploadSizeMb) * 1024 * 1024;
+      if (file.size > maxBytes) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `حجم الملف يتجاوز الحد الأقصى المسموح (${Math.round(maxBytes / (1024 * 1024))} MB).`,
+          },
+          { status: 413 },
+        );
       }
       const bytes = Buffer.from(await file.arrayBuffer());
       const res = await uploadProductImageBuffer(
         bytes,
         String(form.get("name") || file.name || "image"),
-        file.type || null
+        file.type || null,
       );
       return NextResponse.json({ success: true, url: res.url, provider: res.provider });
     }
@@ -34,7 +55,7 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     return NextResponse.json(
       { success: false, error: err instanceof Error ? err.message : "Upload failed" },
-      { status: 400 }
+      { status: 400 },
     );
   }
 }

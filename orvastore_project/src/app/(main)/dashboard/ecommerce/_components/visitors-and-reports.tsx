@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+
 import {
   AlertCircle,
   BarChart3,
@@ -19,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { type AnalyticsPeriod, filterOrdersByPeriod, getSwitchCount } from "@/lib/orva-analytics";
 import { useOrvaOrders } from "@/lib/use-orva-orders";
+
 import { CampaignProfitabilitySection } from "./campaign-profitability-section";
 
 const periods: { value: AnalyticsPeriod; label: string }[] = [
@@ -147,9 +149,7 @@ export function VisitorsAndReports() {
               {renderMetricValue(isLoading, error, totalVisitors.toLocaleString("fr-DZ"))}
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-[11px] text-muted-foreground">
-            زوار متجر ORVA عبر كافة القنوات
-          </CardContent>
+          <CardContent className="text-[11px] text-muted-foreground">زوار متجر ORVA عبر كافة القنوات</CardContent>
         </Card>
 
         {/* 2. Total Sessions */}
@@ -163,9 +163,7 @@ export function VisitorsAndReports() {
               {renderMetricValue(isLoading, error, totalSessions.toLocaleString("fr-DZ"))}
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-[11px] text-muted-foreground">
-            جلسات تصفح نشطة لباقات العروض
-          </CardContent>
+          <CardContent className="text-[11px] text-muted-foreground">جلسات تصفح نشطة لباقات العروض</CardContent>
         </Card>
 
         {/* 3. Conversion Rate */}
@@ -195,9 +193,7 @@ export function VisitorsAndReports() {
               2 د 45 ث
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-[11px] text-muted-foreground">
-            معدل الارتداد التقديري: 36.8%
-          </CardContent>
+          <CardContent className="text-[11px] text-muted-foreground">معدل الارتداد التقديري: 36.8%</CardContent>
         </Card>
       </div>
 
@@ -207,7 +203,11 @@ export function VisitorsAndReports() {
           { title: "الطلبات ضمن الفترة", value: filteredOrders.length.toLocaleString("fr-DZ"), icon: ShoppingBag },
           { title: "مسلّمة للزبائن", value: deliveredCount.toLocaleString("fr-DZ"), icon: TrendingUp },
           { title: "مرتجعة", value: returnedCount.toLocaleString("fr-DZ"), icon: BarChart3 },
-          { title: "محوّلة (Switch Order)", value: getSwitchCount(filteredOrders).toLocaleString("fr-DZ"), icon: MessageCircle },
+          {
+            title: "محوّلة (Switch Order)",
+            value: getSwitchCount(filteredOrders).toLocaleString("fr-DZ"),
+            icon: MessageCircle,
+          },
         ].map((metric) => {
           const Icon = metric.icon;
           return (
@@ -230,9 +230,7 @@ export function VisitorsAndReports() {
       <Card className="shadow-xs">
         <CardHeader className="pb-3">
           <CardTitle className="text-base font-bold">الحالة التشغيلية للطلبات</CardTitle>
-          <CardDescription className="text-xs">
-            توزيع أعداد الطلبات حسب حالتها الحالية في مخزن البيانات
-          </CardDescription>
+          <CardDescription className="text-xs">توزيع أعداد الطلبات حسب حالتها الحالية في مخزن البيانات</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {[

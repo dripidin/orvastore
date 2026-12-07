@@ -9,14 +9,14 @@
  * 4. Strictly zero calls to Supabase Storage (eliminates Supabase Cached Egress completely).
  */
 
+import { getMediaBridgeConfigInternal, getMediaSettingsInternal } from "@/lib/settings/server";
+import { clampMaxUploadSizeMb } from "@/lib/settings/settings-store";
+
+import { inspectImageBuffer } from "./image-metadata";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-
-import { getMediaBridgeConfigAction, getMediaSettingsAction } from "@/app/actions/settings";
-import { clampMaxUploadSizeMb } from "@/lib/settings/settings-store";
-import { inspectImageBuffer } from "./image-metadata";
 
 export type MediaFolder = "products" | "branding";
 export type MediaProviderMode = "hostinger-fs" | "hostinger-bridge" | "local-dev";
@@ -107,7 +107,7 @@ export interface ResolvedMediaBackend {
 }
 
 export async function resolveMediaBackend(): Promise<ResolvedMediaBackend> {
-  const bridge = await getMediaBridgeConfigAction().catch(() => ({
+  const bridge = await getMediaBridgeConfigInternal().catch(() => ({
     publicBaseUrl: (process.env.MEDIA_PUBLIC_BASE_URL || "https://media.orva-store.com").replace(/\/+$/, ""),
     endpoint: (process.env.MEDIA_UPLOAD_ENDPOINT || "https://media.orva-store.com/api-media.php").trim(),
     secret: (process.env.MEDIA_UPLOAD_SECRET || "").trim(),
@@ -148,7 +148,7 @@ export async function resolveMediaBackend(): Promise<ResolvedMediaBackend> {
   }
 
   throw new Error(
-    "تعذر الوصول إلى خزنة الوسائط على Hostinger (media.orva-store.com). تأكد من صلاحيات المجلد أو إعدادات الجسر السري."
+    "تعذر الوصول إلى خزنة الوسائط على Hostinger (media.orva-store.com). تأكد من صلاحيات المجلد أو إعدادات الجسر السري.",
   );
 }
 
@@ -157,7 +157,7 @@ async function resolveMaxUploadBytes(explicitMaxMb?: number): Promise<{ maxMb: n
     const clamped = clampMaxUploadSizeMb(explicitMaxMb);
     return { maxMb: clamped, maxBytes: clamped * 1024 * 1024 };
   }
-  const settings = await getMediaSettingsAction().catch(() => ({
+  const settings = await getMediaSettingsInternal().catch(() => ({
     maxUploadSizeMb: 10,
     webpCompressionEnabled: true,
     webpQuality: 0.85,
@@ -171,7 +171,7 @@ async function writeAtomicFsFile(
   folder: MediaFolder,
   filename: string,
   bytes: Buffer,
-  publicBaseUrl: string
+  publicBaseUrl: string,
 ): Promise<MediaAssetItem> {
   const folderDir = path.join(rootDir, folder);
   await fsp.mkdir(folderDir, { recursive: true });
@@ -207,7 +207,7 @@ async function uploadViaBridge(
   filename: string,
   bytes: Buffer,
   mimeType: string,
-  maxBytes: number
+  maxBytes: number,
 ): Promise<MediaAssetItem> {
   const form = new FormData();
   const blob = new Blob([new Uint8Array(bytes)], { type: mimeType });
@@ -227,7 +227,11 @@ async function uploadViaBridge(
     cache: "no-store",
   });
 
-  const body = (await res.json().catch(() => null)) as { success?: boolean; error?: string; item?: MediaAssetItem } | null;
+  const body = (await res.json().catch(() => null)) as {
+    success?: boolean;
+    error?: string;
+    item?: MediaAssetItem;
+  } | null;
   if (!res.ok || !body?.success || !body.item) {
     throw new Error(body?.error || `فشل رفع الصورة إلى سيرفر الوسائط (HTTP ${res.status})`);
   }
@@ -248,7 +252,9 @@ export async function uploadMediaBuffer(params: {
     throw new Error("الملف المرفوع فارغ.");
   }
   if (params.bytes.length > maxBytes) {
-    throw new Error(`حجم الصورة (${(params.bytes.length / (1024 * 1024)).toFixed(2)} MB) يتجاوز الحد الأقصى المضبوط في لوحة التحكم (${maxMb} MB).`);
+    throw new Error(
+      `حجم الصورة (${(params.bytes.length / (1024 * 1024)).toFixed(2)} MB) يتجاوز الحد الأقصى المضبوط في لوحة التحكم (${maxMb} MB).`,
+    );
   }
 
   const inspected = inspectImageBuffer(params.bytes, params.claimedMime);
@@ -349,14 +355,22 @@ async function listBridgeAssets(backend: ResolvedMediaBackend): Promise<MediaAss
     },
     cache: "no-store",
   });
-  const body = (await res.json().catch(() => null)) as { success?: boolean; error?: string; items?: MediaAssetItem[] } | null;
+  const body = (await res.json().catch(() => null)) as {
+    success?: boolean;
+    error?: string;
+    items?: MediaAssetItem[];
+  } | null;
   if (!res.ok || !body?.success || !Array.isArray(body.items)) {
     throw new Error(body?.error || `تعذر قراءة قائمة الوسائط من Hostinger (HTTP ${res.status})`);
   }
   return body.items;
 }
 
-export async function listMediaAssets(): Promise<{ provider: MediaProviderMode; publicBaseUrl: string; items: MediaAssetItem[] }> {
+export async function listMediaAssets(): Promise<{
+  provider: MediaProviderMode;
+  publicBaseUrl: string;
+  items: MediaAssetItem[];
+}> {
   const backend = await resolveMediaBackend();
   if (backend.mode === "hostinger-fs" && backend.fsRootDir) {
     try {

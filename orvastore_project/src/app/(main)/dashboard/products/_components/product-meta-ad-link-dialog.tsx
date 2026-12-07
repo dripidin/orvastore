@@ -321,7 +321,7 @@ export function ProductMetaAdLinkDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto" dir="rtl">
+      <DialogContent size="xl" className="max-h-[90dvh] overflow-y-auto" dir="rtl">
         <DialogHeader>
           <DialogTitle className="text-sm font-bold flex items-center gap-2">
             <Megaphone className="size-4 text-blue-600" />

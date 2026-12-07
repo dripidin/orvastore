@@ -42,7 +42,8 @@ import {
   playNewOrderNotificationSound,
   setOrderSoundMuted,
 } from "@/lib/notifications/order-sound-notifier";
-import { fetchOrvaOrders, formatDzd, getOrdersRepository, orvaRequestJson } from "@/lib/orva-api";
+import { fetchOrvaOrders, formatDzd, getOrdersRepository, normalizeOrvaOrder, orvaRequestJson } from "@/lib/orva-api";
+import { sanitizeCsvCell } from "@/lib/security/html-csv-sanitize";
 
 import { CustomerNameEditDialog } from "./customer-name-edit-dialog";
 import { OrderDetailsDrawer } from "./order-details-drawer";
@@ -146,26 +147,26 @@ function exportOrdersToCsv(ordersToExport: OrderRow[], filenamePrefix = "orva-or
   ];
 
   const rows = ordersToExport.map((o) => [
-    `"${o.id}"`,
-    `"${o.date}"`,
-    `"${(o.customer || "").replace(/"/g, '""')}"`,
-    `"${(o.phone || "").replace(/"/g, '""')}"`,
-    `"${(o.wilaya || "").replace(/"/g, '""')}"`,
-    `"${(o.commune || "").replace(/"/g, '""')}"`,
-    `"${(o.deliveryType || "").replace(/"/g, '""')}"`,
-    `"${(o.items || "").replace(/"/g, '""')}"`,
-    `"${(o.shippingFee || "").replace(/"/g, '""')}"`,
-    `"${(o.total || "").replace(/"/g, '""')}"`,
-    `"${o.status}"`,
-    `"${o.isSwitched ? "محوّل" : "أصلي"}"`,
-    `"${o.conversionCount}"`,
-    `"${o.redex_tracking_id || o.redex_tracking_code || ""}"`,
-    `"${(o.attribution_source || "direct").replace(/"/g, '""')}"`,
-    `"${(o.utm_campaign || "").replace(/"/g, '""')}"`,
-    `"${(o.fb_campaign_id || "").replace(/"/g, '""')}"`,
-    `"${(o.fb_adset_id || "").replace(/"/g, '""')}"`,
-    `"${(o.fb_ad_id || "").replace(/"/g, '""')}"`,
-    `"${(o.fbclid || "").replace(/"/g, '""')}"`,
+    sanitizeCsvCell(o.id),
+    sanitizeCsvCell(o.date),
+    sanitizeCsvCell(o.customer),
+    sanitizeCsvCell(o.phone),
+    sanitizeCsvCell(o.wilaya),
+    sanitizeCsvCell(o.commune),
+    sanitizeCsvCell(o.deliveryType),
+    sanitizeCsvCell(o.items),
+    sanitizeCsvCell(o.shippingFee),
+    sanitizeCsvCell(o.total),
+    sanitizeCsvCell(o.status),
+    sanitizeCsvCell(o.isSwitched ? "محوّل" : "أصلي"),
+    sanitizeCsvCell(o.conversionCount),
+    sanitizeCsvCell(o.redex_tracking_id || o.redex_tracking_code || ""),
+    sanitizeCsvCell(o.attribution_source || "direct"),
+    sanitizeCsvCell(o.utm_campaign),
+    sanitizeCsvCell(o.fb_campaign_id),
+    sanitizeCsvCell(o.fb_adset_id),
+    sanitizeCsvCell(o.fb_ad_id),
+    sanitizeCsvCell(o.fbclid),
   ]);
 
   const csvContent = "\uFEFF" + [headers.join(","), ...rows.map((r) => r.join(","))].join("\r\n");
@@ -213,6 +214,10 @@ export function RecentOrders() {
 
   React.useEffect(() => {
     setSoundMuted(isOrderSoundMuted());
+    if (typeof window !== "undefined") {
+      const initialSearch = new URLSearchParams(window.location.search).get("search");
+      if (initialSearch) setSearchQuery(initialSearch);
+    }
   }, []);
 
   const handleToggleSound = () => {
@@ -244,7 +249,20 @@ export function RecentOrders() {
     setLoadError(null);
 
     try {
-      const sourceOrders = (await fetchOrvaOrders()).filter((order) => !order.isSpam);
+      const [activeOrders, convertedPayload] = await Promise.all([
+        fetchOrvaOrders(),
+        orvaRequestJson<{ orders?: unknown[] }>("/api/delivery?scope=converted").catch(() => ({ orders: [] })),
+      ]);
+      const convertedOrders = Array.isArray(convertedPayload.orders)
+        ? convertedPayload.orders
+            .map((item) => normalizeOrvaOrder(item))
+            .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        : [];
+      const seenIds = new Set(activeOrders.map((o) => o.id));
+      const mergedSource = [...activeOrders, ...convertedOrders.filter((o) => !seenIds.has(o.id))].filter(
+        (order) => !order.isSpam,
+      );
+      const sourceOrders = mergedSource;
       setOrders(
         sourceOrders.map((order) => {
           const { conversions, isSwitched, count } = extractConversionsFromRemarks(order.remarks);
@@ -289,6 +307,7 @@ export function RecentOrders() {
             remarks: order.remarks,
             conversions,
             isSwitched,
+            conversionArchived: Boolean(order.conversionArchived),
             conversionCount: count,
             isSpam: Boolean(order.isSpam),
             riskScore: order.riskScore || 0,
@@ -414,6 +433,12 @@ export function RecentOrders() {
         }
       }
 
+      if (activeFilter === "Converted") {
+        if (!order.conversionArchived) return false;
+      } else if (order.conversionArchived) {
+        return false;
+      }
+
       // 2. Status Tab Filter (strictly isolated operational buckets)
       if (!matchesOrderFilter(order, activeFilter)) {
         return false;
@@ -436,7 +461,7 @@ export function RecentOrders() {
   // Dynamic filter counts
   const filterCounts = React.useMemo(() => {
     return {
-      All: orders.length,
+      All: orders.filter((o) => !o.conversionArchived).length,
       Pending: orders.filter((o) => matchesOrderFilter(o, "Pending")).length,
       Confirmed: orders.filter((o) => matchesOrderFilter(o, "Confirmed")).length,
       "Pushed to Redex": orders.filter((o) => matchesOrderFilter(o, "Pushed to Redex")).length,
@@ -445,7 +470,8 @@ export function RecentOrders() {
       Delivered: orders.filter((o) => matchesOrderFilter(o, "Delivered")).length,
       Returned: orders.filter((o) => matchesOrderFilter(o, "Returned")).length,
       Cancelled: orders.filter((o) => matchesOrderFilter(o, "Cancelled")).length,
-      "Switched Only": orders.filter((o) => matchesOrderFilter(o, "Switched Only")).length,
+      "Switched Only": orders.filter((o) => !o.conversionArchived && matchesOrderFilter(o, "Switched Only")).length,
+      Converted: orders.filter((o) => matchesOrderFilter(o, "Converted")).length,
       Risk: orders.filter((o) => matchesOrderFilter(o, "Risk")).length,
     };
   }, [orders]);
@@ -637,7 +663,12 @@ export function RecentOrders() {
   const handleSyncRedexTracking = React.useCallback(async () => {
     setIsSyncingRedex(true);
     try {
-      const res = await fetch("/api/delivery?action=sync_all_active");
+      const res = await fetch("/api/delivery", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ action: "sync_all_active" }),
+      });
       const json = await res.json();
       if (json.success) {
         toast.add({
@@ -915,12 +946,12 @@ export function RecentOrders() {
 
   return (
     <Card id="orders" className="xl:col-span-12 shadow-xs border-border/80">
-      <CardHeader className="pb-3 text-right" dir="ltr">
+      <CardHeader className="pb-3" dir="rtl">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <CardTitle className="text-xl font-bold flex items-center gap-2">
               <Package className="size-5 text-primary" />
-              <span>Orders Management</span>
+              <span>إدارة الطلبيات (Orders Management)</span>
             </CardTitle>
             <CardDescription className="text-xs text-muted-foreground mt-0.5">
               عرض تفاصيل الطلبيات، ومتابعة الحالات التشغيلية، والتحكم بالحالات الجماعية والتصدير إلى Excel (CSV).
@@ -1042,7 +1073,7 @@ export function RecentOrders() {
                                     : "المحوّلة فقط"}
                 </span>
                 <span
-                  className={`text-[10px] tabular-nums px-1.5 py-0.2 rounded-full ${
+                  className={`text-[10px] tabular-nums px-1.5 py-0.5 rounded-full ${
                     isActive
                       ? "bg-primary-foreground/20 text-primary-foreground"
                       : "bg-background text-muted-foreground"
@@ -1059,7 +1090,7 @@ export function RecentOrders() {
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2 pt-3">
           {/* 1. Text Search Input */}
           <div className="relative">
-            <Search className="absolute right-2.5 top-2.5 size-3.5 text-muted-foreground" />
+            <Search className="absolute start-2.5 top-2.5 size-3.5 text-muted-foreground" />
             <Input
               type="text"
               placeholder="بحث بالرقم، الاسم، أو الهاتف..."
@@ -1068,7 +1099,7 @@ export function RecentOrders() {
                 setSearchQuery(e.target.value);
                 table.setPageIndex(0);
               }}
-              className="pr-8 h-8 text-xs bg-background"
+              className="ps-8 h-8 text-xs bg-background"
             />
           </div>
 
@@ -1248,7 +1279,7 @@ export function RecentOrders() {
         )}
       </CardHeader>
 
-      <CardContent className="px-0 pb-0" dir="ltr">
+      <CardContent className="px-0 pb-0" dir="rtl">
         <div className="space-y-3 p-3 md:hidden" dir="rtl">
           {table.getRowModel().rows.length ? (
             table.getRowModel().rows.map((row) => {
@@ -1321,18 +1352,22 @@ export function RecentOrders() {
                       </span>
                     </div>
                   </div>
-                  <div className="mt-3 grid grid-cols-2 gap-2">
+                  <div className="mt-3 flex flex-wrap gap-2">
                     <Button
                       size="sm"
                       variant="outline"
-                      className="w-full gap-1.5"
+                      className="min-w-[120px] flex-1 gap-1.5"
                       onClick={() => handleOpenDetails(order)}
                     >
                       <Package className="size-3.5" />
                       التفاصيل
                     </Button>
                     {!order.in_redex && !order.redex_tracking_code && (
-                      <Button size="sm" className="w-full gap-1.5" onClick={() => handleOpenPushDialog(order)}>
+                      <Button
+                        size="sm"
+                        className="min-w-[120px] flex-1 gap-1.5"
+                        onClick={() => handleOpenPushDialog(order)}
+                      >
                         <Truck className="size-3.5" />
                         إرسال للشحن
                       </Button>
@@ -1368,14 +1403,14 @@ export function RecentOrders() {
           )}
         </div>
         <div className="hidden overflow-x-auto md:block">
-          <Table className="text-right">
+          <Table>
             <TableHeader className="bg-muted/40 text-xs">
               {table.getHeaderGroups().map((headerGroup) => (
                 <TableRow key={headerGroup.id}>
                   {headerGroup.headers.map((header) => (
                     <TableHead
                       key={header.id}
-                      className="text-right font-bold text-xs py-2.5 px-3 text-foreground"
+                      className="text-start font-bold text-xs py-2.5 px-3 text-foreground"
                       colSpan={header.colSpan}
                     >
                       {header.isPlaceholder ? null : <table.FlexRender header={header} />}

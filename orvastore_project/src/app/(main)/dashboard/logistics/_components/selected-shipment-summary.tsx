@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+
 import { CalendarDays, MapPin, Package, Phone, Truck } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -24,10 +25,11 @@ interface SelectedShipmentSummaryProps {
 }
 
 export function SelectedShipmentSummary({ order }: SelectedShipmentSummaryProps) {
-  const statusVariant = order.status === "delivered" ? "default" : order.status === "returned" ? "destructive" : "secondary";
+  const statusVariant =
+    order.status === "delivered" ? "default" : order.status === "returned" ? "destructive" : "secondary";
 
   return (
-    <Card aria-live="polite" className="border-primary/30 bg-primary/5 text-right" dir="ltr">
+    <Card aria-live="polite" className="border-primary/30 bg-primary/5" dir="rtl">
       <CardHeader className="flex flex-row items-center justify-between gap-3 pb-3">
         <div>
           <CardTitle className="flex items-center gap-2 text-sm">
@@ -51,7 +53,13 @@ export function SelectedShipmentSummary({ order }: SelectedShipmentSummaryProps)
           {formatOrderDate(order.date)}
         </SummaryField>
         <SummaryField icon={<Phone aria-hidden="true" className="size-3.5" />} label="الهاتف">
-          {order.phone ? <a className="font-medium text-primary hover:underline" href={`tel:${order.phone.replace(/[^+\d]/g, "")}`}>{order.phone}</a> : "غير متوفر"}
+          {order.phone ? (
+            <a className="font-medium text-primary hover:underline" href={`tel:${order.phone.replace(/[^+\d]/g, "")}`}>
+              {order.phone}
+            </a>
+          ) : (
+            "غير متوفر"
+          )}
         </SummaryField>
         <SummaryField icon={<MapPin aria-hidden="true" className="size-3.5" />} label="الوجهة">
           {[order.wilaya, order.commune].filter(Boolean).join(" — ") || "غير متوفرة"}
@@ -61,7 +69,9 @@ export function SelectedShipmentSummary({ order }: SelectedShipmentSummaryProps)
         </SummaryField>
         <SummaryField icon={<Package aria-hidden="true" className="size-3.5" />} label="التحصيل / Redex">
           <span>{order.total || "غير متوفر"}</span>
-          {order.redex_tracking_code && <span className="block font-mono text-primary">{order.redex_tracking_code}</span>}
+          {order.redex_tracking_code && (
+            <span className="block font-mono text-primary">{order.redex_tracking_code}</span>
+          )}
         </SummaryField>
       </CardContent>
     </Card>
@@ -71,18 +81,12 @@ export function SelectedShipmentSummary({ order }: SelectedShipmentSummaryProps)
 function formatOrderDate(value?: string) {
   if (!value) return "غير مسجل";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "غير مسجل" : date.toLocaleString("ar-DZ", { dateStyle: "medium", timeStyle: "short" });
+  return Number.isNaN(date.getTime())
+    ? "غير مسجل"
+    : date.toLocaleString("ar-DZ", { dateStyle: "medium", timeStyle: "short" });
 }
 
-function SummaryField({
-  icon,
-  label,
-  children,
-}: {
-  icon: ReactNode;
-  label: string;
-  children: ReactNode;
-}) {
+function SummaryField({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
   return (
     <div className="min-w-0 rounded-md border bg-background/70 p-3">
       <div className="mb-1 flex items-center gap-1.5 text-muted-foreground">

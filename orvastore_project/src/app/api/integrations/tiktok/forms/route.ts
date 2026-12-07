@@ -10,8 +10,10 @@
  *         { action: "toggle_sync", formId, syncEnabled }
  */
 
-import { NextRequest } from "next/server";
+import type { NextRequest } from "next/server";
+
 import { z } from "zod";
+
 import { listStoredAdvertisers } from "@/lib/integrations/tiktok/accounts";
 import {
   listMappableCatalogProducts,
@@ -21,11 +23,8 @@ import {
   syncAdvertiserInstantForms,
 } from "@/lib/integrations/tiktok/forms";
 import { TikTokTokenManager } from "@/lib/integrations/tiktok/token-manager";
-import {
-  DEFAULT_ORVA_STORE_ID,
-  TikTokApiError,
-  tikTokDeliveryTypeSchema,
-} from "@/lib/integrations/tiktok/types";
+import { DEFAULT_ORVA_STORE_ID, TikTokApiError, tikTokDeliveryTypeSchema } from "@/lib/integrations/tiktok/types";
+
 import {
   jsonNoStore,
   mapTikTokErrorToResponse,
@@ -116,51 +115,31 @@ export async function GET(request: NextRequest) {
 
   const search = request.nextUrl.searchParams;
   const advertiserParam = (search.get("advertiserId") || "").trim() || undefined;
-  const shouldRefresh = ["1", "true"].includes((search.get("refresh") || "").trim().toLowerCase());
-  const includeCatalog = !["0", "false"].includes(
-    (search.get("includeCatalog") || "1").trim().toLowerCase(),
-  );
+  const refreshParam = (search.get("refresh") || "").trim().toLowerCase();
+  if (refreshParam === "1" || refreshParam === "true") {
+    return jsonNoStore(
+      { success: false, error: 'Method Not Allowed: Use POST { action: "refresh" } to sync forms.' },
+      405,
+    );
+  }
+  const includeCatalog = !["0", "false"].includes((search.get("includeCatalog") || "1").trim().toLowerCase());
 
   try {
-    let syncMeta: {
-      createdFormIds: string[];
-      updatedFormIds: string[];
-      removedFormIds: string[];
-      permissionWarnings: Array<{ formId: string; message: string }>;
-    } | null = null;
-
-    let forms;
-    if (shouldRefresh) {
-      const advertiserId = await resolveAuthorizedAdvertiserId(advertiserParam);
-      const synced = await syncAdvertiserInstantForms({
-        storeId: DEFAULT_ORVA_STORE_ID,
-        advertiserId,
-      });
-      forms = synced.forms;
-      syncMeta = {
-        createdFormIds: synced.createdFormIds,
-        updatedFormIds: synced.updatedFormIds,
-        removedFormIds: synced.removedFormIds,
-        permissionWarnings: synced.permissionWarnings,
-      };
-    } else {
-      if (advertiserParam) {
-        await resolveAuthorizedAdvertiserId(advertiserParam);
-      }
-      forms = await listStoredFormsWithMappings({
-        storeId: DEFAULT_ORVA_STORE_ID,
-        advertiserId: advertiserParam,
-      });
+    if (advertiserParam) {
+      await resolveAuthorizedAdvertiserId(advertiserParam);
     }
+    const forms = await listStoredFormsWithMappings({
+      storeId: DEFAULT_ORVA_STORE_ID,
+      advertiserId: advertiserParam,
+    });
 
     const catalogProducts = includeCatalog ? await listMappableCatalogProducts() : undefined;
 
     return jsonNoStore({
       success: true,
-      refreshed: shouldRefresh,
+      refreshed: false,
       forms,
       ...(catalogProducts !== undefined ? { catalogProducts } : {}),
-      ...(syncMeta ? { syncMeta } : {}),
     });
   } catch (err) {
     return mapTikTokErrorToResponse(err, "API /api/integrations/tiktok/forms GET");

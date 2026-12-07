@@ -1,8 +1,10 @@
 "use client";
 
 import * as React from "react";
+
 import Image from "next/image";
 import Link from "next/link";
+
 import {
   AlertTriangle,
   ArrowDown,
@@ -50,6 +52,7 @@ import type {
 } from "@/lib/categories/types";
 import { orvaFetch } from "@/lib/orva-api";
 import type { Product } from "@/lib/repository/product-types";
+import { sanitizeCsvCell } from "@/lib/security/html-csv-sanitize";
 
 import { AiCategoryPlannerStudio } from "./ai-category-planner";
 import { CategoryDeleteDialog } from "./category-delete-dialog";
@@ -166,7 +169,7 @@ export function CategoriesWorkspace() {
       categories
         .filter((c) => !c.parent_id)
         .sort((a, b) => a.display_order - b.display_order || a.name.localeCompare(b.name)),
-    [categories]
+    [categories],
   );
 
   const childrenByParent = React.useMemo(() => {
@@ -180,7 +183,7 @@ export function CategoriesWorkspace() {
     for (const [k, list] of map.entries()) {
       map.set(
         k,
-        list.sort((a, b) => a.display_order - b.display_order || a.name.localeCompare(b.name))
+        list.sort((a, b) => a.display_order - b.display_order || a.name.localeCompare(b.name)),
       );
     }
     return map;
@@ -192,7 +195,7 @@ export function CategoriesWorkspace() {
       const p = categories.find((x) => x.id === c.parent_id);
       return p ? `${p.name} / ${c.name}` : c.name;
     },
-    [categories]
+    [categories],
   );
 
   const kpis = React.useMemo(() => {
@@ -231,7 +234,7 @@ export function CategoriesWorkspace() {
 
   const allExpanded = React.useMemo(
     () => parents.length > 0 && parents.every((p) => expandedParents[p.id] !== false),
-    [parents, expandedParents]
+    [parents, expandedParents],
   );
 
   const toggleExpandAll = () => {
@@ -345,10 +348,7 @@ export function CategoriesWorkspace() {
     setDeleteDialogOpen(true);
   };
 
-  const handleConfirmDelete = async (
-    mode: CategoryDeleteMode,
-    reassignToCategoryId?: string | null
-  ) => {
+  const handleConfirmDelete = async (mode: CategoryDeleteMode, reassignToCategoryId?: string | null) => {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
@@ -450,12 +450,12 @@ export function CategoriesWorkspace() {
     const header = ["SKU", "Title", "Status", "Price_DZD", "Category_Path"].join(",");
     const rows = filteredProducts.map((p) =>
       [
-        `"${(p.sku || "").replace(/"/g, '""')}"`,
-        `"${(p.title || "").replace(/"/g, '""')}"`,
-        `"${p.status}"`,
-        p.sellingPrice,
-        `"${(p.categoryPath || "بدون تصنيف").replace(/"/g, '""')}"`,
-      ].join(",")
+        sanitizeCsvCell(p.sku),
+        sanitizeCsvCell(p.title),
+        sanitizeCsvCell(p.status),
+        sanitizeCsvCell(p.sellingPrice),
+        sanitizeCsvCell(p.categoryPath || "بدون تصنيف"),
+      ].join(","),
     );
     const csv = "\uFEFF" + [header, ...rows].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -549,14 +549,12 @@ export function CategoriesWorkspace() {
 
     const finalAssignments: Array<{ productId: string; categoryId: string }> = [];
     for (const item of plan.assignments) {
-      const prod =
-        products.find((p) => p.id === item.productId) ||
-        products.find((p) => p.sku && p.sku === item.sku);
+      const prod = products.find((p) => p.id === item.productId) || products.find((p) => p.sku && p.sku === item.sku);
       if (!prod) continue;
       const picked = selection[prod.id] ?? `${item.category}::${item.subcategory ?? ""}`;
       const [catName, subName] = picked.split("::");
       const targetId = subName
-        ? childIdByProposal.get(`${catName}::${subName}`) ?? rootIdByProposal.get(catName)
+        ? (childIdByProposal.get(`${catName}::${subName}`) ?? rootIdByProposal.get(catName))
         : rootIdByProposal.get(catName);
       if (targetId) {
         finalAssignments.push({ productId: prod.id, categoryId: targetId });
@@ -579,16 +577,17 @@ export function CategoriesWorkspace() {
   };
 
   return (
-    <main className="space-y-6" dir="rtl">
+    <div className="space-y-6" dir="rtl">
       {/* Header */}
       <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
+          <h1 className="flex items-center gap-2 text-2xl font-extrabold sm:text-3xl">
             <FolderTree className="size-7 text-primary" />
             إدارة التصنيفات ومخطط الذكاء الاصطناعي
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            تحكم إداري متكامل (CRUD) بالتصنيفات الرئيسية والفرعية، اختيار الأيقونات من مكتبة shadcn/Lucide، والربط الجماعي مع المتجر `/shop`.
+            تحكم إداري متكامل (CRUD) بالتصنيفات الرئيسية والفرعية، اختيار الأيقونات من مكتبة shadcn/Lucide، والربط
+            الجماعي مع المتجر `/shop`.
           </p>
         </div>
 
@@ -596,7 +595,6 @@ export function CategoriesWorkspace() {
           <Button
             type="button"
             variant="outline"
-            size="sm"
             onClick={() => void loadAll()}
             disabled={loading || saving}
             className="gap-1.5"
@@ -637,7 +635,10 @@ export function CategoriesWorkspace() {
             </Button>
           </AlertTitle>
           <AlertDescription className="mt-1 text-xs">
-            يعمل النظام حالياً بشكل طبيعي، ولإضافة أعمدة <code className="font-mono">parent_id</code> و<code className="font-mono">icon_name</code> ودالة <code className="font-mono">assign_product_categories</code> مباشرة إلى جدول Supabase يرجى تشغيل الكود مرة واحدة في Supabase SQL Editor.
+            يعمل النظام حالياً بشكل طبيعي، ولإضافة أعمدة <code className="font-mono">parent_id</code> و
+            <code className="font-mono">icon_name</code> ودالة{" "}
+            <code className="font-mono">assign_product_categories</code> مباشرة إلى جدول Supabase يرجى تشغيل الكود مرة
+            واحدة في Supabase SQL Editor.
           </AlertDescription>
         </Alert>
       )}
@@ -661,10 +662,11 @@ export function CategoriesWorkspace() {
         <Card className="p-4">
           <div className="text-xs text-muted-foreground">المنتجات المصنّفة</div>
           <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="text-2xl font-extrabold text-emerald-600 tabular-nums">
-              {kpis.categorizedCount}
-            </span>
-            <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px]">
+            <span className="text-2xl font-extrabold text-emerald-600 tabular-nums">{kpis.categorizedCount}</span>
+            <Badge
+              variant="outline"
+              className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px]"
+            >
               تغطية {kpis.coveragePct}%
             </Badge>
           </div>
@@ -689,7 +691,7 @@ export function CategoriesWorkspace() {
       {/* Main Split Grid: Category Tree (5 cols) + Product Assignment Table (7 cols) */}
       <section className="grid gap-6 lg:grid-cols-12">
         {/* Right: Hierarchical Tree CRUD */}
-        <Card className="lg:col-span-5">
+        <Card className="min-w-0 lg:col-span-5">
           <CardHeader className="border-b pb-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -698,25 +700,19 @@ export function CategoriesWorkspace() {
                   تعديل الأيقونات، الترتيب، الظهور في المتجر، والحذف الآمن.
                 </CardDescription>
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={toggleExpandAll}
-                className="gap-1 text-xs"
-              >
+              <Button type="button" variant="ghost" size="sm" onClick={toggleExpandAll} className="gap-1 text-xs">
                 <ChevronsDownUp className="size-3.5" />
                 {allExpanded ? "طي الكل" : "توسيع الكل"}
               </Button>
             </div>
 
             <div className="relative pt-2">
-              <Search className="pointer-events-none absolute top-4.5 right-3 size-3.5 text-muted-foreground" />
+              <Search className="pointer-events-none absolute top-4.5 start-3 size-3.5 text-muted-foreground" />
               <Input
                 value={treeSearch}
                 onChange={(e) => setTreeSearch(e.target.value)}
                 placeholder="بحث في أسماء التصنيفات أو الـ slug..."
-                className="h-8 pr-8 text-xs"
+                className="h-8 ps-8 text-xs"
               />
             </div>
           </CardHeader>
@@ -744,7 +740,7 @@ export function CategoriesWorkspace() {
                       parent.active ? "bg-card" : "bg-muted/40 opacity-80"
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
                       <button
                         type="button"
                         onClick={() =>
@@ -753,7 +749,7 @@ export function CategoriesWorkspace() {
                             [parent.id]: !isExpanded,
                           }))
                         }
-                        className="flex min-w-0 flex-1 items-start gap-2.5 text-right cursor-pointer"
+                        className="flex min-w-0 flex-1 items-start gap-2.5 text-start cursor-pointer"
                       >
                         <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg border bg-muted/40 text-primary">
                           <CategoryIcon name={parent.icon_name} className="size-4" />
@@ -856,9 +852,7 @@ export function CategoriesWorkspace() {
                                   <Badge variant="outline" className="text-[10px] tabular-nums">
                                     {child.productCount}
                                   </Badge>
-                                  {!child.active && (
-                                    <span className="text-[10px] text-amber-600">(مخفي)</span>
-                                  )}
+                                  {!child.active && <span className="text-[10px] text-amber-600">(مخفي)</span>}
                                 </div>
                                 <div className="truncate font-mono text-[10px] text-muted-foreground" dir="ltr">
                                   /{child.slug}
@@ -936,7 +930,7 @@ export function CategoriesWorkspace() {
         </Card>
 
         {/* Left: Product Assignment & Bulk Operations */}
-        <Card className="lg:col-span-7">
+        <Card className="min-w-0 lg:col-span-7">
           <CardHeader className="border-b pb-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -953,12 +947,12 @@ export function CategoriesWorkspace() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
               <div className="relative min-w-48 flex-1">
-                <Search className="pointer-events-none absolute top-2.5 right-3 size-3.5 text-muted-foreground" />
+                <Search className="pointer-events-none absolute top-2.5 start-3 size-3.5 text-muted-foreground" />
                 <Input
                   value={productSearch}
                   onChange={(e) => setProductSearch(e.target.value)}
                   placeholder="بحث باسم المنتج أو SKU..."
-                  className="h-8 pr-8 text-xs"
+                  className="h-8 ps-8 text-xs"
                 />
               </div>
               <div className="flex flex-wrap gap-1">
@@ -991,15 +985,13 @@ export function CategoriesWorkspace() {
             {/* Floating Bulk Bar */}
             {selectedProductIds.size > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
-                <span className="text-xs font-bold">
-                  تم تحديد {selectedProductIds.size} منتج
-                </span>
+                <span className="text-xs font-bold">تم تحديد {selectedProductIds.size} منتج</span>
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     value={bulkCategoryId}
                     onChange={(e) => setBulkCategoryId(e.target.value)}
                     disabled={saving}
-                    className="h-8 rounded-md border bg-background px-2.5 text-xs"
+                    className="h-8 min-w-0 max-w-full rounded-md border bg-background px-2.5 text-xs"
                   >
                     <option value="">اختر تصنيفاً للتعيين الجماعي...</option>
                     {categories.map((c) => (
@@ -1046,10 +1038,7 @@ export function CategoriesWorkspace() {
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
                     type="checkbox"
-                    checked={
-                      filteredProducts.length > 0 &&
-                      filteredProducts.every((p) => selectedProductIds.has(p.id))
-                    }
+                    checked={filteredProducts.length > 0 && filteredProducts.every((p) => selectedProductIds.has(p.id))}
                     onChange={(e) => {
                       if (e.target.checked) {
                         setSelectedProductIds(new Set(filteredProducts.map((p) => p.id)));
@@ -1097,13 +1086,7 @@ export function CategoriesWorkspace() {
 
                         <div className="relative size-11 shrink-0 overflow-hidden rounded-lg border bg-muted/40">
                           {thumb ? (
-                            <Image
-                              src={thumb}
-                              alt={prod.title}
-                              fill
-                              sizes="44px"
-                              className="object-cover"
-                            />
+                            <Image src={thumb} alt={prod.title} fill sizes="44px" className="object-cover" />
                           ) : (
                             <div className="flex size-full items-center justify-center text-[10px] text-muted-foreground">
                               بلا صورة
@@ -1159,7 +1142,7 @@ export function CategoriesWorkspace() {
                           value={prod.categoryId ?? ""}
                           onChange={(e) => void assignSingleProduct(prod.id, e.target.value)}
                           disabled={saving}
-                          className="h-8 w-full rounded-md border bg-background px-2 text-xs sm:w-52"
+                          className="h-8 w-full min-w-0 max-w-full rounded-md border bg-background px-2 text-xs sm:w-52"
                         >
                           <option value="">بدون تصنيف</option>
                           {categories.map((c) => (
@@ -1212,7 +1195,7 @@ export function CategoriesWorkspace() {
 
       {/* SQL Migration Viewer Modal */}
       <Dialog open={sqlModalOpen} onOpenChange={setSqlModalOpen}>
-        <DialogContent className="sm:max-w-2xl" dir="rtl">
+        <DialogContent size="xl" className="max-h-[90dvh] overflow-y-auto" dir="rtl">
           <DialogHeader className="text-right">
             <DialogTitle className="text-base font-bold">كود ترقية جدول التصنيفات (SQL)</DialogTitle>
             <DialogDescription className="text-xs">
@@ -1252,6 +1235,6 @@ export function CategoriesWorkspace() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </main>
+    </div>
   );
 }

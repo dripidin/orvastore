@@ -31,6 +31,15 @@ export function ThemeBootScript() {
           }
         }
 
+        // One-time migration: switch older browsers from geist/centered to Thmanyah Sans + full-width layout.
+        try {
+          if (window.localStorage.getItem("orva_prefs_v2_thmanyah") !== "1") {
+            document.cookie = "font=thmanyah; path=/; max-age=31536000; SameSite=Lax";
+            document.cookie = "content_layout=full-width; path=/; max-age=31536000; SameSite=Lax";
+            window.localStorage.setItem("orva_prefs_v2_thmanyah", "1");
+          }
+        } catch (e) {}
+
         function readPreference(key, definition) {
           var mode = definition.persistence;
           var value = null;

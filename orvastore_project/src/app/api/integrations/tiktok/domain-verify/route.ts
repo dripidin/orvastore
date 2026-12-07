@@ -9,17 +9,20 @@
  * - DELETE ?file=...          -> Admin-authenticated removal of a signature `.txt` file.
  */
 
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
+
 import { z } from "zod";
+
 import {
   deleteTikTokVerificationFile,
   listTikTokVerificationFiles,
   resolveTikTokVerificationFileContent,
   upsertTikTokVerificationFile,
 } from "@/lib/integrations/tiktok/domain-verification";
+
 import {
-  NO_STORE_HEADERS,
   jsonNoStore,
+  NO_STORE_HEADERS,
   parseValidatedJsonBody,
   requireAdminRouteSession,
   resolveCanonicalAppOrigin,

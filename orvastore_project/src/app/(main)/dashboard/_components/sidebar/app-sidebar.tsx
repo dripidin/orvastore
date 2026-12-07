@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useState } from "react";
+
 import Link from "next/link";
 
 import { useShallow } from "zustand/react/shallow";
@@ -14,7 +16,7 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { APP_CONFIG } from "@/config/app-config";
-import { OFFICIAL_STORE_LOGO_URL } from "@/lib/settings/settings-store";
+import { normalizeStoreLogoUrl, OFFICIAL_STORE_LOGO_URL } from "@/lib/settings/settings-store";
 import { sidebarItems } from "@/navigation/sidebar/sidebar-items";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
@@ -31,6 +33,18 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     })),
   );
 
+  const [brandName, setBrandName] = useState(APP_CONFIG.name);
+  const [logoUrl, setLogoUrl] = useState(OFFICIAL_STORE_LOGO_URL);
+  useEffect(() => {
+    fetch("/api/store-branding")
+      .then((r) => r.json())
+      .then((data: { brandName?: string; logoUrl?: string }) => {
+        if (data.brandName) setBrandName(data.brandName);
+        if (data.logoUrl) setLogoUrl(normalizeStoreLogoUrl(data.logoUrl));
+      })
+      .catch(() => undefined);
+  }, []);
+
   const variant = isSynced ? sidebarVariant : props.variant;
   const collapsible = isSynced ? sidebarCollapsible : props.collapsible;
 
@@ -42,13 +56,13 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             <SidebarMenuButton render={<Link prefetch={false} href="/dashboard/ecommerce" />}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={OFFICIAL_STORE_LOGO_URL}
-                alt="ORVA Store Logo"
+                src={logoUrl}
+                alt={`${brandName} Logo`}
                 width={24}
                 height={24}
                 className="size-6 shrink-0 rounded-full object-contain"
               />
-              <span className="font-semibold text-base">{APP_CONFIG.name}</span>
+              <span className="font-semibold text-base">{brandName}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
@@ -57,7 +71,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <NavMain items={sidebarItems} />
       </SidebarContent>
       <SidebarFooter>
-        <SupportCard />
+        <SupportCard brandName={brandName} />
         <NavUser />
       </SidebarFooter>
     </Sidebar>

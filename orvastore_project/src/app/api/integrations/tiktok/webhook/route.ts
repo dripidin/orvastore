@@ -17,16 +17,13 @@
  *    never blocks on external notification latency.
  */
 
-import { NextRequest } from "next/server";
-import {
-  resolveWebhookSecurityConfig,
-  validateTikTokEnvironment,
-} from "@/lib/integrations/tiktok/env";
-import {
-  processWebhookLeadEvent,
-  verifyTikTokWebhookSignature,
-} from "@/lib/integrations/tiktok/sync";
+import type { NextRequest } from "next/server";
+
+import { verifyAdminSession } from "@/lib/auth/admin-auth";
+import { resolveWebhookSecurityConfig, validateTikTokEnvironment } from "@/lib/integrations/tiktok/env";
+import { processWebhookLeadEvent, verifyTikTokWebhookSignature } from "@/lib/integrations/tiktok/sync";
 import { DEFAULT_ORVA_STORE_ID } from "@/lib/integrations/tiktok/types";
+
 import {
   jsonNoStore,
   mapTikTokErrorToResponse,
@@ -58,6 +55,13 @@ export async function GET(request: NextRequest) {
       );
     }
     return jsonNoStore({ success: true, challenge });
+  }
+
+  if (!(await verifyAdminSession(request))) {
+    return jsonNoStore({
+      success: true,
+      status: "ready",
+    });
   }
 
   const security = resolveWebhookSecurityConfig();
@@ -127,10 +131,7 @@ export async function POST(request: NextRequest) {
   try {
     rawBody = await request.text();
   } catch {
-    return jsonNoStore(
-      { success: false, error: "Unable to read webhook request body.", code: "INVALID_BODY" },
-      400,
-    );
+    return jsonNoStore({ success: false, error: "Unable to read webhook request body.", code: "INVALID_BODY" }, 400);
   }
 
   if (Buffer.byteLength(rawBody, "utf8") > MAX_WEBHOOK_BODY_BYTES) {
@@ -194,10 +195,7 @@ export async function POST(request: NextRequest) {
   try {
     payload = rawBody.trim().length > 0 ? JSON.parse(rawBody) : null;
   } catch {
-    return jsonNoStore(
-      { success: false, error: "Malformed JSON webhook payload.", code: "INVALID_JSON" },
-      400,
-    );
+    return jsonNoStore({ success: false, error: "Malformed JSON webhook payload.", code: "INVALID_JSON" }, 400);
   }
 
   if (!payload || typeof payload !== "object") {

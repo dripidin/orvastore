@@ -1,10 +1,11 @@
 "use client";
 
-import { orvaFetch } from "@/lib/orva-api";
 import * as React from "react";
+
 import { Loader2, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { orvaFetch } from "@/lib/orva-api";
 
 export function SyncFeesCard() {
   const [loading, setLoading] = React.useState(false);
@@ -51,7 +52,8 @@ export function SyncFeesCard() {
       <div className="space-y-1">
         <h2 className="font-bold text-sm">مزامنة النظام</h2>
         <p className="text-muted-foreground text-xs">
-          تحديث تعريفات التوصيل وحالة إعدادات النظام من مكان واحد. تُستخدم التعريفات لحساب مصاريف الشحن حسب الولاية ونوع التوصيل.
+          تحديث تعريفات التوصيل وحالة إعدادات النظام من مكان واحد. تُستخدم التعريفات لحساب مصاريف الشحن حسب الولاية ونوع
+          التوصيل.
           {syncedAt ? ` آخر مزامنة: ${new Date(syncedAt).toLocaleString("ar-DZ")}` : " لم تتم المزامنة بعد."}
         </p>
         {message && <p className={`text-xs ${ok ? "text-emerald-600" : "text-red-600"}`}>{message}</p>}
@@ -63,4 +65,3 @@ export function SyncFeesCard() {
     </section>
   );
 }
-

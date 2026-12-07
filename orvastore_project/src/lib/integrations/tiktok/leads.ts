@@ -25,15 +25,15 @@
  * SERVER-ONLY MODULE: Never import into Client Components.
  */
 
-import { getAdminSettingsAction } from "@/app/actions/settings";
 import { ALGERIA_COMMUNES_BY_WILAYA_ID } from "@/data/algeria-locations";
 import { getCommunesByWilayaCode } from "@/data/geoalgeria/geo-helper";
 import { adminGetProduct } from "@/lib/catalog/server";
 import { packIdFromSlug } from "@/lib/catalog/types";
+import { getDatabaseClient } from "@/lib/db";
 import { generateOrderNumber } from "@/lib/orders-store";
 import { computeCanonicalPayloadHash } from "@/lib/payload-hash";
 import type { Product } from "@/lib/repository/product-types";
-import { getDatabaseClient } from "@/lib/db";
+import { getAdminSettingsInternal } from "@/lib/settings/server";
 import {
   ALGERIA_58_WILAYAS,
   calculateDeliveryTariff,
@@ -909,7 +909,7 @@ async function defaultLoadExistingTelegramCredentials(): Promise<{
 
   if (!botToken || !chatId) {
     try {
-      const settings = await getAdminSettingsAction();
+      const settings = await getAdminSettingsInternal();
       if (settings?.telegram) {
         botToken = botToken || (settings.telegram.botToken || "").trim();
         chatId = chatId || (settings.telegram.chatId || "").trim();

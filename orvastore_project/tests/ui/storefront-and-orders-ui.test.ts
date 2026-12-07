@@ -100,8 +100,10 @@ async function runUiMarkupAndSeoSuite() {
 
   // 8. Sidebar & dedicated pages separation
   const group1 = sidebarItems[0].items;
-  assert.equal(group1.find((i) => i.id === "overview")?.url, "/dashboard/ecommerce");
-  assert.equal(group1.find((i) => i.id === "orders")?.url, "/dashboard/orders");
+  const overviewItem = group1.find((i) => i.id === "overview");
+  const ordersItem = group1.find((i) => i.id === "orders");
+  assert.equal(overviewItem && "url" in overviewItem ? overviewItem.url : undefined, "/dashboard/ecommerce");
+  assert.equal(ordersItem && "url" in ordersItem ? ordersItem.url : undefined, "/dashboard/orders");
 
   const overviewSrc = fs.readFileSync(
     path.resolve(__dirname, "../../src/app/(main)/dashboard/ecommerce/_components/ecommerce-overview-shell.tsx"),

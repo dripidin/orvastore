@@ -7,6 +7,7 @@
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { NextRequest } from "next/server";
@@ -28,6 +29,8 @@ import {
 process.env.ADMIN_JWT_SECRET =
   process.env.ADMIN_JWT_SECRET || "test_secret_for_customer_name_and_meta_ads_suite_2026";
 (process.env as Record<string, string | undefined>).NODE_ENV = "test";
+const tmpFallbackOrdersPath = path.join(os.tmpdir(), `orva-cust-name-test-${Date.now()}.json`);
+process.env.ORVA_FALLBACK_ORDERS_PATH = tmpFallbackOrdersPath;
 
 interface WaybillCapture {
   reference: string;
@@ -330,9 +333,8 @@ async function main() {
   };
 
   try {
-    const { GET: deliveryGET, POST: deliveryPOST, parseStrictCustomerName } = await import(
-      "../src/app/api/delivery/route"
-    );
+    const { GET: deliveryGET, POST: deliveryPOST } = await import("../src/app/api/delivery/route");
+    const { parseStrictCustomerName } = await import("../src/lib/validation/customer-name");
 
     const adminToken = generateSessionToken("sid_cust_name_test_01");
 
@@ -512,7 +514,7 @@ async function main() {
     ];
 
     // Public DTO must strip confidential metaAdsLink, purchaseCost, and marketingCostPerOrder
-    const publicDto = toPublicProductDTO(sampleProducts[0]) as Record<string, unknown>;
+    const publicDto = toPublicProductDTO(sampleProducts[0]) as unknown as Record<string, unknown>;
     assert.equal("metaAdsLink" in publicDto, false);
     assert.equal("purchaseCost" in publicDto, false);
     assert.equal("marketingCostPerOrder" in publicDto, false);
@@ -633,6 +635,7 @@ async function main() {
     globalThis.fetch = origFetch;
     __testResetDatabaseInstance();
     await pglite.close();
+    if (fs.existsSync(tmpFallbackOrdersPath)) fs.unlinkSync(tmpFallbackOrdersPath);
   }
 }
 

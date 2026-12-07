@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { getDeliveryOffices } from "@/lib/delivery-offices";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 
 export const dynamic = "force-dynamic";
 
@@ -17,11 +18,12 @@ export async function GET(request: NextRequest) {
       headers: result.success ? { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" } : {},
     });
   } catch (err) {
+    console.error("[API /api/delivery-offices] GET error:", err);
     return NextResponse.json({
       success: false,
       wilayaId,
       offices: [],
-      error: err instanceof Error ? err.message : "Lookup failed",
+      error: safePublicErrorMessage(err, "Lookup failed"),
     });
   }
 }

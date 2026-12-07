@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+
 import { EllipsisVertical, LogOut, Settings2, Store } from "lucide-react";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -25,19 +26,29 @@ export function NavUser() {
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
-              <SidebarMenuButton size="lg" className="data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground" />
+              <SidebarMenuButton
+                size="lg"
+                className="data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground"
+              />
             }
           >
             <Avatar className="size-8 rounded-lg">
-              <AvatarFallback className="rounded-lg"><Store aria-hidden="true" /></AvatarFallback>
+              <AvatarFallback className="rounded-lg">
+                <Store aria-hidden="true" />
+              </AvatarFallback>
             </Avatar>
-            <div className="grid flex-1 text-left text-sm leading-tight">
+            <div className="grid flex-1 text-start text-sm leading-tight">
               <span className="truncate font-medium">ORVA Store</span>
               <span className="truncate text-xs text-muted-foreground">Store Administrator</span>
             </div>
-            <EllipsisVertical className="ml-auto size-4" />
+            <EllipsisVertical className="ms-auto size-4" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent className="w-(--anchor-width) min-w-56 rounded-lg" side={isMobile ? "bottom" : "right"} align="end" sideOffset={4}>
+          <DropdownMenuContent
+            className="w-(--anchor-width) min-w-56 rounded-lg"
+            side={isMobile ? "bottom" : "right"}
+            align="end"
+            sideOffset={4}
+          >
             <DropdownMenuItem render={<Link href="/dashboard/settings" />}>
               <Settings2 aria-hidden="true" />
               Dashboard Settings

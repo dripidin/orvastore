@@ -1,10 +1,10 @@
 import { type PackBoxItem, STOREFRONT_PACKS, type StorefrontPack } from "@/data/storefront-packs";
 import { adminListCategories } from "@/lib/categories/server";
 import type { CategoryRecord } from "@/lib/categories/types";
+import { getDatabaseClient } from "@/lib/db";
 import { uploadMediaBuffer, uploadMediaDataUrl } from "@/lib/media/hostinger-media";
 import { createDefaultLayoutConfig, type ProductPageLayoutConfig } from "@/lib/repository/layout-types";
 import type { Product, ProductStatus } from "@/lib/repository/product-types";
-import { getDatabaseClient } from "@/lib/db";
 
 import {
   type CatalogStatus,
@@ -256,7 +256,7 @@ export async function getAllowedPricesForPack(packId: string): Promise<number[] 
       .eq("slug", packId.toLowerCase())
       .maybeSingle();
     if (error) return null;
-    if (!data || data.status !== "PUBLISHED") return [];
+    if (data?.status !== "PUBLISHED") return [];
     const prices = [num(data.base_price)];
     const alt = data.metadata?.landing?.alternatePriceDzd;
     if (alt) prices.push(num(alt));
@@ -444,15 +444,47 @@ function toAdminProduct(
 }
 
 export async function adminListProducts(): Promise<Product[]> {
-  const [{ data, error }, categoryMap] = await Promise.all([
-    db().from("products").select("*").order("created_at", { ascending: true }),
-    readCategoryLookupMap(),
-  ]);
-  if (error) throw new Error(error.message);
-  const rows = data as ProductRow[];
-  const ids = rows.map((r) => r.id);
-  const [priv, linksMap] = await Promise.all([readPrivate(ids), readCampaignLinksMap(ids)]);
-  return rows.map((r) => toAdminProduct(r, priv.get(r.id), categoryMap, linksMap.get(r.id)));
+  try {
+    const [{ data, error }, categoryMap] = await Promise.all([
+      db().from("products").select("*").order("created_at", { ascending: true }),
+      readCategoryLookupMap(),
+    ]);
+    if (error) throw new Error(error.message);
+    const rows = data as ProductRow[];
+    const ids = rows.map((r) => r.id);
+    const [priv, linksMap] = await Promise.all([readPrivate(ids), readCampaignLinksMap(ids)]);
+    return rows.map((r) => toAdminProduct(r, priv.get(r.id), categoryMap, linksMap.get(r.id)));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err || "");
+    if (
+      process.env.NODE_ENV === "development" &&
+      /Access denied for user|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EHOSTUNREACH|Database connection is not configured/i.test(
+        msg,
+      )
+    ) {
+      const now = new Date().toISOString();
+      return legacyFallback().map((sp) => ({
+        id: sp.id,
+        sku: sp.sku || sp.packId,
+        title: sp.title,
+        subtitle: sp.subtitle,
+        description: sp.description,
+        images: sp.images,
+        sellingPrice: sp.priceDzd,
+        purchaseCost: 0,
+        marketingCostPerOrder: 0,
+        stockQuantity: sp.stockQuantity,
+        lowStockThreshold: 5,
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
+        slug: sp.slug,
+        publicUrl: sp.route,
+        originalPrice: sp.originalPriceDzd ?? undefined,
+      }));
+    }
+    throw err;
+  }
 }
 
 export async function adminGetProduct(id: string): Promise<Product | null> {

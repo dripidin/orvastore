@@ -223,12 +223,12 @@ export function KpiStrip() {
     <div className="h-full overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10 xl:col-span-12">
       <div>
         <div className="grid grid-cols-1 xl:grid-cols-12">
-          <div className="grid grid-cols-1 md:grid-cols-2 md:grid-rows-3 xl:col-span-5 xl:border-r">
+          <div className="min-w-0 grid grid-cols-1 md:grid-cols-2 md:grid-rows-3 xl:col-span-5 xl:border-r">
             {/* 1. Total Sales (Delivered Only) */}
             <Card className="h-full rounded-none border-0 border-border border-b ring-0 md:border-r">
               <CardHeader>
                 <CardTitle className="font-normal text-sm">Total Sales</CardTitle>
-                <CardDescription className="text-2xl sm:text-3xl text-foreground tabular-nums leading-none tracking-tight">
+                <CardDescription className="text-2xl sm:text-3xl text-foreground tabular-nums leading-none">
                   {isLoadingOrders ? loadingPlaceholder : formatDzd(metrics.deliveredRevenueDzd)}
                 </CardDescription>
                 <CardAction className="grid size-6 place-items-center rounded-sm bg-muted">
@@ -291,7 +291,7 @@ export function KpiStrip() {
             <Card className="h-full rounded-none border-0 border-border border-b ring-0">
               <CardHeader>
                 <CardTitle className="font-normal text-sm">Average Order</CardTitle>
-                <CardDescription className="text-2xl sm:text-3xl text-foreground tabular-nums leading-none tracking-tight">
+                <CardDescription className="text-2xl sm:text-3xl text-foreground tabular-nums leading-none">
                   {isLoadingOrders ? loadingPlaceholder : formatDzd(metrics.avgOrderDzd)}
                 </CardDescription>
                 <CardAction className="grid size-6 place-items-center rounded-sm bg-muted">
@@ -358,7 +358,7 @@ export function KpiStrip() {
           </div>
 
           {/* Right Chart: Real Sales & Orders Pipeline Overview */}
-          <Card className="h-full rounded-none border-0 ring-0 xl:col-span-7">
+          <Card className="h-full min-w-0 rounded-none border-0 ring-0 xl:col-span-7">
             <CardHeader>
               <div className="flex flex-col gap-0.5">
                 <CardTitle className="font-normal">Sales Overview (Delivered vs Orders Value)</CardTitle>

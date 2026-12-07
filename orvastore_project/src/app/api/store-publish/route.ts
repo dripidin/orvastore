@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
-import { STORE_PATHS, revalidateStore } from "@/lib/catalog/revalidate";
+import { revalidateStore, STORE_PATHS } from "@/lib/catalog/revalidate";
 import { adminListProducts } from "@/lib/catalog/server";
 
 export const dynamic = "force-dynamic";

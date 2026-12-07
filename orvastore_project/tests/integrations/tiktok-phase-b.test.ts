@@ -19,57 +19,39 @@
  * Zero production DB calls. Zero real customer PII. Zero real TikTok credentials.
  */
 
-import assert from "node:assert/strict";
-import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
 import { NextRequest } from "next/server";
+
 import { PGlite } from "@electric-sql/pglite";
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 import { uuid_ossp } from "@electric-sql/pglite/contrib/uuid_ossp";
 
+import { GET as accountsGET, POST as accountsPOST } from "../../src/app/api/integrations/tiktok/accounts/route";
+import { GET as callbackGET } from "../../src/app/api/integrations/tiktok/callback/route";
+import { GET as connectGET, POST as connectPOST } from "../../src/app/api/integrations/tiktok/connect/route";
+import { GET as formsGET, POST as formsPOST } from "../../src/app/api/integrations/tiktok/forms/route";
+import { GET as syncGET, POST as syncPOST } from "../../src/app/api/integrations/tiktok/sync/route";
+import { GET as webhookGET, POST as webhookPOST } from "../../src/app/api/integrations/tiktok/webhook/route";
 import {
-  SESSION_COOKIE_NAME,
   __testResetLocalRevocationCache,
   generateSessionToken,
   invalidateSession,
+  SESSION_COOKIE_NAME,
 } from "../../src/lib/auth/admin-auth";
-import {
-  __testResetDatabaseInstance,
-  __testSetDatabaseClient,
-} from "../../src/lib/db";
-import {
-  TIKTOK_OAUTH_STATE_COOKIE_NAME,
-  generateOAuthState,
-} from "../../src/lib/integrations/tiktok/oauth";
+import { __testResetDatabaseInstance, __testSetDatabaseClient } from "../../src/lib/db";
 import { MISSING_ADDRESS_CONFIRMATION_NOTE } from "../../src/lib/integrations/tiktok/leads";
+import { generateOAuthState, TIKTOK_OAUTH_STATE_COOKIE_NAME } from "../../src/lib/integrations/tiktok/oauth";
 import { __testResetTikTokSyncLocks } from "../../src/lib/integrations/tiktok/sync";
-
-import {
-  GET as connectGET,
-  POST as connectPOST,
-} from "../../src/app/api/integrations/tiktok/connect/route";
-import { GET as callbackGET } from "../../src/app/api/integrations/tiktok/callback/route";
-import {
-  GET as accountsGET,
-  POST as accountsPOST,
-} from "../../src/app/api/integrations/tiktok/accounts/route";
-import {
-  GET as formsGET,
-  POST as formsPOST,
-} from "../../src/app/api/integrations/tiktok/forms/route";
-import {
-  GET as syncGET,
-  POST as syncPOST,
-} from "../../src/app/api/integrations/tiktok/sync/route";
-import {
-  GET as webhookGET,
-  POST as webhookPOST,
-} from "../../src/app/api/integrations/tiktok/webhook/route";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const BASELINE_SQL = path.join(REPO_ROOT, "src/lib/supabase/migrations/20261111_000001_consolidated_clean_rebuild.sql");
-const ATTR_SQL = path.join(REPO_ROOT, "src/lib/supabase/migrations/20261117_000005_order_attribution_and_profitability.sql");
+const ATTR_SQL = path.join(
+  REPO_ROOT,
+  "src/lib/supabase/migrations/20261117_000005_order_attribution_and_profitability.sql",
+);
 const TIKTOK_SQL = path.join(REPO_ROOT, "src/lib/supabase/migrations/20261119_000001_tiktok_lead_generation.sql");
 
 const TEST_APP_ID = "tt_phase_b_app_889900";
@@ -184,14 +166,21 @@ function createPgliteSupabaseAdapter(pg: PGlite) {
           }
           const cols = Object.keys(rows[0]);
           const colList = cols.map(quoteIdent).join(", ");
-          const valueTuples = rows.map(
-            (r) => `(${cols.map((c) => addParam(c, r[c])).join(", ")})`,
-          );
+          const valueTuples = rows.map((r) => `(${cols.map((c) => addParam(c, r[c])).join(", ")})`);
           sql = `INSERT INTO ${safeTable} (${colList}) VALUES ${valueTuples.join(", ")}`;
           if (action === "upsert" && onConflictCol) {
-            const conflictCols = onConflictCol.split(",").map((c) => quoteIdent(c.trim())).join(", ");
+            const conflictCols = onConflictCol
+              .split(",")
+              .map((c) => quoteIdent(c.trim()))
+              .join(", ");
             const updateCols = cols
-              .filter((c) => !onConflictCol!.split(",").map((x) => x.trim()).includes(c))
+              .filter(
+                (c) =>
+                  !onConflictCol!
+                    .split(",")
+                    .map((x) => x.trim())
+                    .includes(c),
+              )
               .map((c) => `${quoteIdent(c)} = EXCLUDED.${quoteIdent(c)}`)
               .join(", ");
             sql += ` ON CONFLICT (${conflictCols}) DO UPDATE SET ${updateCols}`;
@@ -367,10 +356,7 @@ function makeAdminRequest(
 }
 
 function signWebhookBody(rawBody: string, secret: string, tsSec: number): string {
-  const sig = crypto
-    .createHmac("sha256", secret)
-    .update(`${tsSec}.${rawBody}`, "utf8")
-    .digest("hex");
+  const sig = crypto.createHmac("sha256", secret).update(`${tsSec}.${rawBody}`, "utf8").digest("hex");
   return `t=${tsSec},s=${sig}`;
 }
 
@@ -437,7 +423,8 @@ async function main() {
   __testResetTikTokSyncLocks();
 
   // Seed products in PGlite
-  const pack2Id = (await pg.query<{ id: string }>(`SELECT id FROM public.products WHERE slug = 'pack2' LIMIT 1`)).rows[0].id;
+  const pack2Id = (await pg.query<{ id: string }>(`SELECT id FROM public.products WHERE slug = 'pack2' LIMIT 1`))
+    .rows[0].id;
   const customProductId = (
     await pg.query<{ id: string }>(
       `INSERT INTO public.products (slug, sku, name, base_price, status, stock_quantity)
@@ -589,24 +576,35 @@ async function main() {
     // ── GROUP 1: AUTHENTICATION, REVOCATION & CSRF ENFORCEMENT ───────────────
     console.log("1. Authentication, Invalid/Revoked Sessions & CSRF Origin Enforcement");
 
-    await runTest("Rejects unauthenticated requests with 401 and Cache-Control: no-store across all 5 admin route groups", async () => {
-      const checks = [
-        await connectGET(makeAdminRequest("/api/integrations/tiktok/connect/")),
-        await connectPOST(makeAdminRequest("/api/integrations/tiktok/connect/", { method: "POST", body: { action: "start" } })),
-        await callbackGET(makeAdminRequest("/api/integrations/tiktok/callback/?auth_code=x&state=y")),
-        await accountsGET(makeAdminRequest("/api/integrations/tiktok/accounts/")),
-        await accountsPOST(makeAdminRequest("/api/integrations/tiktok/accounts/", { method: "POST", body: { action: "refresh" } })),
-        await formsGET(makeAdminRequest("/api/integrations/tiktok/forms/")),
-        await formsPOST(makeAdminRequest("/api/integrations/tiktok/forms/", { method: "POST", body: { action: "refresh" } })),
-        await syncGET(makeAdminRequest("/api/integrations/tiktok/sync/")),
-        await syncPOST(makeAdminRequest("/api/integrations/tiktok/sync/", { method: "POST", body: { action: "sync_all" } })),
-      ];
+    await runTest(
+      "Rejects unauthenticated requests with 401 and Cache-Control: no-store across all 5 admin route groups",
+      async () => {
+        const checks = [
+          await connectGET(makeAdminRequest("/api/integrations/tiktok/connect/")),
+          await connectPOST(
+            makeAdminRequest("/api/integrations/tiktok/connect/", { method: "POST", body: { action: "start" } }),
+          ),
+          await callbackGET(makeAdminRequest("/api/integrations/tiktok/callback/?auth_code=x&state=y")),
+          await accountsGET(makeAdminRequest("/api/integrations/tiktok/accounts/")),
+          await accountsPOST(
+            makeAdminRequest("/api/integrations/tiktok/accounts/", { method: "POST", body: { action: "refresh" } }),
+          ),
+          await formsGET(makeAdminRequest("/api/integrations/tiktok/forms/")),
+          await formsPOST(
+            makeAdminRequest("/api/integrations/tiktok/forms/", { method: "POST", body: { action: "refresh" } }),
+          ),
+          await syncGET(makeAdminRequest("/api/integrations/tiktok/sync/")),
+          await syncPOST(
+            makeAdminRequest("/api/integrations/tiktok/sync/", { method: "POST", body: { action: "sync_all" } }),
+          ),
+        ];
 
-      for (const res of checks) {
-        assert.equal(res.status, 401);
-        assert.ok((res.headers.get("cache-control") || "").includes("no-store"));
-      }
-    });
+        for (const res of checks) {
+          assert.equal(res.status, 401);
+          assert.ok((res.headers.get("cache-control") || "").includes("no-store"));
+        }
+      },
+    );
 
     await runTest("Rejects forged and durably revoked admin session tokens with 401", async () => {
       const forgedRes = await connectGET(
@@ -666,646 +664,703 @@ async function main() {
 
     let issuedStateCookie = "";
 
-    await runTest("POST /connect { action: 'start' } returns authUrl, sets HttpOnly state cookie, and leaks zero secrets", async () => {
-      const statusRes = await connectGET(
-        makeAdminRequest("/api/integrations/tiktok/connect/", { sessionToken: validAdminToken }),
-      );
-      assert.equal(statusRes.status, 200);
-      const statusJson = await statusRes.json();
-      assert.equal(statusJson.readiness.configured, true);
-      assert.equal(statusJson.readiness.telegramAlertsOptIn, false);
-      assertNoSecretLeakage(statusJson, "connect GET");
+    await runTest(
+      "POST /connect { action: 'start' } returns authUrl, sets HttpOnly state cookie, and leaks zero secrets",
+      async () => {
+        const statusRes = await connectGET(
+          makeAdminRequest("/api/integrations/tiktok/connect/", { sessionToken: validAdminToken }),
+        );
+        assert.equal(statusRes.status, 200);
+        const statusJson = await statusRes.json();
+        assert.equal(statusJson.readiness.configured, true);
+        assert.equal(statusJson.readiness.telegramAlertsOptIn, false);
+        assertNoSecretLeakage(statusJson, "connect GET");
 
-      const startRes = await connectPOST(
-        makeAdminRequest("/api/integrations/tiktok/connect/", {
-          method: "POST",
-          sessionToken: validAdminToken,
-          body: { action: "start" },
-        }),
-      );
-      assert.equal(startRes.status, 200);
-      assert.ok((startRes.headers.get("cache-control") || "").includes("no-store"));
+        const startRes = await connectPOST(
+          makeAdminRequest("/api/integrations/tiktok/connect/", {
+            method: "POST",
+            sessionToken: validAdminToken,
+            body: { action: "start" },
+          }),
+        );
+        assert.equal(startRes.status, 200);
+        assert.ok((startRes.headers.get("cache-control") || "").includes("no-store"));
 
-      const startJson = await startRes.json();
-      assert.equal(startJson.success, true);
-      assert.ok(startJson.authorizationUrl.startsWith("https://business-api.tiktok.com/portal/auth"));
-      assertNoSecretLeakage(startJson, "connect POST start");
+        const startJson = await startRes.json();
+        assert.equal(startJson.success, true);
+        assert.ok(startJson.authorizationUrl.startsWith("https://business-api.tiktok.com/portal/auth"));
+        assertNoSecretLeakage(startJson, "connect POST start");
 
-      const setCookie = startRes.headers.get("set-cookie") || "";
-      assert.ok(setCookie.includes(`${TIKTOK_OAUTH_STATE_COOKIE_NAME}=`));
-      assert.ok(setCookie.toLowerCase().includes("httponly"));
-      assert.ok(setCookie.toLowerCase().includes("samesite=lax"));
-      assert.ok(setCookie.toLowerCase().includes("domain=.orva-store.com"));
+        const setCookie = startRes.headers.get("set-cookie") || "";
+        assert.ok(setCookie.includes(`${TIKTOK_OAUTH_STATE_COOKIE_NAME}=`));
+        assert.ok(setCookie.toLowerCase().includes("httponly"));
+        assert.ok(setCookie.toLowerCase().includes("samesite=lax"));
+        assert.ok(setCookie.toLowerCase().includes("domain=.orva-store.com"));
 
-      // Bearer-authenticated connect start must also issue shared-domain admin session cookie
-      const bearerStartRes = await connectPOST(
-        makeAdminRequest("/api/integrations/tiktok/connect/", {
-          method: "POST",
-          bearerToken: validAdminToken,
-          body: { action: "start" },
-        }),
-      );
-      assert.equal(bearerStartRes.status, 200);
-      const bearerSetCookie = (bearerStartRes.headers.get("set-cookie") || "").toLowerCase();
-      assert.ok(bearerSetCookie.includes(`${SESSION_COOKIE_NAME}=`));
-      assert.ok(bearerSetCookie.includes("domain=.orva-store.com"));
+        // Bearer-authenticated connect start must also issue shared-domain admin session cookie
+        const bearerStartRes = await connectPOST(
+          makeAdminRequest("/api/integrations/tiktok/connect/", {
+            method: "POST",
+            bearerToken: validAdminToken,
+            body: { action: "start" },
+          }),
+        );
+        assert.equal(bearerStartRes.status, 200);
+        const bearerSetCookie = (bearerStartRes.headers.get("set-cookie") || "").toLowerCase();
+        assert.ok(bearerSetCookie.includes(`${SESSION_COOKIE_NAME}=`));
+        assert.ok(bearerSetCookie.includes("domain=.orva-store.com"));
 
-      // Unauthenticated browser HTML callback navigation redirects cleanly instead of raw 401 JSON
-      const browserUnauthCallbackRes = await callbackGET(
-        makeAdminRequest("/api/integrations/tiktok/callback/?auth_code=x&state=y", {
-          accept: "text/html,application/xhtml+xml",
-        }),
-      );
-      assert.equal(browserUnauthCallbackRes.status, 302);
-      const unauthLoc = browserUnauthCallbackRes.headers.get("location") || "";
-      assert.ok(
-        unauthLoc.includes("/dashboard/settings/?tab=tiktok&tiktok_status=error&tiktok_error=admin_session_required"),
-      );
+        // Unauthenticated browser HTML callback navigation redirects cleanly instead of raw 401 JSON
+        const browserUnauthCallbackRes = await callbackGET(
+          makeAdminRequest("/api/integrations/tiktok/callback/?auth_code=x&state=y", {
+            accept: "text/html,application/xhtml+xml",
+          }),
+        );
+        assert.equal(browserUnauthCallbackRes.status, 302);
+        const unauthLoc = browserUnauthCallbackRes.headers.get("location") || "";
+        assert.ok(
+          unauthLoc.includes("/dashboard/settings/?tab=tiktok&tiktok_status=error&tiktok_error=admin_session_required"),
+        );
 
-      const urlObj = new URL(startJson.authorizationUrl);
-      issuedStateCookie = urlObj.searchParams.get("state") || "";
-      assert.ok(issuedStateCookie.length > 40);
-    });
+        const urlObj = new URL(startJson.authorizationUrl);
+        issuedStateCookie = urlObj.searchParams.get("state") || "";
+        assert.ok(issuedStateCookie.length > 40);
+      },
+    );
 
-    await runTest("GET /callback rejects missing/invalid/expired/mismatched OAuth states and handles upstream denials safely", async () => {
-      // Missing state cookie -> 403
-      const noCookieRes = await callbackGET(
-        makeAdminRequest(`/api/integrations/tiktok/callback/?auth_code=abc&state=${encodeURIComponent(issuedStateCookie)}`, {
-          sessionToken: validAdminToken,
-        }),
-      );
-      assert.equal(noCookieRes.status, 403);
+    await runTest(
+      "GET /callback rejects missing/invalid/expired/mismatched OAuth states and handles upstream denials safely",
+      async () => {
+        // Missing state cookie -> 403
+        const noCookieRes = await callbackGET(
+          makeAdminRequest(
+            `/api/integrations/tiktok/callback/?auth_code=abc&state=${encodeURIComponent(issuedStateCookie)}`,
+            {
+              sessionToken: validAdminToken,
+            },
+          ),
+        );
+        assert.equal(noCookieRes.status, 403);
 
-      // Mismatched double-submit cookie -> 403
-      const mismatchRes = await callbackGET(
-        makeAdminRequest(`/api/integrations/tiktok/callback/?auth_code=abc&state=${encodeURIComponent(issuedStateCookie)}`, {
-          sessionToken: validAdminToken,
-          cookies: { [TIKTOK_OAUTH_STATE_COOKIE_NAME]: "different_state.value" },
-        }),
-      );
-      assert.equal(mismatchRes.status, 403);
+        // Mismatched double-submit cookie -> 403
+        const mismatchRes = await callbackGET(
+          makeAdminRequest(
+            `/api/integrations/tiktok/callback/?auth_code=abc&state=${encodeURIComponent(issuedStateCookie)}`,
+            {
+              sessionToken: validAdminToken,
+              cookies: { [TIKTOK_OAUTH_STATE_COOKIE_NAME]: "different_state.value" },
+            },
+          ),
+        );
+        assert.equal(mismatchRes.status, 403);
 
-      // Expired state (>10m ago) -> 403
-      const expired = generateOAuthState({ nowMs: Date.now() - 20 * 60 * 1000 });
-      const expiredRes = await callbackGET(
-        makeAdminRequest(`/api/integrations/tiktok/callback/?auth_code=abc&state=${encodeURIComponent(expired.state)}`, {
-          sessionToken: validAdminToken,
-          cookies: { [TIKTOK_OAUTH_STATE_COOKIE_NAME]: expired.state },
-        }),
-      );
-      assert.equal(expiredRes.status, 403);
+        // Expired state (>10m ago) -> 403
+        const expired = generateOAuthState({ nowMs: Date.now() - 20 * 60 * 1000 });
+        const expiredRes = await callbackGET(
+          makeAdminRequest(
+            `/api/integrations/tiktok/callback/?auth_code=abc&state=${encodeURIComponent(expired.state)}`,
+            {
+              sessionToken: validAdminToken,
+              cookies: { [TIKTOK_OAUTH_STATE_COOKIE_NAME]: expired.state },
+            },
+          ),
+        );
+        assert.equal(expiredRes.status, 403);
 
-      // Upstream error=access_denied with browser HTML Accept -> safe 302 redirect (no raw error reflection)
-      const deniedHtmlRes = await callbackGET(
-        makeAdminRequest("/api/integrations/tiktok/callback/?error=<script>alert(1)</script>", {
-          sessionToken: validAdminToken,
-          accept: "text/html,application/xhtml+xml",
-          cookies: { [TIKTOK_OAUTH_STATE_COOKIE_NAME]: issuedStateCookie },
-        }),
-      );
-      assert.equal(deniedHtmlRes.status, 302);
-      const loc = deniedHtmlRes.headers.get("location") || "";
-      assert.ok(loc.includes("/dashboard/settings/?tab=tiktok&tiktok_status=error&tiktok_error=oauth_denied"));
-      assert.ok(!loc.includes("<script>"));
+        // Upstream error=access_denied with browser HTML Accept -> safe 302 redirect (no raw error reflection)
+        const deniedHtmlRes = await callbackGET(
+          makeAdminRequest("/api/integrations/tiktok/callback/?error=<script>alert(1)</script>", {
+            sessionToken: validAdminToken,
+            accept: "text/html,application/xhtml+xml",
+            cookies: { [TIKTOK_OAUTH_STATE_COOKIE_NAME]: issuedStateCookie },
+          }),
+        );
+        assert.equal(deniedHtmlRes.status, 302);
+        const loc = deniedHtmlRes.headers.get("location") || "";
+        assert.ok(loc.includes("/dashboard/settings/?tab=tiktok&tiktok_status=error&tiktok_error=oauth_denied"));
+        assert.ok(!loc.includes("<script>"));
 
-      // Upstream token exchange error -> 400
-      const badCodeRes = await callbackGET(
-        makeAdminRequest(`/api/integrations/tiktok/callback/?auth_code=bad_code_fail&state=${encodeURIComponent(issuedStateCookie)}`, {
-          sessionToken: validAdminToken,
-          cookies: { [TIKTOK_OAUTH_STATE_COOKIE_NAME]: issuedStateCookie },
-        }),
-      );
-      assert.equal(badCodeRes.status, 400);
-    });
+        // Upstream token exchange error -> 400
+        const badCodeRes = await callbackGET(
+          makeAdminRequest(
+            `/api/integrations/tiktok/callback/?auth_code=bad_code_fail&state=${encodeURIComponent(issuedStateCookie)}`,
+            {
+              sessionToken: validAdminToken,
+              cookies: { [TIKTOK_OAUTH_STATE_COOKIE_NAME]: issuedStateCookie },
+            },
+          ),
+        );
+        assert.equal(badCodeRes.status, 400);
+      },
+    );
 
-    await runTest("GET /callback succeeds with valid state + cookie, clears one-time cookie, syncs advertisers & leaks zero tokens", async () => {
-      const okRes = await callbackGET(
-        makeAdminRequest(`/api/integrations/tiktok/callback/?auth_code=valid_code_123&state=${encodeURIComponent(issuedStateCookie)}`, {
-          sessionToken: validAdminToken,
-          cookies: { [TIKTOK_OAUTH_STATE_COOKIE_NAME]: issuedStateCookie },
-        }),
-      );
-      assert.equal(okRes.status, 200);
-      assert.ok((okRes.headers.get("cache-control") || "").includes("no-store"));
-      const setCookie = okRes.headers.get("set-cookie") || "";
-      assert.ok(setCookie.includes("Max-Age=0"), "OAuth state cookie MUST be cleared on callback");
+    await runTest(
+      "GET /callback succeeds with valid state + cookie, clears one-time cookie, syncs advertisers & leaks zero tokens",
+      async () => {
+        const okRes = await callbackGET(
+          makeAdminRequest(
+            `/api/integrations/tiktok/callback/?auth_code=valid_code_123&state=${encodeURIComponent(issuedStateCookie)}`,
+            {
+              sessionToken: validAdminToken,
+              cookies: { [TIKTOK_OAUTH_STATE_COOKIE_NAME]: issuedStateCookie },
+            },
+          ),
+        );
+        assert.equal(okRes.status, 200);
+        assert.ok((okRes.headers.get("cache-control") || "").includes("no-store"));
+        const setCookie = okRes.headers.get("set-cookie") || "";
+        assert.ok(setCookie.includes("Max-Age=0"), "OAuth state cookie MUST be cleared on callback");
 
-      const okJson = await okRes.json();
-      assert.equal(okJson.success, true);
-      assert.equal(okJson.connection.status, "connected");
-      assert.equal(okJson.advertisersSynced, 2);
-      assertNoSecretLeakage(okJson, "callback GET success");
-    });
+        const okJson = await okRes.json();
+        assert.equal(okJson.success, true);
+        assert.equal(okJson.connection.status, "connected");
+        assert.equal(okJson.advertisersSynced, 2);
+        assertNoSecretLeakage(okJson, "callback GET success");
+      },
+    );
 
     // ── GROUP 3: ADVERTISER SELECTION & INSTANT FORM PRODUCT MAPPING ─────────
     console.log("3. Advertiser Selection, Webhook Subscription & Real Catalog Form Mapping");
 
-    await runTest("POST /accounts enforces server-side advertiser ownership, Lead permission check & canonical webhook URL", async () => {
-      // Unknown advertiser rejected (400)
-      const unknownRes = await accountsPOST(
-        makeAdminRequest("/api/integrations/tiktok/accounts/", {
-          method: "POST",
-          sessionToken: validAdminToken,
-          body: { action: "select", advertiserId: "999999999" },
-        }),
-      );
-      assert.equal(unknownRes.status, 400);
+    await runTest(
+      "POST /accounts enforces server-side advertiser ownership, Lead permission check & canonical webhook URL",
+      async () => {
+        // Unknown advertiser rejected (400)
+        const unknownRes = await accountsPOST(
+          makeAdminRequest("/api/integrations/tiktok/accounts/", {
+            method: "POST",
+            sessionToken: validAdminToken,
+            body: { action: "select", advertiserId: "999999999" },
+          }),
+        );
+        assert.equal(unknownRes.status, 400);
 
-      // Extra spoofed field (verifyLeadAccess: false) rejected by .strict() (400)
-      const spoofRes = await accountsPOST(
-        makeAdminRequest("/api/integrations/tiktok/accounts/", {
-          method: "POST",
-          sessionToken: validAdminToken,
-          body: { action: "select", advertiserId: "710002", verifyLeadAccess: false },
-        }),
-      );
-      assert.equal(spoofRes.status, 400);
+        // Extra spoofed field (verifyLeadAccess: false) rejected by .strict() (400)
+        const spoofRes = await accountsPOST(
+          makeAdminRequest("/api/integrations/tiktok/accounts/", {
+            method: "POST",
+            sessionToken: validAdminToken,
+            body: { action: "select", advertiserId: "710002", verifyLeadAccess: false },
+          }),
+        );
+        assert.equal(spoofRes.status, 400);
 
-      // Advertiser without Leads Retrieval permission rejected (403)
-      denyLeadProbeForAdvId = "710002";
-      const deniedRes = await accountsPOST(
-        makeAdminRequest("/api/integrations/tiktok/accounts/", {
-          method: "POST",
-          sessionToken: validAdminToken,
-          body: { action: "select", advertiserId: "710002" },
-        }),
-      );
-      assert.equal(deniedRes.status, 403);
-      denyLeadProbeForAdvId = null;
+        // Advertiser without Leads Retrieval permission rejected (403)
+        denyLeadProbeForAdvId = "710002";
+        const deniedRes = await accountsPOST(
+          makeAdminRequest("/api/integrations/tiktok/accounts/", {
+            method: "POST",
+            sessionToken: validAdminToken,
+            body: { action: "select", advertiserId: "710002" },
+          }),
+        );
+        assert.equal(deniedRes.status, 403);
+        denyLeadProbeForAdvId = null;
 
-      // Authorized advertiser with Lead permission succeeds (200)
-      const okSelRes = await accountsPOST(
-        makeAdminRequest("/api/integrations/tiktok/accounts/", {
-          method: "POST",
-          sessionToken: validAdminToken,
-          body: { action: "select", advertiserId: "710001" },
-        }),
-      );
-      assert.equal(okSelRes.status, 200);
-      const okSelJson = await okSelRes.json();
-      assert.equal(okSelJson.selectedAccount.advertiserId, "710001");
-      assert.equal(okSelJson.selectedAccount.isSelected, true);
-      assertNoSecretLeakage(okSelJson, "accounts POST select");
+        // Authorized advertiser with Lead permission succeeds (200)
+        const okSelRes = await accountsPOST(
+          makeAdminRequest("/api/integrations/tiktok/accounts/", {
+            method: "POST",
+            sessionToken: validAdminToken,
+            body: { action: "select", advertiserId: "710001" },
+          }),
+        );
+        assert.equal(okSelRes.status, 200);
+        const okSelJson = await okSelRes.json();
+        assert.equal(okSelJson.selectedAccount.advertiserId, "710001");
+        assert.equal(okSelJson.selectedAccount.isSelected, true);
+        assertNoSecretLeakage(okSelJson, "accounts POST select");
 
-      // Subscribe webhook uses canonical server trailing-slash URL
-      const subRes = await accountsPOST(
-        makeAdminRequest("/api/integrations/tiktok/accounts/", {
-          method: "POST",
-          sessionToken: validAdminToken,
-          body: { action: "subscribe_webhook", advertiserId: "710001" },
-        }),
-      );
-      assert.equal(subRes.status, 200);
-      const subJson = await subRes.json();
-      assert.equal(subJson.webhookSubscribed, true);
-      assert.equal(subJson.webhookUrl, `${TEST_ORIGIN}/api/integrations/tiktok/webhook/`);
-    });
+        // Subscribe webhook uses canonical server trailing-slash URL
+        const subRes = await accountsPOST(
+          makeAdminRequest("/api/integrations/tiktok/accounts/", {
+            method: "POST",
+            sessionToken: validAdminToken,
+            body: { action: "subscribe_webhook", advertiserId: "710001" },
+          }),
+        );
+        assert.equal(subRes.status, 200);
+        const subJson = await subRes.json();
+        assert.equal(subJson.webhookSubscribed, true);
+        assert.equal(subJson.webhookUrl, `${TEST_ORIGIN}/api/integrations/tiktok/webhook/`);
+      },
+    );
 
-    await runTest("GET & POST /forms rejects spoofed prices/archived products and maps real ORVA catalog UUIDs", async () => {
-      // Refresh forms from mocked TikTok API
-      const refRes = await formsGET(
-        makeAdminRequest("/api/integrations/tiktok/forms/?refresh=1", { sessionToken: validAdminToken }),
-      );
-      assert.equal(refRes.status, 200);
-      const refJson = await refRes.json();
-      assert.equal(refJson.forms.length, 2);
-      assert.ok(refJson.catalogProducts.some((p: any) => p.id === pack2Id));
-      assert.ok(!refJson.catalogProducts.some((p: any) => p.id === archivedProductId));
-      assertNoSecretLeakage(refJson, "forms GET refresh");
+    await runTest(
+      "GET & POST /forms rejects spoofed prices/archived products and maps real ORVA catalog UUIDs",
+      async () => {
+        // GET /forms/?refresh=1 must be rejected (405) in favor of POST { action: "refresh" }
+        const badGetRefRes = await formsGET(
+          makeAdminRequest("/api/integrations/tiktok/forms/?refresh=1", { sessionToken: validAdminToken }),
+        );
+        assert.equal(badGetRefRes.status, 405);
 
-      // Reject client attempting to spoof productPrice (400 via .strict())
-      const spoofPriceRes = await formsPOST(
-        makeAdminRequest("/api/integrations/tiktok/forms/", {
-          method: "POST",
-          sessionToken: validAdminToken,
-          body: { action: "map_product", formId: "form_b_pack2", productId: pack2Id, productPrice: 1 },
-        }),
-      );
-      assert.equal(spoofPriceRes.status, 400);
+        // Refresh forms via POST { action: "refresh" } and read catalog via GET /forms/
+        const postRefRes = await formsPOST(
+          makeAdminRequest("/api/integrations/tiktok/forms/", {
+            method: "POST",
+            sessionToken: validAdminToken,
+            body: { action: "refresh" },
+          }),
+        );
+        assert.equal(postRefRes.status, 200);
+        const refRes = await formsGET(
+          makeAdminRequest("/api/integrations/tiktok/forms/", { sessionToken: validAdminToken }),
+        );
+        assert.equal(refRes.status, 200);
+        const refJson = await refRes.json();
+        assert.equal(refJson.forms.length, 2);
+        assert.ok(refJson.catalogProducts.some((p: any) => p.id === pack2Id));
+        assert.ok(!refJson.catalogProducts.some((p: any) => p.id === archivedProductId));
+        assertNoSecretLeakage(refJson, "forms GET refresh");
 
-      // Reject archived product (400)
-      const archRes = await formsPOST(
-        makeAdminRequest("/api/integrations/tiktok/forms/", {
-          method: "POST",
-          sessionToken: validAdminToken,
-          body: { action: "map_product", formId: "form_b_pack2", productId: archivedProductId },
-        }),
-      );
-      assert.equal(archRes.status, 400);
+        // Reject client attempting to spoof productPrice (400 via .strict())
+        const spoofPriceRes = await formsPOST(
+          makeAdminRequest("/api/integrations/tiktok/forms/", {
+            method: "POST",
+            sessionToken: validAdminToken,
+            body: { action: "map_product", formId: "form_b_pack2", productId: pack2Id, productPrice: 1 },
+          }),
+        );
+        assert.equal(spoofPriceRes.status, 400);
 
-      // Reject toggling sync before mapping (400)
-      const preToggleRes = await formsPOST(
-        makeAdminRequest("/api/integrations/tiktok/forms/", {
-          method: "POST",
-          sessionToken: validAdminToken,
-          body: { action: "toggle_sync", formId: "form_b_pack2", syncEnabled: true },
-        }),
-      );
-      assert.equal(preToggleRes.status, 400);
+        // Reject archived product (400)
+        const archRes = await formsPOST(
+          makeAdminRequest("/api/integrations/tiktok/forms/", {
+            method: "POST",
+            sessionToken: validAdminToken,
+            body: { action: "map_product", formId: "form_b_pack2", productId: archivedProductId },
+          }),
+        );
+        assert.equal(archRes.status, 400);
 
-      // Map form_b_pack2 -> real PACK2 (12,950 DZD from public.products)
-      const map1Res = await formsPOST(
-        makeAdminRequest("/api/integrations/tiktok/forms/", {
-          method: "POST",
-          sessionToken: validAdminToken,
-          body: {
-            action: "map_product",
-            formId: "form_b_pack2",
-            productId: pack2Id,
-            defaultWilayaCode: 16,
-            defaultDeliveryType: "DOMICILE",
-            autoCreateOrder: true,
-            syncEnabled: true,
-          },
-        }),
-      );
-      assert.equal(map1Res.status, 200);
-      const map1Json = await map1Res.json();
-      assert.equal(map1Json.form.mapping.productPrice, 12950);
-      assert.equal(map1Json.form.mapping.packId, "PACK2");
+        // Reject toggling sync before mapping (400)
+        const preToggleRes = await formsPOST(
+          makeAdminRequest("/api/integrations/tiktok/forms/", {
+            method: "POST",
+            sessionToken: validAdminToken,
+            body: { action: "toggle_sync", formId: "form_b_pack2", syncEnabled: true },
+          }),
+        );
+        assert.equal(preToggleRes.status, 400);
 
-      // Map form_b_wrench -> custom product wrench-kit-dz with STOP_DESK default (to verify Decision 3 via webhook!)
-      const map2Res = await formsPOST(
-        makeAdminRequest("/api/integrations/tiktok/forms/", {
-          method: "POST",
-          sessionToken: validAdminToken,
-          body: {
-            action: "map_product",
-            formId: "form_b_wrench",
-            productId: customProductId,
-            defaultWilayaCode: 31,
-            defaultDeliveryType: "STOP_DESK",
-            autoCreateOrder: true,
-            syncEnabled: true,
-          },
-        }),
-      );
-      assert.equal(map2Res.status, 200);
-      assert.equal((await map2Res.json()).form.mapping.productPrice, 6500);
-    });
+        // Map form_b_pack2 -> real PACK2 (12,950 DZD from public.products)
+        const map1Res = await formsPOST(
+          makeAdminRequest("/api/integrations/tiktok/forms/", {
+            method: "POST",
+            sessionToken: validAdminToken,
+            body: {
+              action: "map_product",
+              formId: "form_b_pack2",
+              productId: pack2Id,
+              defaultWilayaCode: 16,
+              defaultDeliveryType: "DOMICILE",
+              autoCreateOrder: true,
+              syncEnabled: true,
+            },
+          }),
+        );
+        assert.equal(map1Res.status, 200);
+        const map1Json = await map1Res.json();
+        assert.equal(map1Json.form.mapping.productPrice, 12950);
+        assert.equal(map1Json.form.mapping.packId, "PACK2");
+
+        // Map form_b_wrench -> custom product wrench-kit-dz with STOP_DESK default (to verify Decision 3 via webhook!)
+        const map2Res = await formsPOST(
+          makeAdminRequest("/api/integrations/tiktok/forms/", {
+            method: "POST",
+            sessionToken: validAdminToken,
+            body: {
+              action: "map_product",
+              formId: "form_b_wrench",
+              productId: customProductId,
+              defaultWilayaCode: 31,
+              defaultDeliveryType: "STOP_DESK",
+              autoCreateOrder: true,
+              syncEnabled: true,
+            },
+          }),
+        );
+        assert.equal(map2Res.status, 200);
+        assert.equal((await map2Res.json()).form.mapping.productPrice, 6500);
+      },
+    );
 
     // ── GROUP 4: WEBHOOK SIGNATURE, REPLAY, MALFORMED PAYLOADS & IDEMPOTENCY ──
     console.log("4. Webhook Signature Verification, Replay Defense, Malformed Payloads & Pending Orders");
 
-    await runTest("GET /webhook validates challenge safely & POST /webhook rejects missing secret (503), bad sig (401), replay (401), and malformed JSON (400)", async () => {
-      const chOk = await webhookGET(makeAdminRequest("/api/integrations/tiktok/webhook/?challenge=tt_verify_2026"));
-      assert.equal(chOk.status, 200);
-      assert.equal((await chOk.json()).challenge, "tt_verify_2026");
+    await runTest(
+      "GET /webhook validates challenge safely & POST /webhook rejects missing secret (503), bad sig (401), replay (401), and malformed JSON (400)",
+      async () => {
+        const chOk = await webhookGET(makeAdminRequest("/api/integrations/tiktok/webhook/?challenge=tt_verify_2026"));
+        assert.equal(chOk.status, 200);
+        assert.equal((await chOk.json()).challenge, "tt_verify_2026");
 
-      const chBad = await webhookGET(makeAdminRequest("/api/integrations/tiktok/webhook/?challenge=<script>"));
-      assert.equal(chBad.status, 400);
+        const chBad = await webhookGET(makeAdminRequest("/api/integrations/tiktok/webhook/?challenge=<script>"));
+        assert.equal(chBad.status, 400);
 
-      // Missing signature header -> 401
-      const nowSec = Math.floor(Date.now() / 1000);
-      const validPayload = JSON.stringify({ event: "LEAD", advertiser_id: "710001", data: {} });
-      const noSigRes = await webhookPOST(
-        makeAdminRequest("/api/integrations/tiktok/webhook/", {
-          method: "POST",
-          rawBody: validPayload,
-        }),
-      );
-      assert.equal(noSigRes.status, 401);
-
-      // Tampered raw body (signature computed for different text) -> 401 BEFORE JSON parsing
-      const badSigRes = await webhookPOST(
-        makeAdminRequest("/api/integrations/tiktok/webhook/", {
-          method: "POST",
-          rawBody: "{ not even json",
-          headers: { "tiktok-signature": signWebhookBody(validPayload, TEST_WEBHOOK_SECRET, nowSec) },
-        }),
-      );
-      assert.equal(badSigRes.status, 401);
-
-      // Replay attempt (> 5 minutes old) -> 401
-      const oldTs = nowSec - 600;
-      const replayRes = await webhookPOST(
-        makeAdminRequest("/api/integrations/tiktok/webhook/", {
-          method: "POST",
-          rawBody: validPayload,
-          headers: { "tiktok-signature": signWebhookBody(validPayload, TEST_WEBHOOK_SECRET, oldTs) },
-        }),
-      );
-      assert.equal(replayRes.status, 401);
-
-      // Valid signature on malformed JSON -> 400
-      const malformedRaw = "{ broken_json";
-      const malformedRes = await webhookPOST(
-        makeAdminRequest("/api/integrations/tiktok/webhook/", {
-          method: "POST",
-          rawBody: malformedRaw,
-          headers: { "tiktok-signature": signWebhookBody(malformedRaw, TEST_WEBHOOK_SECRET, nowSec) },
-        }),
-      );
-      assert.equal(malformedRes.status, 400);
-
-      // Valid signature on non-object JSON primitive -> 400
-      const primitiveRaw = '"just-a-string"';
-      const primitiveRes = await webhookPOST(
-        makeAdminRequest("/api/integrations/tiktok/webhook/", {
-          method: "POST",
-          rawBody: primitiveRaw,
-          headers: { "tiktok-signature": signWebhookBody(primitiveRaw, TEST_WEBHOOK_SECRET, nowSec) },
-        }),
-      );
-      assert.equal(primitiveRes.status, 400);
-
-      // Fail closed (503) if server secrets are unset
-      const prevWh = process.env.TIKTOK_WEBHOOK_SECRET;
-      const prevApp = process.env.TIKTOK_APP_SECRET;
-      delete process.env.TIKTOK_WEBHOOK_SECRET;
-      delete process.env.TIKTOK_APP_SECRET;
-      try {
-        const noSecretRes = await webhookPOST(
-          makeAdminRequest("/api/integrations/tiktok/webhook/", { method: "POST", rawBody: validPayload }),
+        // Missing signature header -> 401
+        const nowSec = Math.floor(Date.now() / 1000);
+        const validPayload = JSON.stringify({ event: "LEAD", advertiser_id: "710001", data: {} });
+        const noSigRes = await webhookPOST(
+          makeAdminRequest("/api/integrations/tiktok/webhook/", {
+            method: "POST",
+            rawBody: validPayload,
+          }),
         );
-        assert.equal(noSecretRes.status, 503);
-      } finally {
-        process.env.TIKTOK_WEBHOOK_SECRET = prevWh;
-        process.env.TIKTOK_APP_SECRET = prevApp;
-      }
-    });
+        assert.equal(noSigRes.status, 401);
 
-    await runTest("POST /webhook creates pending COD order (Decisions 1-3 intact), skips duplicates cleanly, and never calls Redex/Meta CAPI/Telegram", async () => {
-      const nowSec = Math.floor(Date.now() / 1000);
+        // Tampered raw body (signature computed for different text) -> 401 BEFORE JSON parsing
+        const badSigRes = await webhookPOST(
+          makeAdminRequest("/api/integrations/tiktok/webhook/", {
+            method: "POST",
+            rawBody: "{ not even json",
+            headers: { "tiktok-signature": signWebhookBody(validPayload, TEST_WEBHOOK_SECRET, nowSec) },
+          }),
+        );
+        assert.equal(badSigRes.status, 401);
 
-      // 1. Arabic lead with missing street address (Decision 2) + Southern Wilaya 49 STOP_DESK fallback (Decision 3)
-      const whBody1 = JSON.stringify({
-        event: "LEAD",
-        timestamp: nowSec,
-        advertiser_id: "710001",
-        data: {
-          lead_id: "tt_wh_phase_b_001",
-          form_id: "form_b_wrench",
-          campaign_name: "TikTok_Wrench_DZ",
-          lead_info: [
-            { field_name: "الاسم الكامل", field_value: "طارق بلقاسم" },
-            { field_name: "رقم الهاتف", field_value: "+213 661 22 33 44" },
-            { field_name: "الولاية", field_value: "49 - تيميمون" },
-          ],
-        },
-      });
+        // Replay attempt (> 5 minutes old) -> 401
+        const oldTs = nowSec - 600;
+        const replayRes = await webhookPOST(
+          makeAdminRequest("/api/integrations/tiktok/webhook/", {
+            method: "POST",
+            rawBody: validPayload,
+            headers: { "tiktok-signature": signWebhookBody(validPayload, TEST_WEBHOOK_SECRET, oldTs) },
+          }),
+        );
+        assert.equal(replayRes.status, 401);
 
-      const res1 = await webhookPOST(
-        makeAdminRequest("/api/integrations/tiktok/webhook/", {
-          method: "POST",
-          rawBody: whBody1,
-          headers: { "tiktok-signature": signWebhookBody(whBody1, TEST_WEBHOOK_SECRET, nowSec) },
-        }),
-      );
-      assert.equal(res1.status, 200);
-      assert.ok((res1.headers.get("cache-control") || "").includes("no-store"));
-      const json1 = await res1.json();
-      assert.equal(json1.success, true);
-      assert.equal(json1.received, true);
-      assert.equal(json1.summary.ordersCreated, 1);
-      assert.equal(json1.summary.duplicatesSkipped, 0);
-      assert.equal("backgroundTasks" in json1.summary, false);
-      assertNoSecretLeakage(json1, "webhook POST 1");
+        // Valid signature on malformed JSON -> 400
+        const malformedRaw = "{ broken_json";
+        const malformedRes = await webhookPOST(
+          makeAdminRequest("/api/integrations/tiktok/webhook/", {
+            method: "POST",
+            rawBody: malformedRaw,
+            headers: { "tiktok-signature": signWebhookBody(malformedRaw, TEST_WEBHOOK_SECRET, nowSec) },
+          }),
+        );
+        assert.equal(malformedRes.status, 400);
 
-      // Inspect real PostgreSQL order row
-      const ordRow = (
-        await pg.query<any>(
-          `SELECT * FROM public.orders WHERE idempotency_key = 'tiktok_lead_tt_wh_phase_b_001'`,
-        )
-      ).rows[0];
-      assert.equal(ordRow.status, "pending");
-      assert.equal(ordRow.in_redex, false);
-      assert.equal(ordRow.attribution_source, "tiktok_ads");
-      assert.equal(ordRow.delivery_address, ""); // Decision 2: empty, never fabricated
-      assert.equal(ordRow.notes, MISSING_ADDRESS_CONFIRMATION_NOTE);
-      assert.equal(ordRow.delivery_method, "DOMICILE"); // Decision 3: fallback from STOP_DESK
-      assert.equal(Number(ordRow.subtotal), 6500);
-      assert.equal(Number(ordRow.delivery_fee), 1000);
-      assert.equal(Number(ordRow.total_payable), 7500);
+        // Valid signature on non-object JSON primitive -> 400
+        const primitiveRaw = '"just-a-string"';
+        const primitiveRes = await webhookPOST(
+          makeAdminRequest("/api/integrations/tiktok/webhook/", {
+            method: "POST",
+            rawBody: primitiveRaw,
+            headers: { "tiktok-signature": signWebhookBody(primitiveRaw, TEST_WEBHOOK_SECRET, nowSec) },
+          }),
+        );
+        assert.equal(primitiveRes.status, 400);
 
-      // 2. Duplicate re-delivery of identical signed webhook -> 200 OK, 0 new orders, 1 duplicate skipped
-      const resDup = await webhookPOST(
-        makeAdminRequest("/api/integrations/tiktok/webhook/", {
-          method: "POST",
-          rawBody: whBody1,
-          headers: { "tiktok-signature": signWebhookBody(whBody1, TEST_WEBHOOK_SECRET, nowSec + 2) },
-        }),
-      );
-      assert.equal(resDup.status, 200);
-      const jsonDup = await resDup.json();
-      assert.equal(jsonDup.summary.ordersCreated, 0);
-      assert.equal(jsonDup.summary.duplicatesSkipped, 1);
+        // Fail closed (503) if server secrets are unset
+        const prevWh = process.env.TIKTOK_WEBHOOK_SECRET;
+        const prevApp = process.env.TIKTOK_APP_SECRET;
+        delete process.env.TIKTOK_WEBHOOK_SECRET;
+        delete process.env.TIKTOK_APP_SECRET;
+        try {
+          const noSecretRes = await webhookPOST(
+            makeAdminRequest("/api/integrations/tiktok/webhook/", { method: "POST", rawBody: validPayload }),
+          );
+          assert.equal(noSecretRes.status, 503);
+        } finally {
+          process.env.TIKTOK_WEBHOOK_SECRET = prevWh;
+          process.env.TIKTOK_APP_SECRET = prevApp;
+        }
+      },
+    );
 
-      const countRes = await pg.query<{ count: string }>(
-        `SELECT count(*) FROM public.orders WHERE idempotency_key = 'tiktok_lead_tt_wh_phase_b_001'`,
-      );
-      assert.equal(Number(countRes.rows[0].count), 1);
+    await runTest(
+      "POST /webhook creates pending COD order (Decisions 1-3 intact), skips duplicates cleanly, and never calls Redex/Meta CAPI/Telegram",
+      async () => {
+        const nowSec = Math.floor(Date.now() / 1000);
 
-      // 3. Invalid phone lead preserved for recovery without failing webhook 200 acknowledgement
-      const badPhoneBody = JSON.stringify({
-        event: "LEAD",
-        timestamp: nowSec,
-        advertiser_id: "710001",
-        data: {
-          lead_id: "tt_wh_phase_b_badphone",
-          form_id: "form_b_pack2",
-          lead_info: [
-            { field_name: "full_name", field_value: "Bad Phone Lead" },
-            { field_name: "phone_number", field_value: "021556677" },
-          ],
-        },
-      });
-      const resBadPhone = await webhookPOST(
-        makeAdminRequest("/api/integrations/tiktok/webhook/", {
-          method: "POST",
-          rawBody: badPhoneBody,
-          headers: { "tiktok-signature": signWebhookBody(badPhoneBody, TEST_WEBHOOK_SECRET, nowSec) },
-        }),
-      );
-      assert.equal(resBadPhone.status, 200);
-      assert.equal((await resBadPhone.json()).summary.leadsFailed, 1);
-    });
+        // 1. Arabic lead with missing street address (Decision 2) + Southern Wilaya 49 STOP_DESK fallback (Decision 3)
+        const whBody1 = JSON.stringify({
+          event: "LEAD",
+          timestamp: nowSec,
+          advertiser_id: "710001",
+          data: {
+            lead_id: "tt_wh_phase_b_001",
+            form_id: "form_b_wrench",
+            campaign_name: "TikTok_Wrench_DZ",
+            lead_info: [
+              { field_name: "الاسم الكامل", field_value: "طارق بلقاسم" },
+              { field_name: "رقم الهاتف", field_value: "+213 661 22 33 44" },
+              { field_name: "الولاية", field_value: "49 - تيميمون" },
+            ],
+          },
+        });
+
+        const res1 = await webhookPOST(
+          makeAdminRequest("/api/integrations/tiktok/webhook/", {
+            method: "POST",
+            rawBody: whBody1,
+            headers: { "tiktok-signature": signWebhookBody(whBody1, TEST_WEBHOOK_SECRET, nowSec) },
+          }),
+        );
+        assert.equal(res1.status, 200);
+        assert.ok((res1.headers.get("cache-control") || "").includes("no-store"));
+        const json1 = await res1.json();
+        assert.equal(json1.success, true);
+        assert.equal(json1.received, true);
+        assert.equal(json1.summary.ordersCreated, 1);
+        assert.equal(json1.summary.duplicatesSkipped, 0);
+        assert.equal("backgroundTasks" in json1.summary, false);
+        assertNoSecretLeakage(json1, "webhook POST 1");
+
+        // Inspect real PostgreSQL order row
+        const ordRow = (
+          await pg.query<any>(`SELECT * FROM public.orders WHERE idempotency_key = 'tiktok_lead_tt_wh_phase_b_001'`)
+        ).rows[0];
+        assert.equal(ordRow.status, "pending");
+        assert.equal(ordRow.in_redex, false);
+        assert.equal(ordRow.attribution_source, "tiktok_ads");
+        assert.equal(ordRow.delivery_address, ""); // Decision 2: empty, never fabricated
+        assert.equal(ordRow.notes, MISSING_ADDRESS_CONFIRMATION_NOTE);
+        assert.equal(ordRow.delivery_method, "DOMICILE"); // Decision 3: fallback from STOP_DESK
+        assert.equal(Number(ordRow.subtotal), 6500);
+        assert.equal(Number(ordRow.delivery_fee), 1000);
+        assert.equal(Number(ordRow.total_payable), 7500);
+
+        // 2. Duplicate re-delivery of identical signed webhook -> 200 OK, 0 new orders, 1 duplicate skipped
+        const resDup = await webhookPOST(
+          makeAdminRequest("/api/integrations/tiktok/webhook/", {
+            method: "POST",
+            rawBody: whBody1,
+            headers: { "tiktok-signature": signWebhookBody(whBody1, TEST_WEBHOOK_SECRET, nowSec + 2) },
+          }),
+        );
+        assert.equal(resDup.status, 200);
+        const jsonDup = await resDup.json();
+        assert.equal(jsonDup.summary.ordersCreated, 0);
+        assert.equal(jsonDup.summary.duplicatesSkipped, 1);
+
+        const countRes = await pg.query<{ count: string }>(
+          `SELECT count(*) FROM public.orders WHERE idempotency_key = 'tiktok_lead_tt_wh_phase_b_001'`,
+        );
+        assert.equal(Number(countRes.rows[0].count), 1);
+
+        // 3. Invalid phone lead preserved for recovery without failing webhook 200 acknowledgement
+        const badPhoneBody = JSON.stringify({
+          event: "LEAD",
+          timestamp: nowSec,
+          advertiser_id: "710001",
+          data: {
+            lead_id: "tt_wh_phase_b_badphone",
+            form_id: "form_b_pack2",
+            lead_info: [
+              { field_name: "full_name", field_value: "Bad Phone Lead" },
+              { field_name: "phone_number", field_value: "021556677" },
+            ],
+          },
+        });
+        const resBadPhone = await webhookPOST(
+          makeAdminRequest("/api/integrations/tiktok/webhook/", {
+            method: "POST",
+            rawBody: badPhoneBody,
+            headers: { "tiktok-signature": signWebhookBody(badPhoneBody, TEST_WEBHOOK_SECRET, nowSec) },
+          }),
+        );
+        assert.equal(resBadPhone.status, 200);
+        assert.equal((await resBadPhone.json()).summary.leadsFailed, 1);
+      },
+    );
 
     // ── GROUP 5: SYNC, CRON AUTH, CONCURRENCY 409, MASKED AUDIT & DISCONNECT ─
     console.log("5. Sync Route, Cron Authorization, Concurrent Lock (409), Masked Audit & Disconnect");
 
-    await runTest("POST /sync enforces cron secret restrictions, returns 409 on overlapping sync_form, and GET /sync masks phones", async () => {
-      // Invalid cron bearer -> 401
-      const badCronRes = await syncPOST(
-        makeAdminRequest("/api/integrations/tiktok/sync/", {
-          method: "POST",
-          bearerToken: "wrong_cron_secret_value",
-          body: { action: "sync_all" },
-        }),
-      );
-      assert.equal(badCronRes.status, 401);
+    await runTest(
+      "POST /sync enforces cron secret restrictions, returns 409 on overlapping sync_form, and GET /sync masks phones",
+      async () => {
+        // Invalid cron bearer -> 401
+        const badCronRes = await syncPOST(
+          makeAdminRequest("/api/integrations/tiktok/sync/", {
+            method: "POST",
+            bearerToken: "wrong_cron_secret_value",
+            body: { action: "sync_all" },
+          }),
+        );
+        assert.equal(badCronRes.status, 401);
 
-      // Valid cron calling forbidden action (retry_failed) -> 403
-      const cronForbiddenRes = await syncPOST(
-        makeAdminRequest("/api/integrations/tiktok/sync/", {
-          method: "POST",
-          bearerToken: TEST_CRON_SECRET,
-          body: { action: "retry_failed" },
-        }),
-      );
-      assert.equal(cronForbiddenRes.status, 403);
+        // Valid cron calling forbidden action (retry_failed) -> 403
+        const cronForbiddenRes = await syncPOST(
+          makeAdminRequest("/api/integrations/tiktok/sync/", {
+            method: "POST",
+            bearerToken: TEST_CRON_SECRET,
+            body: { action: "retry_failed" },
+          }),
+        );
+        assert.equal(cronForbiddenRes.status, 403);
 
-      // Valid cron executing sync_all -> 200 OK
-      const cronOkRes = await syncPOST(
-        makeAdminRequest("/api/integrations/tiktok/sync/", {
-          method: "POST",
-          bearerToken: TEST_CRON_SECRET,
-          body: { action: "sync_all" },
-        }),
-      );
-      assert.equal(cronOkRes.status, 200);
-      const cronOkJson = await cronOkRes.json();
-      assert.equal(cronOkJson.formsSynced, 2);
-      assert.equal(cronOkJson.totals.ordersCreated, 1); // deduplicated across forms
-      assertNoSecretLeakage(cronOkJson, "sync POST cron sync_all");
+        // Valid cron executing sync_all -> 200 OK
+        const cronOkRes = await syncPOST(
+          makeAdminRequest("/api/integrations/tiktok/sync/", {
+            method: "POST",
+            bearerToken: TEST_CRON_SECRET,
+            body: { action: "sync_all" },
+          }),
+        );
+        assert.equal(cronOkRes.status, 200);
+        const cronOkJson = await cronOkRes.json();
+        assert.equal(cronOkJson.formsSynced, 2);
+        assert.equal(cronOkJson.totals.ordersCreated, 1); // deduplicated across forms
+        assertNoSecretLeakage(cronOkJson, "sync POST cron sync_all");
 
-      // Concurrent overlapping sync_form -> 409 Conflict
-      slowSyncMode = true;
-      const p1 = syncPOST(
-        makeAdminRequest("/api/integrations/tiktok/sync/", {
-          method: "POST",
-          sessionToken: validAdminToken,
-          body: { action: "sync_form", formId: "form_b_pack2" },
-        }),
-      );
-      await new Promise((r) => setTimeout(r, 20));
-      const resConcurrent = await syncPOST(
-        makeAdminRequest("/api/integrations/tiktok/sync/", {
-          method: "POST",
-          sessionToken: validAdminToken,
-          body: { action: "sync_form", formId: "form_b_pack2" },
-        }),
-      );
-      assert.equal(resConcurrent.status, 409);
-      assert.equal((await resConcurrent.json()).code, "CONCURRENT_SYNC_IN_PROGRESS");
+        // Concurrent overlapping sync_form -> 409 Conflict
+        slowSyncMode = true;
+        const p1 = syncPOST(
+          makeAdminRequest("/api/integrations/tiktok/sync/", {
+            method: "POST",
+            sessionToken: validAdminToken,
+            body: { action: "sync_form", formId: "form_b_pack2" },
+          }),
+        );
+        await new Promise((r) => setTimeout(r, 20));
+        const resConcurrent = await syncPOST(
+          makeAdminRequest("/api/integrations/tiktok/sync/", {
+            method: "POST",
+            sessionToken: validAdminToken,
+            body: { action: "sync_form", formId: "form_b_pack2" },
+          }),
+        );
+        assert.equal(resConcurrent.status, 409);
+        assert.equal((await resConcurrent.json()).code, "CONCURRENT_SYNC_IN_PROGRESS");
 
-      slowSyncMode = false;
-      holdSlowSyncResolve?.();
-      const res1 = await p1;
-      assert.equal(res1.status, 200);
+        slowSyncMode = false;
+        holdSlowSyncResolve?.();
+        const res1 = await p1;
+        assert.equal(res1.status, 200);
 
-      // GET /sync returns logs & recoverable leads with ZERO raw phones or secrets
-      const syncGetRes = await syncGET(
-        makeAdminRequest("/api/integrations/tiktok/sync/?limit=10", { sessionToken: validAdminToken }),
-      );
-      assert.equal(syncGetRes.status, 200);
-      assert.ok((syncGetRes.headers.get("cache-control") || "").includes("no-store"));
-      const syncGetJson = await syncGetRes.json();
-      assert.ok(syncGetJson.logs.length >= 2);
-      assert.ok(syncGetJson.leadStats.byStatus.order_created >= 2);
-      assert.ok(syncGetJson.leadStats.byStatus.invalid_phone >= 1);
-      const syncText = JSON.stringify(syncGetJson);
-      assert.ok(!syncText.includes("0661223344"), "Raw customer phone MUST NOT leak in GET /sync");
-      assert.ok(!syncText.includes("0551998877"), "Raw customer phone MUST NOT leak in GET /sync");
-      assertNoSecretLeakage(syncGetJson, "sync GET");
-    });
+        // GET /sync returns logs & recoverable leads with ZERO raw phones or secrets
+        const syncGetRes = await syncGET(
+          makeAdminRequest("/api/integrations/tiktok/sync/?limit=10", { sessionToken: validAdminToken }),
+        );
+        assert.equal(syncGetRes.status, 200);
+        assert.ok((syncGetRes.headers.get("cache-control") || "").includes("no-store"));
+        const syncGetJson = await syncGetRes.json();
+        assert.ok(syncGetJson.logs.length >= 2);
+        assert.ok(syncGetJson.leadStats.byStatus.order_created >= 2);
+        assert.ok(syncGetJson.leadStats.byStatus.invalid_phone >= 1);
+        const syncText = JSON.stringify(syncGetJson);
+        assert.ok(!syncText.includes("0661223344"), "Raw customer phone MUST NOT leak in GET /sync");
+        assert.ok(!syncText.includes("0551998877"), "Raw customer phone MUST NOT leak in GET /sync");
+        assertNoSecretLeakage(syncGetJson, "sync GET");
+      },
+    );
 
-    await runTest("POST /sync recovers unmapped leads via retry_failed, runs bounded reconcile, and POST /webhook rejects >1MB payloads (413)", async () => {
-      // Oversized webhook payload (> 1 MB) -> 413 Payload Too Large
-      const hugeBody = "x".repeat(1_048_600);
-      const hugeRes = await webhookPOST(
-        makeAdminRequest("/api/integrations/tiktok/webhook/", {
-          method: "POST",
-          rawBody: hugeBody,
-        }),
-      );
-      assert.equal(hugeRes.status, 413);
+    await runTest(
+      "POST /sync recovers unmapped leads via retry_failed, runs bounded reconcile, and POST /webhook rejects >1MB payloads (413)",
+      async () => {
+        // Oversized webhook payload (> 1 MB) -> 413 Payload Too Large
+        const hugeBody = "x".repeat(1_048_600);
+        const hugeRes = await webhookPOST(
+          makeAdminRequest("/api/integrations/tiktok/webhook/", {
+            method: "POST",
+            rawBody: hugeBody,
+          }),
+        );
+        assert.equal(hugeRes.status, 413);
 
-      // Insert an unmapped form and deliver a valid signed webhook lead for it
-      await pg.query(
-        `INSERT INTO public.tiktok_forms (store_id, advertiser_id, form_id, form_name, status, sync_enabled)
+        // Insert an unmapped form and deliver a valid signed webhook lead for it
+        await pg.query(
+          `INSERT INTO public.tiktok_forms (store_id, advertiser_id, form_id, form_name, status, sync_enabled)
          VALUES ('orvastore', '710001', 'form_b_unmapped', 'Unmapped Form B', 'ACTIVE', false)`,
-      );
+        );
 
-      const nowSec = Math.floor(Date.now() / 1000);
-      const unmappedBody = JSON.stringify({
-        event: "LEAD",
-        timestamp: nowSec,
-        advertiser_id: "710001",
-        data: {
-          lead_id: "tt_wh_phase_b_unmapped_010",
-          form_id: "form_b_unmapped",
-          lead_info: [
-            { field_name: "Nom complet", field_value: "Riad Mansour" },
-            { field_name: "Téléphone", field_value: "0772445566" },
-            { field_name: "Wilaya", field_value: "25 - Constantine" },
-          ],
-        },
-      });
-
-      const unmappedWhRes = await webhookPOST(
-        makeAdminRequest("/api/integrations/tiktok/webhook/", {
-          method: "POST",
-          rawBody: unmappedBody,
-          headers: { "tiktok-signature": signWebhookBody(unmappedBody, TEST_WEBHOOK_SECRET, nowSec) },
-        }),
-      );
-      assert.equal(unmappedWhRes.status, 200);
-      assert.equal((await unmappedWhRes.json()).summary.leadsFailed, 1);
-
-      // Map the form through POST /forms, then recover via POST /sync { action: "retry_failed" }
-      const mapRes = await formsPOST(
-        makeAdminRequest("/api/integrations/tiktok/forms/", {
-          method: "POST",
-          sessionToken: validAdminToken,
-          body: {
-            action: "map_product",
-            formId: "form_b_unmapped",
-            productId: pack2Id,
-            defaultWilayaCode: 16,
-            defaultDeliveryType: "DOMICILE",
-            autoCreateOrder: true,
-            syncEnabled: true,
+        const nowSec = Math.floor(Date.now() / 1000);
+        const unmappedBody = JSON.stringify({
+          event: "LEAD",
+          timestamp: nowSec,
+          advertiser_id: "710001",
+          data: {
+            lead_id: "tt_wh_phase_b_unmapped_010",
+            form_id: "form_b_unmapped",
+            lead_info: [
+              { field_name: "Nom complet", field_value: "Riad Mansour" },
+              { field_name: "Téléphone", field_value: "0772445566" },
+              { field_name: "Wilaya", field_value: "25 - Constantine" },
+            ],
           },
-        }),
-      );
-      assert.equal(mapRes.status, 200);
+        });
 
-      const retryRes = await syncPOST(
-        makeAdminRequest("/api/integrations/tiktok/sync/", {
-          method: "POST",
-          sessionToken: validAdminToken,
-          body: { action: "retry_failed", leadIds: ["tt_wh_phase_b_unmapped_010"] },
-        }),
-      );
-      assert.equal(retryRes.status, 200);
-      const retryJson = await retryRes.json();
-      assert.equal(retryJson.summary.ordersCreated, 1);
-      assert.equal(retryJson.summary.leadsFailed, 0);
+        const unmappedWhRes = await webhookPOST(
+          makeAdminRequest("/api/integrations/tiktok/webhook/", {
+            method: "POST",
+            rawBody: unmappedBody,
+            headers: { "tiktok-signature": signWebhookBody(unmappedBody, TEST_WEBHOOK_SECRET, nowSec) },
+          }),
+        );
+        assert.equal(unmappedWhRes.status, 200);
+        assert.equal((await unmappedWhRes.json()).summary.leadsFailed, 1);
 
-      // Reconcile via admin session -> 200 OK
-      const reconRes = await syncPOST(
-        makeAdminRequest("/api/integrations/tiktok/sync/", {
-          method: "POST",
-          sessionToken: validAdminToken,
-          body: { action: "reconcile", lookbackDays: 7 },
-        }),
-      );
-      assert.equal(reconRes.status, 200);
-      const reconJson = await reconRes.json();
-      assert.equal(reconJson.lookbackDays, 7);
-      assert.equal(reconJson.formsProcessed, 3);
-    });
+        // Map the form through POST /forms, then recover via POST /sync { action: "retry_failed" }
+        const mapRes = await formsPOST(
+          makeAdminRequest("/api/integrations/tiktok/forms/", {
+            method: "POST",
+            sessionToken: validAdminToken,
+            body: {
+              action: "map_product",
+              formId: "form_b_unmapped",
+              productId: pack2Id,
+              defaultWilayaCode: 16,
+              defaultDeliveryType: "DOMICILE",
+              autoCreateOrder: true,
+              syncEnabled: true,
+            },
+          }),
+        );
+        assert.equal(mapRes.status, 200);
 
-    await runTest("POST /connect { action: 'disconnect' } revokes token, purges DB, and clears OAuth state cookie", async () => {
-      const discRes = await connectPOST(
-        makeAdminRequest("/api/integrations/tiktok/connect/", {
-          method: "POST",
-          sessionToken: validAdminToken,
-          body: { action: "disconnect" },
-        }),
-      );
-      assert.equal(discRes.status, 200);
-      const discJson = await discRes.json();
-      assert.equal(discJson.disconnected, true);
-      assert.equal(discJson.upstreamRevoked, true);
-      assert.ok((discRes.headers.get("set-cookie") || "").includes("Max-Age=0"));
+        const retryRes = await syncPOST(
+          makeAdminRequest("/api/integrations/tiktok/sync/", {
+            method: "POST",
+            sessionToken: validAdminToken,
+            body: { action: "retry_failed", leadIds: ["tt_wh_phase_b_unmapped_010"] },
+          }),
+        );
+        assert.equal(retryRes.status, 200);
+        const retryJson = await retryRes.json();
+        assert.equal(retryJson.summary.ordersCreated, 1);
+        assert.equal(retryJson.summary.leadsFailed, 0);
 
-      const afterStatus = await connectGET(
-        makeAdminRequest("/api/integrations/tiktok/connect/", { sessionToken: validAdminToken }),
-      );
-      assert.equal((await afterStatus.json()).connection, null);
-    });
+        // Reconcile via admin session -> 200 OK
+        const reconRes = await syncPOST(
+          makeAdminRequest("/api/integrations/tiktok/sync/", {
+            method: "POST",
+            sessionToken: validAdminToken,
+            body: { action: "reconcile", lookbackDays: 7 },
+          }),
+        );
+        assert.equal(reconRes.status, 200);
+        const reconJson = await reconRes.json();
+        assert.equal(reconJson.lookbackDays, 7);
+        assert.equal(reconJson.formsProcessed, 3);
+      },
+    );
+
+    await runTest(
+      "POST /connect { action: 'disconnect' } revokes token, purges DB, and clears OAuth state cookie",
+      async () => {
+        const discRes = await connectPOST(
+          makeAdminRequest("/api/integrations/tiktok/connect/", {
+            method: "POST",
+            sessionToken: validAdminToken,
+            body: { action: "disconnect" },
+          }),
+        );
+        assert.equal(discRes.status, 200);
+        const discJson = await discRes.json();
+        assert.equal(discJson.disconnected, true);
+        assert.equal(discJson.upstreamRevoked, true);
+        assert.ok((discRes.headers.get("set-cookie") || "").includes("Max-Age=0"));
+
+        const afterStatus = await connectGET(
+          makeAdminRequest("/api/integrations/tiktok/connect/", { sessionToken: validAdminToken }),
+        );
+        assert.equal((await afterStatus.json()).connection, null);
+      },
+    );
   } finally {
     globalThis.fetch = originalFetch;
     for (const k of Object.keys(process.env)) {

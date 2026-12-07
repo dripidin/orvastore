@@ -1,7 +1,7 @@
 "use client";
 
-import { orvaFetch } from "@/lib/orva-api";
 import * as React from "react";
+
 import { Inbox, Lightbulb, Mail, MapPin, Phone, RefreshCw, Server, Trash2 } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { orvaFetch } from "@/lib/orva-api";
 
 interface ProductRequest {
   id: string;
@@ -90,10 +91,14 @@ export function RequestsInbox() {
       setMailMessages(data.messages as MailboxMessage[]);
     } catch (err) {
       setMailError(err instanceof Error ? err.message : "تعذر الاتصال بصندوق البريد.");
-    } finally { setMailLoading(false); }
+    } finally {
+      setMailLoading(false);
+    }
   }, []);
 
-  React.useEffect(() => { void loadMailbox(); }, [loadMailbox]);
+  React.useEffect(() => {
+    void loadMailbox();
+  }, [loadMailbox]);
 
   const remove = async (id: string) => {
     if (!window.confirm("حذف هذا الطلب؟")) return;
@@ -111,7 +116,9 @@ export function RequestsInbox() {
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
-  const filteredMail = mailMessages.filter((message) => `${message.from} ${message.subject} ${message.text}`.toLowerCase().includes(mailQuery.trim().toLowerCase()));
+  const filteredMail = mailMessages.filter((message) =>
+    `${message.from} ${message.subject} ${message.text}`.toLowerCase().includes(mailQuery.trim().toLowerCase()),
+  );
 
   // Most requested products (simple word grouping on the requested product text)
   const top = React.useMemo(() => {
@@ -124,7 +131,7 @@ export function RequestsInbox() {
   }, [items]);
 
   return (
-    <div className="flex flex-col gap-6 pb-10 text-right" dir="rtl">
+    <div className="flex flex-col gap-6 text-start" dir="rtl">
       <div className="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="flex items-center gap-2 font-extrabold text-2xl">
@@ -134,14 +141,14 @@ export function RequestsInbox() {
             ما يرسله الزبائن من نموذج "ما لقيتش واش تحوس عليه؟" في الصفحة الرئيسية للمتجر.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="بحث..."
-            className="h-8 w-48 text-xs"
+            className="h-8 w-full sm:w-48 text-xs"
           />
-          <Button size="sm" variant="outline" className="gap-1.5" onClick={() => void load(true)} disabled={loading}>
+          <Button variant="outline" className="gap-1.5" onClick={() => void load(true)} disabled={loading}>
             <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} /> تحديث
           </Button>
         </div>
@@ -151,26 +158,96 @@ export function RequestsInbox() {
         <Alert variant="destructive">
           <AlertTitle>تعذر تحميل الطلبات</AlertTitle>
           <AlertDescription>
-            {/unauthorized/i.test(error)
-              ? "انتهت جلسة الدخول، أعد تحميل الصفحة أو سجّل الدخول من جديد."
-              : error}
+            {/unauthorized/i.test(error) ? "انتهت جلسة الدخول، أعد تحميل الصفحة أو سجّل الدخول من جديد." : error}
           </AlertDescription>
         </Alert>
       )}
 
       <Card className="border-primary/20">
         <CardHeader className="gap-3 pb-3 sm:flex-row sm:items-center sm:justify-between">
-          <div><CardTitle className="flex items-center gap-2 text-base"><Mail className="size-4 text-primary" /> صندوق البريد المهني</CardTitle><CardDescription className="mt-1">الرسائل الواردة إلى contact@orva-store.com عبر IMAP.</CardDescription></div>
-          <div className="flex gap-2"><Input aria-label="بحث في البريد" value={mailQuery} onChange={(event) => setMailQuery(event.target.value)} placeholder="بحث في الرسائل..." className="h-9 min-w-0 sm:w-52" /><Button size="sm" variant="outline" onClick={() => void loadMailbox()} disabled={mailLoading} className="shrink-0 gap-1.5"><RefreshCw className={`size-3.5 ${mailLoading ? "animate-spin" : ""}`} />تحديث البريد</Button></div>
+          <div>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Mail className="size-4 text-primary" /> صندوق البريد المهني
+            </CardTitle>
+            <CardDescription className="mt-1">الرسائل الواردة إلى contact@orva-store.com عبر IMAP.</CardDescription>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              aria-label="بحث في البريد"
+              value={mailQuery}
+              onChange={(event) => setMailQuery(event.target.value)}
+              placeholder="بحث في الرسائل..."
+              className="h-8 min-w-0 flex-1 sm:w-52"
+            />
+            <Button
+              variant="outline"
+              onClick={() => void loadMailbox()}
+              disabled={mailLoading}
+              className="shrink-0 gap-1.5"
+            >
+              <RefreshCw className={`size-3.5 ${mailLoading ? "animate-spin" : ""}`} />
+              تحديث البريد
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="flex flex-wrap gap-x-4 gap-y-1 rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground"><span className="inline-flex items-center gap-1"><Mail className="size-3.5" />contact@orva-store.com</span><span className="inline-flex items-center gap-1"><Server className="size-3.5" />IMAP: imap.hostinger.com · SSL/993</span></div>
-          {mailError ? <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/20 dark:text-amber-200">{mailError}<p className="mt-1 text-xs">إعداد الخادم: HOSTINGER_IMAP_USER و HOSTINGER_IMAP_PASSWORD. لا تضع كلمة المرور في المتصفح.</p></div> : mailLoading && mailMessages.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">جارٍ جلب الرسائل...</p> : filteredMail.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">لا توجد رسائل مطابقة.</p> : <div className="max-h-[32rem] space-y-2 overflow-auto">{filteredMail.map((message) => <details key={message.id} className="rounded-lg border bg-background p-3"><summary className="cursor-pointer list-none"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="truncate text-sm font-semibold">{message.subject}{message.unread && <span className="ms-2 inline-block size-2 rounded-full bg-primary" aria-label="غير مقروءة" />}</p><p className="mt-1 truncate text-xs text-muted-foreground">{message.from}</p></div><time className="shrink-0 text-[11px] text-muted-foreground">{timeAgo(message.date)}</time></div></summary><p className="mt-3 whitespace-pre-wrap border-t pt-3 text-sm leading-relaxed text-foreground">{message.text || "(لا يوجد نص للرسالة)"}</p></details>)}</div>}
+          <div className="flex flex-wrap gap-x-4 gap-y-1 rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1">
+              <Mail className="size-3.5" />
+              contact@orva-store.com
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Server className="size-3.5" />
+              IMAP: imap.hostinger.com · SSL/993
+            </span>
+          </div>
+          {mailError ? (
+            <div
+              role="status"
+              className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/20 dark:text-amber-200"
+            >
+              {mailError}
+              <p className="mt-1 text-xs">
+                إعداد الخادم: HOSTINGER_IMAP_USER و HOSTINGER_IMAP_PASSWORD. لا تضع كلمة المرور في المتصفح.
+              </p>
+            </div>
+          ) : mailLoading && mailMessages.length === 0 ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">جارٍ جلب الرسائل...</p>
+          ) : filteredMail.length === 0 ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">لا توجد رسائل مطابقة.</p>
+          ) : (
+            <div className="max-h-[32rem] space-y-2 overflow-auto">
+              {filteredMail.map((message) => (
+                <details key={message.id} className="rounded-lg border bg-background p-3">
+                  <summary className="cursor-pointer list-none">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">
+                          {message.subject}
+                          {message.unread && (
+                            <span
+                              className="ms-2 inline-block size-2 rounded-full bg-primary"
+                              aria-label="غير مقروءة"
+                            />
+                          )}
+                        </p>
+                        <p className="mt-1 truncate text-xs text-muted-foreground">{message.from}</p>
+                      </div>
+                      <time className="shrink-0 text-[11px] text-muted-foreground">{timeAgo(message.date)}</time>
+                    </div>
+                  </summary>
+                  <p className="mt-3 whitespace-pre-wrap border-t pt-3 text-sm leading-relaxed text-foreground">
+                    {message.text || "(لا يوجد نص للرسالة)"}
+                  </p>
+                </details>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-1">
+        <Card className="min-w-0 lg:col-span-1">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-sm">
               <Lightbulb className="size-4 text-amber-500" /> الأكثر طلباً
@@ -193,7 +270,7 @@ export function RequestsInbox() {
           </CardContent>
         </Card>
 
-        <div className="space-y-3 lg:col-span-2">
+        <div className="min-w-0 space-y-3 lg:col-span-2">
           {loading && items.length === 0 ? (
             <p className="flex items-center gap-2 text-muted-foreground text-sm">
               <RefreshCw className="size-4 animate-spin" /> جارٍ التحميل…

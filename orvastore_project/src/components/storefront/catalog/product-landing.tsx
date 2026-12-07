@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { DynamicPackLayout } from "@/components/storefront/pack/dynamic-pack-layout";
 import { listPublishedProducts } from "@/lib/catalog/server";
 import type { StoreProduct } from "@/lib/catalog/types";
+import { safeJsonForScript } from "@/lib/security/html-csv-sanitize";
 import { buildProductPageJsonLd } from "@/lib/seo/storefront-schema";
 
 export function productMetadata(product: StoreProduct): Metadata {
@@ -41,8 +42,8 @@ export async function ProductLanding({ product }: { product: StoreProduct }) {
     <>
       <script
         type="application/ld+json"
-        // Server-rendered Schema.org Product + BreadcrumbList structured data
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        // biome-ignore lint/security/noDangerouslySetInnerHtml: Serializes escaped Schema.org Product + BreadcrumbList via safeJsonForScript
+        dangerouslySetInnerHTML={{ __html: safeJsonForScript(jsonLd) }}
       />
       <DynamicPackLayout
         packId={product.packId}

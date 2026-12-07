@@ -8,8 +8,7 @@
  * - `GET /api/risk/exclusion-export` (SHA-256 hashed exclusion CSV for Meta & TikTok Ads)
  */
 
-import { getAdminSettingsAction } from "@/app/actions/settings";
-import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
+import { applyOrEquals, getDatabaseClient, isDatabaseConfigured, sanitizeOrIdentifier } from "@/lib/db";
 import {
   isServerDemoMode,
   type MetaDispatchOptions,
@@ -28,6 +27,7 @@ import type {
   SpamsListResponse,
 } from "@/lib/risk/contracts";
 import { updateCustomerRiskReputation } from "@/lib/risk/order-risk-engine";
+import { getAdminSettingsInternal } from "@/lib/settings/server";
 
 import crypto from "node:crypto";
 
@@ -281,16 +281,19 @@ function normalizeMutationAction(
   }
 }
 
-async function findOrderInDb(orderId: string): Promise<Record<string, unknown> | null> {
+export async function findOrderInDb(orderId: string): Promise<Record<string, unknown> | null> {
   if (!isDatabaseConfigured()) return null;
-  const clean = orderId.trim().replace(/[,()]/g, "");
+  const clean = sanitizeOrIdentifier(orderId);
   if (!clean) return null;
 
   try {
     const db = getDatabaseClient() as any;
-    const filters = [`order_id.eq.${clean}`, `order_number.eq.${clean}`];
-    if (UUID_REGEX.test(clean)) filters.unshift(`id.eq.${clean}`);
-    const q = db.from("orders").select("*").or(filters.join(","));
+    const pairs: Array<[string, string]> = [
+      ["order_id", clean],
+      ["order_number", clean],
+    ];
+    if (UUID_REGEX.test(clean)) pairs.unshift(["id", clean]);
+    const q = applyOrEquals(db.from("orders").select("*"), pairs);
     const res = await (typeof q.limit === "function" ? q.limit(1).maybeSingle() : q.maybeSingle());
     if (res?.data && typeof res.data === "object") {
       return res.data as Record<string, unknown>;
@@ -690,7 +693,7 @@ export async function generateDirectAiRiskVerdict(params: {
   let apiKey = (process.env.GEMINI_API_KEY || "").trim();
   let geminiEnabled = true;
   try {
-    const settings = await getAdminSettingsAction();
+    const settings = await getAdminSettingsInternal();
     if (settings.geminiAi.apiKey) apiKey = settings.geminiAi.apiKey.trim();
     geminiEnabled = settings.geminiAi.enabled !== false;
   } catch {
@@ -699,7 +702,7 @@ export async function generateDirectAiRiskVerdict(params: {
 
   const isAutomatedTestWithoutMock = process.env.NODE_ENV === "test" && !params.fetchImpl;
 
-  if (apiKey && geminiEnabled && !isAutomatedTestWithoutMock) {
+  if (apiKey && geminiEnabled && !isAutomatedTestWithoutMock && !useDemo) {
     const systemPrompt = [
       "أنت وكيل فحص الطلبيات الوهمية في نظام ORVA Store.",
       "قاعدة صارمة لا استثناء فيها: ممنوع منعاً باتاً كتابة أي مقدمات أو تحيات أو تمهيد (مثل مرحباً، إليك التحليل، بناءً على البيانات، بالتأكيد).",

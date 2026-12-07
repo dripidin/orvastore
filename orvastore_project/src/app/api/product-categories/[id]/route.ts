@@ -1,11 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
-import {
-  adminDeleteCategory,
-  adminUpdateCategory,
-  CategoryDeleteConflictError,
-} from "@/lib/categories/server";
+import { adminDeleteCategory, adminUpdateCategory, CategoryDeleteConflictError } from "@/lib/categories/server";
 import type { CategoryDeleteMode } from "@/lib/categories/types";
 
 export const dynamic = "force-dynamic";
@@ -48,7 +44,7 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
   } catch (error) {
     return NextResponse.json(
       { success: false, error: error instanceof Error ? error.message : "تعذر تحديث التصنيف" },
-      { status: 400 }
+      { status: 400 },
     );
   }
 }
@@ -63,8 +59,7 @@ export async function DELETE(request: NextRequest, { params }: Ctx) {
     };
 
     const rawMode = request.nextUrl.searchParams.get("mode") || body.mode;
-    const mode: CategoryDeleteMode =
-      rawMode === "unlink" || rawMode === "reassign" ? rawMode : "restrict";
+    const mode: CategoryDeleteMode = rawMode === "unlink" || rawMode === "reassign" ? rawMode : "restrict";
     const reassignToCategoryId =
       request.nextUrl.searchParams.get("reassignToCategoryId") || body.reassignToCategoryId || null;
 
@@ -76,7 +71,7 @@ export async function DELETE(request: NextRequest, { params }: Ctx) {
     }
     return NextResponse.json(
       { success: false, error: error instanceof Error ? error.message : "تعذر حذف التصنيف" },
-      { status: 400 }
+      { status: 400 },
     );
   }
 }

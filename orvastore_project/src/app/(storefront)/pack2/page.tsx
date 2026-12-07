@@ -1,5 +1,6 @@
-import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+
+import type { Metadata } from "next";
 
 import { ProductLanding, productMetadata } from "@/components/storefront/catalog/product-landing";
 import { getPublishedProductBySlug } from "@/lib/catalog/server";

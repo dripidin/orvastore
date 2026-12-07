@@ -42,6 +42,7 @@ export interface OrvaOrder {
   remarks: unknown[];
   conversions?: any[];
   isSwitched?: boolean;
+  conversionArchived?: boolean;
   conversionCount?: number;
   isSpam?: boolean;
   riskScore?: number;
@@ -86,9 +87,8 @@ export async function orvaFetch(input: RequestInfo | URL, init: RequestInit = {}
   const headers = new Headers(init.headers);
   if (typeof window !== "undefined" && !headers.has("Authorization")) {
     try {
-      const token = window.localStorage.getItem("orva_admin_token");
-      if (token) {
-        headers.set("Authorization", `Bearer ${token}`);
+      if (window.localStorage.getItem("orva_demo_session_active") === "true") {
+        headers.set("x-orva-demo-session", "1");
       }
     } catch {
       // Ignore storage access errors
@@ -278,6 +278,11 @@ export function normalizeOrvaOrder(value: unknown): OrvaOrder | null {
     remarks,
     conversions,
     isSwitched: conversions.length > 0,
+    conversionArchived: Boolean(
+      raw.conversionArchived === true ||
+        raw.conversion_archived === true ||
+        (rawMeta && (rawMeta as { conversionArchived?: boolean }).conversionArchived === true),
+    ),
     conversionCount: conversions.length,
     isSpam:
       raw.isSpam === true ||

@@ -187,7 +187,7 @@ export default function StorePagesAndSitemapPage() {
   const draftOrArchivedCount = pages.filter((p) => p.status === "draft" || p.status === "archived").length;
 
   return (
-    <div className="space-y-6 pb-20" dir="ltr">
+    <div className="space-y-6" dir="rtl">
       {/* ── Header ────────────────────────────────────────────────────────── */}
       <div className="flex flex-col justify-between gap-4 border-b pb-5 md:flex-row md:items-center">
         <div>
@@ -200,7 +200,7 @@ export default function StorePagesAndSitemapPage() {
               الكتالوج والمخزون
             </Link>
           </div>
-          <h1 className="mt-1 flex items-center gap-2 font-bold text-2xl text-foreground tracking-tight">
+          <h1 className="mt-1 flex items-center gap-2 font-bold text-2xl text-foreground">
             <Globe className="h-6 w-6 text-primary" />
             إدارة صفحات المتجر وخريطة الموقع
           </h1>
@@ -209,19 +209,22 @@ export default function StorePagesAndSitemapPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <PublishToStoreButton />
           <Button variant="outline" size="sm" onClick={() => setSitemapModalOpen(true)} className="gap-1.5 text-xs">
             <FileCode2 className="h-3.5 w-3.5 text-primary" />
             خريطة الموقع (Sitemap XML)
           </Button>
 
-          <Link href="/dashboard/products/designer">
-            <Button size="sm" className="gap-1.5 text-xs">
-              <Layers className="h-3.5 w-3.5" />
-              محرر التصميم (Designer)
-            </Button>
-          </Link>
+          <Button
+            nativeButton={false}
+            render={<Link href="/dashboard/products/designer" />}
+            size="sm"
+            className="gap-1.5 text-xs"
+          >
+            <Layers className="h-3.5 w-3.5" />
+            محرر التصميم (Designer)
+          </Button>
         </div>
       </div>
 
@@ -286,8 +289,14 @@ export default function StorePagesAndSitemapPage() {
                 قائمة كافة صفحات الهبوط وحالاتها والروابط العامة أو المعاينات المرتبطة بها.
               </CardDescription>
             </div>
-            <Button variant="ghost" size="sm" onClick={loadData} disabled={loading} className="self-end text-xs">
-              <RefreshCw className={`ml-1 h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={loadData}
+              disabled={loading}
+              className="gap-1.5 self-end text-xs"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
               تحديث السجل
             </Button>
           </div>
@@ -297,12 +306,12 @@ export default function StorePagesAndSitemapPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="text-right">المنتج / الباقة</TableHead>
-                  <TableHead className="text-right">المسار والرابط العام</TableHead>
-                  <TableHead className="text-right">القالب وإصداره</TableHead>
-                  <TableHead className="text-right">الحالة</TableHead>
-                  <TableHead className="text-right">آخر توليد</TableHead>
-                  <TableHead className="text-left">الإجراءات</TableHead>
+                  <TableHead className="text-start">المنتج / الباقة</TableHead>
+                  <TableHead className="text-start">المسار والرابط العام</TableHead>
+                  <TableHead className="text-start">القالب وإصداره</TableHead>
+                  <TableHead className="text-start">الحالة</TableHead>
+                  <TableHead className="text-start">آخر توليد</TableHead>
+                  <TableHead className="text-end">الإجراءات</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -382,7 +391,7 @@ export default function StorePagesAndSitemapPage() {
                         {new Date(page.lastGeneratedAt).toLocaleDateString("ar-DZ")}
                       </TableCell>
 
-                      <TableCell className="text-left">
+                      <TableCell className="text-end">
                         <div className="flex items-center justify-end gap-1.5">
                           {page.status === "published" ? (
                             <>
@@ -477,7 +486,7 @@ export default function StorePagesAndSitemapPage() {
 
       {/* ── Safe HTML Preview Modal ───────────────────────────────────────── */}
       <Dialog open={Boolean(previewPage)} onOpenChange={(open) => !open && setPreviewPage(null)}>
-        <DialogContent className="flex max-h-[90vh] max-w-4xl flex-col text-right" dir="ltr">
+        <DialogContent size="3xl" className="flex max-h-[90dvh] flex-col text-right" dir="rtl">
           <DialogHeader className="border-b pb-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -494,24 +503,24 @@ export default function StorePagesAndSitemapPage() {
           </DialogHeader>
 
           {/* Tab Switcher */}
-          <div className="flex items-center justify-between border-b px-1 py-2">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b px-1 py-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant={previewTab === "render" ? "default" : "outline"}
                 size="sm"
                 onClick={() => setPreviewTab("render")}
-                className="h-7 text-xs"
+                className="h-7 gap-1 text-xs"
               >
-                <Eye className="ml-1 h-3.5 w-3.5" />
+                <Eye className="h-3.5 w-3.5" />
                 المعاينة البصرية (Visual Frame)
               </Button>
               <Button
                 variant={previewTab === "code" ? "default" : "outline"}
                 size="sm"
                 onClick={() => setPreviewTab("code")}
-                className="h-7 text-xs"
+                className="h-7 gap-1 text-xs"
               >
-                <FileCode2 className="ml-1 h-3.5 w-3.5" />
+                <FileCode2 className="h-3.5 w-3.5" />
                 كود HTML المولد (Source)
               </Button>
             </div>
@@ -537,18 +546,21 @@ export default function StorePagesAndSitemapPage() {
               </div>
             ) : (
               <div className="relative">
-                <pre className="direction-ltr max-h-[520px] overflow-auto rounded-lg bg-neutral-900 p-4 text-left font-mono text-neutral-200 text-xs">
+                <pre
+                  dir="ltr"
+                  className="max-h-[520px] overflow-auto rounded-lg bg-neutral-900 p-4 text-left font-mono text-neutral-200 text-xs"
+                >
                   <code>{previewHtml}</code>
                 </pre>
               </div>
             )}
           </div>
 
-          <DialogFooter className="flex items-center justify-between border-t pt-3 sm:justify-between">
-            <div className="text-[11px] text-muted-foreground">
+          <DialogFooter className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 sm:justify-between">
+            <div className="min-w-0 text-[11px] text-muted-foreground">
               المسار المعزول: <code className="font-mono text-primary">{previewPage?.previewPath}</code>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
                 className="gap-1.5 bg-emerald-600 text-white text-xs hover:bg-emerald-700"
@@ -570,7 +582,7 @@ export default function StorePagesAndSitemapPage() {
 
       {/* ── Sitemap XML Modal ─────────────────────────────────────────────── */}
       <Dialog open={sitemapModalOpen} onOpenChange={setSitemapModalOpen}>
-        <DialogContent className="max-w-2xl text-right" dir="ltr">
+        <DialogContent size="xl" className="max-h-[88dvh] overflow-y-auto text-right" dir="rtl">
           <DialogHeader className="border-b pb-3">
             <div className="flex items-center gap-2">
               <Globe className="h-5 w-5 text-primary" />
@@ -588,7 +600,10 @@ export default function StorePagesAndSitemapPage() {
               يتم استبعادها من الفهرسة لتفادي أخطاء 404 أو روابط وهمية.
             </p>
 
-            <div className="direction-ltr max-h-[260px] space-y-1.5 overflow-auto rounded-md border bg-muted/40 p-3 text-left font-mono text-[11px]">
+            <div
+              dir="ltr"
+              className="max-h-[260px] space-y-1.5 overflow-auto rounded-md border bg-muted/40 p-3 text-left font-mono text-[11px]"
+            >
               <div className="text-muted-foreground">&lt;!-- ORVA Store Sitemap Index --&gt;</div>
               <div className="text-muted-foreground">
                 &lt;urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"&gt;

@@ -1,3 +1,4 @@
+import { shouldAllowEnvCourierFallback } from "./credentials-store";
 import { throttledCourierFetch } from "./ecotrack-rate-limiter";
 import type {
   CourierConnectionResult,
@@ -6,6 +7,8 @@ import type {
   CourierProvider,
   CourierTrackingStatus,
 } from "./types";
+
+const OFFICIAL_NOEST_ORIGIN = "https://app.noest-dz.com";
 
 /**
  * NOEST Express Provider (Algeria)
@@ -23,9 +26,24 @@ export class NoestCourierProvider implements CourierProvider {
     this.baseUrl = (options?.baseUrl || "https://app.noest-dz.com").replace(/\/+$/, "");
   }
 
+  private resolveCreds(credentials?: Record<string, string>) {
+    const baseUrl = (credentials?.baseUrl?.trim() || this.baseUrl).replace(/\/+$/, "");
+    const allowEnv = shouldAllowEnvCourierFallback(baseUrl, OFFICIAL_NOEST_ORIGIN, credentials);
+    const apiToken = (
+      credentials?.apiToken ||
+      credentials?.token ||
+      (allowEnv ? process.env.NOEST_API_TOKEN || "" : "")
+    ).trim();
+    const userGuid = (
+      credentials?.apiId ||
+      credentials?.accountId ||
+      (allowEnv ? process.env.NOEST_USER_GUID || "" : "")
+    ).trim();
+    return { apiToken, userGuid, baseUrl };
+  }
+
   async testConnection(credentials?: Record<string, string>): Promise<CourierConnectionResult> {
-    const apiToken = credentials?.apiToken || credentials?.token || process.env.NOEST_API_TOKEN || "";
-    const userGuid = credentials?.apiId || credentials?.accountId || process.env.NOEST_USER_GUID || "";
+    const { apiToken, userGuid, baseUrl } = this.resolveCreds(credentials);
     if (!apiToken || !userGuid) {
       return { success: false, message: "مطلوب رمز API Token و User GUID لشركة NOEST" };
     }
@@ -33,7 +51,7 @@ export class NoestCourierProvider implements CourierProvider {
       const start = Date.now();
       const res = await throttledCourierFetch({
         courierId: this.id,
-        url: `${this.baseUrl}/api/public/fees`,
+        url: `${baseUrl}/api/public/fees`,
         endpointLabel: "POST /api/public/fees (NOEST)",
         init: {
           method: "POST",
@@ -56,8 +74,7 @@ export class NoestCourierProvider implements CourierProvider {
     request: CourierParcelRequest,
     credentials?: Record<string, string>,
   ): Promise<CourierParcelResponse> {
-    const apiToken = credentials?.apiToken || credentials?.token || process.env.NOEST_API_TOKEN || "";
-    const userGuid = credentials?.apiId || credentials?.accountId || process.env.NOEST_USER_GUID || "";
+    const { apiToken, userGuid, baseUrl } = this.resolveCreds(credentials);
     if (!apiToken || !userGuid) {
       return { success: false, trackingCode: "", error: "بيانات اعتماد NOEST غير مضبوطة" };
     }
@@ -65,7 +82,7 @@ export class NoestCourierProvider implements CourierProvider {
     try {
       const res = await throttledCourierFetch({
         courierId: this.id,
-        url: `${this.baseUrl}/api/public/create/order`,
+        url: `${baseUrl}/api/public/create/order`,
         endpointLabel: "POST /api/public/create/order (NOEST)",
         init: {
           method: "POST",
@@ -96,7 +113,7 @@ export class NoestCourierProvider implements CourierProvider {
         return {
           success: true,
           trackingCode: tracking,
-          trackingUrl: `${this.baseUrl}/tracking/${encodeURIComponent(tracking)}`,
+          trackingUrl: `${baseUrl}/tracking/${encodeURIComponent(tracking)}`,
           rawResponse: data,
         };
       }
@@ -112,8 +129,7 @@ export class NoestCourierProvider implements CourierProvider {
   }
 
   async getTrackingStatus(trackingCode: string, credentials?: Record<string, string>): Promise<CourierTrackingStatus> {
-    const apiToken = credentials?.apiToken || credentials?.token || process.env.NOEST_API_TOKEN || "";
-    const userGuid = credentials?.apiId || credentials?.accountId || process.env.NOEST_USER_GUID || "";
+    const { apiToken, userGuid, baseUrl } = this.resolveCreds(credentials);
     if (!apiToken || !userGuid) {
       return { status: "UNKNOWN", description: "بيانات اعتماد NOEST مفقودة", updatedAt: new Date().toISOString() };
     }
@@ -121,7 +137,7 @@ export class NoestCourierProvider implements CourierProvider {
     try {
       const res = await throttledCourierFetch({
         courierId: this.id,
-        url: `${this.baseUrl}/api/public/get/trackings/info`,
+        url: `${baseUrl}/api/public/get/trackings/info`,
         endpointLabel: "POST /api/public/get/trackings/info (NOEST)",
         init: {
           method: "POST",

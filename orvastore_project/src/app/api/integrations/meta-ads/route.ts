@@ -1,15 +1,15 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { getAdminSettingsAction } from "@/app/actions/settings";
 import { computeCampaignProfitability } from "@/lib/analytics/campaign-profitability";
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
 import { adminGetProduct, adminListProducts, adminUpdateProduct } from "@/lib/catalog/server";
+import { getDatabaseClient } from "@/lib/db";
 import { getReturnFeesByWilayaMap } from "@/lib/geo/coverage";
 import { getServerMetaConfig } from "@/lib/integrations/meta/capi-service";
 import { getStoredFallbackOrders } from "@/lib/orders-store";
 import { normalizeOrvaOrder, type OrvaOrder } from "@/lib/orva-api";
 import { computeWeightedProductCpa, type ProductMetaAdLink } from "@/lib/repository/product-types";
-import { getDatabaseClient } from "@/lib/db";
+import { getAdminSettingsInternal } from "@/lib/settings/server";
 
 export const dynamic = "force-dynamic";
 
@@ -164,7 +164,7 @@ export async function GET(request: NextRequest) {
     );
 
     const [settings, metaConfig, products, orders, returnFeesByWilaya] = await Promise.all([
-      getAdminSettingsAction(),
+      getAdminSettingsInternal(),
       getServerMetaConfig(),
       adminListProducts().catch(() => []),
       loadOrdersForMetaAnalytics(),

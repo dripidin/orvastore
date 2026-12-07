@@ -260,9 +260,12 @@ export function useDeliveryTracking() {
       let failedCount = 0;
 
       if (repoMode !== "mock") {
-        await fetch("/api/delivery?action=sync_all_active", {
+        await fetch("/api/delivery", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
           cache: "no-store",
           credentials: "same-origin",
+          body: JSON.stringify({ action: "sync_all_active" }),
         }).catch(() => undefined);
 
         const trackedOrders = orders.filter((o) => Boolean(resolveOrderTrackingCode(o))).slice(0, 40);

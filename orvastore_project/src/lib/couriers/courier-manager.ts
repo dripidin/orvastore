@@ -33,7 +33,11 @@ export class CourierProviderManager {
 
   public getProvider(id: string): CourierProvider | undefined {
     const clean = (id || "redex").trim().toLowerCase();
-    return this.providers.get(clean) ?? (clean === "zr_express" ? this.providers.get("zrexpress") : undefined);
+    const direct = this.providers.get(clean);
+    if (direct) return direct;
+    if (clean === "zr_express") return this.providers.get("zrexpress");
+    if (clean === "zrexpress") return this.providers.get("zr_express");
+    return undefined;
   }
 
   public getAllProviders(): CourierProvider[] {
@@ -127,15 +131,14 @@ export class CourierProviderManager {
         });
       }
 
-      this.registerProvider(provider);
-      this.setCredentials(cfg.id, creds);
+      // Return a fresh configured instance without mutating cached default singletons or stored credentials
       return { provider, credentials: creds, config: cfg };
     }
 
     const fallback = this.getProvider(targetId) || this.getActiveProvider();
     return {
       provider: fallback,
-      credentials: this.getCredentials(fallback.id) || {},
+      credentials: this.getCredentials(fallback.id) ?? {},
       config: null,
     };
   }

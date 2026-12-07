@@ -1,13 +1,14 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
-import { isValidAlgerianPhone, normalizeAlgerianPhone } from "@/lib/types/checkout";
 import {
   addProductRequest,
   deleteProductRequest,
   listProductRequests,
   markProductRequestsRead,
 } from "@/lib/product-requests-store";
+import { extractTrustedClientIp } from "@/lib/security/client-ip";
+import { isValidAlgerianPhone, normalizeAlgerianPhone } from "@/lib/types/checkout";
 
 export const dynamic = "force-dynamic";
 
@@ -15,27 +16,51 @@ function fail(error: string, status = 400) {
   return NextResponse.json({ success: false, error }, { status });
 }
 
+const MAX_REQ_BUCKETS = 2000;
+const REQ_WINDOW_MS = 10 * 60 * 1000;
+
 // Simple per-IP throttle for the public form (5 requests / 10 min per instance).
-const hits: Map<string, number[]> =
-  (globalThis as { __orvaReqHits?: Map<string, number[]> }).__orvaReqHits ??
-  ((globalThis as { __orvaReqHits?: Map<string, number[]> }).__orvaReqHits = new Map());
+function getOrCreateReqHitsMap(): Map<string, number[]> {
+  const g = globalThis as { __orvaReqHits?: Map<string, number[]> };
+  g.__orvaReqHits ??= new Map();
+  return g.__orvaReqHits;
+}
+const hits: Map<string, number[]> = getOrCreateReqHitsMap();
 
 function throttled(ip: string): boolean {
   const now = Date.now();
-  const recent = (hits.get(ip) ?? []).filter((t) => now - t < 10 * 60 * 1000);
+  const cutoff = now - REQ_WINDOW_MS;
+  for (const [bucketKey, timestamps] of hits.entries()) {
+    const fresh = timestamps.filter((t) => t > cutoff);
+    if (fresh.length === 0) {
+      hits.delete(bucketKey);
+    } else if (fresh.length !== timestamps.length) {
+      hits.set(bucketKey, fresh);
+    }
+  }
+  if (!hits.has(ip) && hits.size >= MAX_REQ_BUCKETS) {
+    const oldestKey = hits.keys().next().value;
+    if (oldestKey !== undefined) {
+      hits.delete(oldestKey);
+    }
+  }
+  const recent = (hits.get(ip) ?? []).filter((t) => t > cutoff);
   recent.push(now);
-  hits.set(ip, recent);
+  hits.set(ip, recent.slice(-10));
   return recent.length > 5;
 }
 
-const clean = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
+const clean = (v: unknown, max: number) =>
+  String(v ?? "")
+    .trim()
+    .slice(0, max);
 
 /** Public: a customer asks for a product we do not sell yet. */
 export async function POST(request: NextRequest) {
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
   if (clean(body.website, 50)) return NextResponse.json({ success: true }); // honeypot: silently drop bots
 
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  const ip = extractTrustedClientIp(request);
   if (throttled(ip)) return fail("أرسلت عدة طلبات، حاول بعد قليل.", 429);
 
   const customerName = clean(body.customerName, 80);

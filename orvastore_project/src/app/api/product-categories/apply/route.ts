@@ -23,7 +23,10 @@ export async function POST(request: NextRequest) {
       assignments.some(
         (item) =>
           !UUID.test(item.productId ?? "") ||
-          (item.categoryId !== null && item.categoryId !== "" && item.categoryId !== undefined && !UUID.test(item.categoryId))
+          (item.categoryId !== null &&
+            item.categoryId !== "" &&
+            item.categoryId !== undefined &&
+            !UUID.test(item.categoryId)),
       )
     ) {
       return NextResponse.json({ success: false, error: "قائمة ربط المنتجات غير صالحة." }, { status: 400 });
@@ -43,7 +46,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     return NextResponse.json(
       { success: false, error: error instanceof Error ? error.message : "تعذر حفظ ارتباطات المنتجات." },
-      { status: 400 }
+      { status: 400 },
     );
   }
 }

@@ -195,24 +195,22 @@ export function TrafficSources() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="font-normal text-muted-foreground text-sm">Order Attribution Sources</CardTitle>
         </div>
-        <CardDescription className="text-foreground text-xl tabular-nums leading-none tracking-tight">
-          {headline}
-        </CardDescription>
+        <CardDescription className="text-foreground text-xl tabular-nums leading-none">{headline}</CardDescription>
       </CardHeader>
 
-      <CardContent>
+      <CardContent className="min-w-0">
         {trafficSources.length === 0 ? (
           <div className="flex h-54 items-center justify-center rounded-lg border border-dashed text-muted-foreground text-xs">
             No source records found for the selected filter.
           </div>
         ) : (
-          <ChartContainer config={trafficSourcesConfig} className="h-54 w-full">
+          <ChartContainer config={trafficSourcesConfig} className="h-54 min-w-0 w-full">
             <BarChart
               accessibilityLayer
               barCategoryGap={12}
               data={trafficSources}
               layout="vertical"
-              margin={{ bottom: 0, left: 108, right: 50, top: 0 }}
+              margin={{ bottom: 0, left: 124, right: 50, top: 0 }}
             >
               <defs>
                 <pattern

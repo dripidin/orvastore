@@ -2,9 +2,10 @@ import { type NextRequest, NextResponse } from "next/server";
 
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
 import { getCourierProviderManager, getRateLimitSnapshot } from "@/lib/couriers";
+import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
 import { ALGERIA_69_WILAYAS } from "@/lib/geo/algeria-69";
 import { getStorefrontDeliveryCoverage } from "@/lib/geo/coverage";
-import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 
 export const dynamic = "force-dynamic";
 
@@ -192,7 +193,17 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       .eq("courier_id", courierId)
       .eq("station_code", String(body.stationCode));
     if (error) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      console.error("[API /api/couriers/config] PATCH desk error:", error);
+      return NextResponse.json(
+        {
+          success: false,
+          error: safePublicErrorMessage(
+            error instanceof Error ? error : new Error(String(error.message || "")),
+            "تعذر تحديث مكتب التوصيل",
+          ),
+        },
+        { status: 500 },
+      );
     }
     return NextResponse.json({ success: true });
   }
@@ -220,7 +231,17 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     .upsert(payload, { onConflict: "courier_id,wilaya_code" });
 
   if (error) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    console.error("[API /api/couriers/config] PATCH coverage error:", error);
+    return NextResponse.json(
+      {
+        success: false,
+        error: safePublicErrorMessage(
+          error instanceof Error ? error : new Error(String(error.message || "")),
+          "تعذر تحديث تغطية الولاية",
+        ),
+      },
+      { status: 500 },
+    );
   }
   return NextResponse.json({ success: true, row: payload });
 }

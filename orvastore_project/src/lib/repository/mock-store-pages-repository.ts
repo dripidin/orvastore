@@ -104,12 +104,36 @@ const INITIAL_STORE_PAGES: StorePage[] = [
 
 const STORAGE_KEY = "orva_store_pages_v2";
 
+const SAFE_PAGE_SLUG_REGEX = /^[a-z0-9][a-z0-9_-]{0,80}$/i;
+
+function assertSafePageSlug(rawSlug: string): string {
+  const clean = String(rawSlug || "")
+    .replace(/^products\//, "")
+    .replace(/\.html$/, "");
+  if (!SAFE_PAGE_SLUG_REGEX.test(clean)) {
+    throw new Error(`Invalid static page slug: "${rawSlug}"`);
+  }
+  return clean;
+}
+
 async function callPublishApi(payload: {
   action: "preview" | "publish" | "unpublish" | "archive";
   pageId?: string;
   slug?: string;
   html?: string;
 }): Promise<unknown> {
+  const requiresProductSlug =
+    payload.action === "publish" || payload.action === "unpublish" || payload.action === "archive";
+  const slug = requiresProductSlug
+    ? assertSafePageSlug(payload.slug ?? "")
+    : payload.slug
+      ? assertSafePageSlug(payload.slug)
+      : assertSafePageSlug(payload.pageId || "product");
+  const safeId = (payload.pageId || slug).replace(/[^a-zA-Z0-9_-]/g, "_");
+  if (!SAFE_PAGE_SLUG_REGEX.test(safeId)) {
+    throw new Error(`Invalid static page identifier: "${payload.pageId ?? slug}"`);
+  }
+
   if (typeof window !== "undefined") {
     try {
       const res = await fetch("/api/publish-page", {
@@ -123,34 +147,41 @@ async function callPublishApi(payload: {
     } catch (_) {}
   } else {
     // Node.js environment (server, scripts, automated tests)
-    try {
-      /* eslint-disable @typescript-eslint/no-require-imports */
-      const fs = require("fs");
-      const path = require("path");
-      const rootDir = process.cwd();
-      const previewDir = path.join(rootDir, "data", "preview", "products");
-      const productsDir = path.join(rootDir, "products");
-      if (!fs.existsSync(previewDir)) fs.mkdirSync(previewDir, { recursive: true });
-      if (!fs.existsSync(productsDir)) fs.mkdirSync(productsDir, { recursive: true });
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    const fs = require("node:fs") as typeof import("fs");
+    const path = require("node:path") as typeof import("path");
+    const rootDir = process.cwd();
+    const previewDir = path.resolve(rootDir, "data", "preview", "products");
+    const productsDir = path.resolve(rootDir, "products");
+    if (!fs.existsSync(previewDir)) fs.mkdirSync(previewDir, { recursive: true });
+    if (!fs.existsSync(productsDir)) fs.mkdirSync(productsDir, { recursive: true });
 
-      const slug = (payload.slug || payload.pageId || "product").replace(/^products\//, "").replace(/\.html$/, "");
-      const safeId = (payload.pageId || slug).replace(/[^a-zA-Z0-9_-]/g, "_");
+    const resolvedPreviewTarget = path.resolve(previewDir, `${safeId}.html`);
+    if (!resolvedPreviewTarget.startsWith(previewDir + path.sep)) {
+      throw new Error("Path traversal blocked for preview target.");
+    }
 
-      if (payload.action === "preview" && payload.html) {
-        fs.writeFileSync(path.join(previewDir, `${safeId}.html`), payload.html, "utf8");
-        return { success: true, previewPath: `/data/preview/products/${safeId}.html` };
+    if (payload.action === "preview" && payload.html) {
+      fs.writeFileSync(resolvedPreviewTarget, payload.html, "utf8");
+      return { success: true, previewPath: `/data/preview/products/${safeId}.html` };
+    }
+    if (payload.action === "publish" && payload.html) {
+      const resolvedTarget = path.resolve(productsDir, `${slug}.html`);
+      if (!resolvedTarget.startsWith(productsDir + path.sep)) {
+        throw new Error("Path traversal blocked for product target.");
       }
-      if (payload.action === "publish" && payload.html) {
-        fs.writeFileSync(path.join(productsDir, `${slug}.html`), payload.html, "utf8");
-        fs.writeFileSync(path.join(previewDir, `${safeId}.html`), payload.html, "utf8");
-        return { success: true, publicUrl: `/products/${slug}.html` };
+      fs.writeFileSync(resolvedTarget, payload.html, "utf8");
+      fs.writeFileSync(resolvedPreviewTarget, payload.html, "utf8");
+      return { success: true, publicUrl: `/products/${slug}.html` };
+    }
+    if (payload.action === "unpublish" || payload.action === "archive") {
+      const resolvedTarget = path.resolve(productsDir, `${slug}.html`);
+      if (!resolvedTarget.startsWith(productsDir + path.sep)) {
+        throw new Error("Path traversal blocked for product target.");
       }
-      if (payload.action === "unpublish" || payload.action === "archive") {
-        const p = path.join(productsDir, `${slug}.html`);
-        if (fs.existsSync(p)) fs.unlinkSync(p);
-        return { success: true };
-      }
-    } catch (_) {}
+      if (fs.existsSync(resolvedTarget)) fs.unlinkSync(resolvedTarget);
+      return { success: true };
+    }
   }
   return null;
 }

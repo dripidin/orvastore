@@ -34,10 +34,13 @@ export class EcoTrackCourierProvider implements CourierProvider {
   }
 
   protected getClient(credentials?: Record<string, string>): EcoTrackClient {
-    const token =
-      credentials?.token ||
-      credentials?.apiToken ||
-      (this.id === "redex" ? process.env.REDEX_API_TOKEN || process.env.ECOTRACK_API_TOKEN : undefined);
+    const hasExplicitAuthOrBase =
+      credentials !== undefined && ("baseUrl" in credentials || "token" in credentials || "apiToken" in credentials);
+    const token = hasExplicitAuthOrBase
+      ? (credentials?.token ?? credentials?.apiToken ?? "")
+      : this.id === "redex"
+        ? process.env.REDEX_API_TOKEN || process.env.ECOTRACK_API_TOKEN || ""
+        : "";
     const baseUrl =
       credentials?.baseUrl ||
       (this.id === "redex" ? process.env.REDEX_BASE_URL || process.env.ECOTRACK_BASE_URL : undefined) ||
@@ -70,7 +73,8 @@ export class EcoTrackCourierProvider implements CourierProvider {
     const finalCommune = resolved.resolvedCommune;
     const stopDeskFlag = requestedStopDesk && resolved.hasStopDesk ? 1 : 0;
     const stopDeskFallbackToHome = requestedStopDesk && stopDeskFlag === 0;
-    const finalStopDeskCode = stopDeskFlag === 1 ? request.stopDeskId || resolved.stopDeskStationCode || undefined : undefined;
+    const finalStopDeskCode =
+      stopDeskFlag === 1 ? request.stopDeskId || resolved.stopDeskStationCode || undefined : undefined;
     const rawAddr = (request.address || "").trim();
     const safeDomicileAddr =
       !rawAddr || rawAddr === "Bureau Stop-Desk"
@@ -292,7 +296,7 @@ export class EcoTrackCourierProvider implements CourierProvider {
         driver: a.driver,
         postponedTo: a.postponed_to,
       })),
-      remarks: info.remarks || [],
+      remarks: info.remarks ?? [],
       reasons: info.reasons,
       error: info.error,
     };

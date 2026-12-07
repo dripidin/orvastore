@@ -275,7 +275,7 @@ export default function ProductPageDesigner() {
     viewport === "desktop" ? currentConfig.desktopSectionOrder : currentConfig.mobileSectionOrder;
 
   return (
-    <div className="space-y-6 pb-20">
+    <div className="space-y-6" dir="rtl">
       {/* ── Page Header ────────────────────────────────────────────────────── */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-5">
         <div>
@@ -288,7 +288,7 @@ export default function ProductPageDesigner() {
               العودة إلى الكتالوج والمخزون
             </Link>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2 mt-1">
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2 mt-1">
             <LayoutTemplate className="h-6 w-6 text-primary" />
             محرر صفحات المنتجات
           </h1>
@@ -344,10 +344,10 @@ export default function ProductPageDesigner() {
             variant="outline"
             size="sm"
             onClick={handleRestoreDefaults}
-            className="text-xs"
+            className="gap-1.5 text-xs"
             title="استعادة الترتيب القياسي المعتمد"
           >
-            <RotateCcw className="h-3.5 w-3.5 ml-1.5 text-muted-foreground" />
+            <RotateCcw className="h-3.5 w-3.5 text-muted-foreground" />
             الافتراضي
           </Button>
 
@@ -357,8 +357,8 @@ export default function ProductPageDesigner() {
             </Button>
           )}
 
-          <Button size="sm" onClick={handleSaveDraft} disabled={!isDirty} className="text-xs font-semibold">
-            <Save className="h-3.5 w-3.5 ml-1.5" />
+          <Button size="sm" onClick={handleSaveDraft} disabled={!isDirty} className="gap-1.5 text-xs font-semibold">
+            <Save className="h-3.5 w-3.5" />
             حفظ المسودة
           </Button>
 
@@ -416,9 +416,9 @@ export default function ProductPageDesigner() {
         </div>
 
         {/* Viewport Switcher */}
-        <div className="lg:col-span-6 flex items-center justify-start lg:justify-end gap-2">
-          <span className="text-xs text-muted-foreground ml-2">حجم المعاينة:</span>
-          <div className="inline-flex rounded-lg border bg-muted/30 p-1">
+        <div className="lg:col-span-6 flex flex-wrap items-center justify-start lg:justify-end gap-2">
+          <span className="text-xs text-muted-foreground me-2">حجم المعاينة:</span>
+          <div className="inline-flex max-w-full flex-wrap rounded-lg border bg-muted/30 p-1">
             <button
               type="button"
               onClick={() => setViewport("desktop")}
@@ -462,7 +462,7 @@ export default function ProductPageDesigner() {
       {/* ── Main Workspace: Two Columns (Controls | Preview) ────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* ── Column 1: Configuration Controls (5 Cols) ────────────────────── */}
-        <div className="lg:col-span-5 space-y-5">
+        <div className="min-w-0 lg:col-span-5 space-y-5">
           <Card className="border shadow-sm">
             <CardHeader className="pb-3 border-b">
               <div className="flex items-center justify-between">
@@ -679,7 +679,7 @@ export default function ProductPageDesigner() {
         </div>
 
         {/* ── Column 2: Live Responsive Preview (7 Cols) ───────────────────── */}
-        <div className="lg:col-span-7 space-y-3">
+        <div className="min-w-0 lg:col-span-7 space-y-3">
           <div className="flex items-center justify-between px-1">
             <div className="text-xs font-bold text-muted-foreground flex items-center gap-1.5">
               <Eye className="h-3.5 w-3.5 text-primary" />
@@ -708,7 +708,7 @@ export default function ProductPageDesigner() {
               className="w-full bg-white text-slate-900 p-4 transition-all duration-300 overflow-y-auto max-h-[780px]"
               style={{
                 maxWidth: viewport === "mobile" ? "375px" : viewport === "tablet" ? "768px" : "100%",
-                fontFamily: "Tajawal, sans-serif",
+                fontFamily: "var(--font-sans)",
                 direction: "rtl",
               }}
             >
@@ -750,7 +750,7 @@ export default function ProductPageDesigner() {
                 <div className="space-y-5">
                   <div className="grid grid-cols-12 gap-5 items-start">
                     {/* Left/Right Column A: Gallery */}
-                    <div className="col-span-6 space-y-3">
+                    <div className="col-span-6 min-w-0 space-y-3">
                       {isSectionVisible("gallery") && renderGallerySection(selectedProduct)}
                       {isSectionVisible("title") && renderTitleSection(selectedProduct)}
                       {isSectionVisible("subtitle") && renderSubtitleSection(selectedProduct)}
@@ -758,7 +758,7 @@ export default function ProductPageDesigner() {
                     </div>
 
                     {/* Left/Right Column B: Order Form */}
-                    <div className="col-span-6 space-y-3">
+                    <div className="col-span-6 min-w-0 space-y-3">
                       {renderOrderFormSection(
                         selectedProduct,
                         demoCustomerName,
@@ -868,7 +868,7 @@ function renderSubtitleSection(product: Product | null) {
   if (!product) return null;
   return (
     <div className="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-200 leading-relaxed">
-      <span className="inline-block bg-amber-100 text-amber-900 border border-amber-300 text-[10px] px-2 py-0.5 rounded-full font-bold ml-1.5">
+      <span className="inline-block bg-amber-100 text-amber-900 border border-amber-300 text-[10px] px-2 py-0.5 rounded-full font-bold me-1.5">
         باقة متكاملة
       </span>
       {product.subtitle}

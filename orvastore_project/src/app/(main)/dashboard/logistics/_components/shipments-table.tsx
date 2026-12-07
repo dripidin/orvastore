@@ -138,7 +138,7 @@ export function ShipmentsTable({
   }, [filterKey]);
 
   return (
-    <Card className="border-border shadow-xs text-right" dir="ltr">
+    <Card className="border-border shadow-xs" dir="rtl">
       <CardHeader className="pb-3 border-b">
         <div className="flex flex-col gap-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -163,13 +163,13 @@ export function ShipmentsTable({
           <div className="flex flex-wrap items-center gap-2 pt-1">
             {/* Search Input */}
             <div className="relative w-full sm:w-60">
-              <Search className="absolute right-2.5 top-2.5 size-3.5 text-muted-foreground" />
+              <Search className="absolute start-2.5 top-2.5 size-3.5 text-muted-foreground" />
               <Input
                 type="text"
                 placeholder="ابحث بالرقم، الاسم، أو الهاتف..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="pr-8 h-8 text-xs bg-background"
+                className="ps-8 h-8 text-xs bg-background"
               />
             </div>
 
@@ -212,7 +212,7 @@ export function ShipmentsTable({
                   key={st.id}
                   type="button"
                   onClick={() => setStatusFilter(st.id)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-all ${
+                  className={`shrink-0 whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-medium transition-all ${
                     statusFilter === st.id
                       ? "bg-background text-primary font-bold shadow-xs"
                       : "text-muted-foreground hover:text-foreground"
@@ -333,18 +333,18 @@ export function ShipmentsTable({
           )}
         </div>
         <div className="hidden overflow-x-auto md:block">
-          <Table className="text-right">
+          <Table>
             <TableHeader className="bg-muted/40 text-xs">
               <TableRow>
-                <TableHead className="text-right font-bold py-2.5 px-3">رقم الطلب</TableHead>
-                <TableHead className="text-right font-bold py-2.5 px-3">تاريخ الطلب</TableHead>
-                <TableHead className="text-right font-bold py-2.5 px-3">المستلم والهاتف</TableHead>
-                <TableHead className="text-right font-bold py-2.5 px-3">وجهة التوصيل</TableHead>
-                <TableHead className="text-right font-bold py-2.5 px-3">نقطة الانطلاق</TableHead>
-                <TableHead className="text-right font-bold py-2.5 px-3">نوع التوصيل</TableHead>
-                <TableHead className="text-right font-bold py-2.5 px-3">الحالة التشغيلية</TableHead>
-                <TableHead className="text-right font-bold py-2.5 px-3">بوليصة Redex</TableHead>
-                <TableHead className="text-right font-bold py-2.5 px-3">رسوم الشحن</TableHead>
+                <TableHead className="text-start font-bold py-2.5 px-3">رقم الطلب</TableHead>
+                <TableHead className="text-start font-bold py-2.5 px-3">تاريخ الطلب</TableHead>
+                <TableHead className="text-start font-bold py-2.5 px-3">المستلم والهاتف</TableHead>
+                <TableHead className="text-start font-bold py-2.5 px-3">وجهة التوصيل</TableHead>
+                <TableHead className="text-start font-bold py-2.5 px-3">نقطة الانطلاق</TableHead>
+                <TableHead className="text-start font-bold py-2.5 px-3">نوع التوصيل</TableHead>
+                <TableHead className="text-start font-bold py-2.5 px-3">الحالة التشغيلية</TableHead>
+                <TableHead className="text-start font-bold py-2.5 px-3">بوليصة Redex</TableHead>
+                <TableHead className="text-start font-bold py-2.5 px-3">رسوم الشحن</TableHead>
                 <TableHead className="text-center font-bold py-2.5 px-3">الخريطة</TableHead>
               </TableRow>
             </TableHeader>
@@ -358,7 +358,7 @@ export function ShipmentsTable({
                     <TableRow
                       key={order.id}
                       className={`hover:bg-muted/40 transition-colors cursor-pointer ${
-                        isSelected ? "bg-primary/10 border-l-4 border-l-primary" : ""
+                        isSelected ? "bg-primary/10 border-s-4 border-s-primary" : ""
                       }`}
                       onClick={() => onSelectOrder(order)}
                     >

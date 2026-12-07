@@ -61,9 +61,9 @@ export function ProfitabilityWorkspace() {
 
   return (
     <div className="space-y-4" dir="rtl">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
+          <h1 className="text-2xl font-bold flex items-center gap-2">
             <Calculator className="size-6 text-emerald-600" />
             محرك ربحية الحملات التلقائي (Meta Ads &amp; Redex)
           </h1>
@@ -92,12 +92,12 @@ export function ProfitabilityWorkspace() {
             </SelectContent>
           </Select>
 
-          <Button size="sm" variant="outline" onClick={() => void loadMetaOverview()} disabled={refreshing}>
+          <Button variant="outline" onClick={() => void loadMetaOverview()} disabled={refreshing}>
             <RefreshCw className={`size-3.5 me-1.5 ${refreshing ? "animate-spin" : ""}`} />
             تحديث الحقول والتسعيرة
           </Button>
 
-          <Button nativeButton={false} render={<Link href="/dashboard/products" />} size="sm" variant="outline">
+          <Button nativeButton={false} render={<Link href="/dashboard/products" />} variant="outline">
             <Link2 className="size-3.5 me-1.5" />
             ربط المنتجات بالحملات
           </Button>
@@ -113,7 +113,7 @@ export function ProfitabilityWorkspace() {
               تسعيرة الارتجاع التلقائية (tarif_retour)
             </CardTitle>
           </CardHeader>
-          <CardContent className="pb-3 px-4 text-xs flex items-center justify-between">
+          <CardContent className="pb-3 px-4 text-xs flex flex-wrap items-center justify-between gap-2">
             <span>الولايات المتزامنة من شركات الشحن:</span>
             <Badge variant="outline" className="font-mono text-emerald-600">
               {metaMeta?.returnFeeWilayasSynced ?? 0} / 69 ولاية
@@ -128,7 +128,7 @@ export function ProfitabilityWorkspace() {
               بوابة Meta Graph API ({timeRange})
             </CardTitle>
           </CardHeader>
-          <CardContent className="pb-3 px-4 text-xs flex items-center justify-between">
+          <CardContent className="pb-3 px-4 text-xs flex flex-wrap items-center justify-between gap-2">
             <span>حالة الاتصال والتغطية:</span>
             <Badge variant="outline">
               {metaMeta?.liveGraphConnected ? "متصل مباشر" : "تتبع المتجر + ربط المنتجات"}
@@ -143,7 +143,7 @@ export function ProfitabilityWorkspace() {
               الربط المتعدد (Many-to-Many)
             </CardTitle>
           </CardHeader>
-          <CardContent className="pb-3 px-4 text-xs flex items-center justify-between">
+          <CardContent className="pb-3 px-4 text-xs flex flex-wrap items-center justify-between gap-2">
             <span>المنتجات ذات الحملات المربوطة:</span>
             <Badge variant="secondary">
               {(metaMeta?.products ?? []).filter((p) => (p.metaAdsLinks?.length ?? 0) > 0).length} منتج
@@ -181,10 +181,10 @@ export function ProfitabilityWorkspace() {
             {metaMeta.products
               .filter((p) => (p.metaAdsLinks?.length ?? 0) > 0)
               .map((p) => (
-                <div key={p.id} className="rounded-lg border p-3 space-y-1.5">
+                <div key={p.id} className="min-w-0 rounded-lg border p-3 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold truncate">{p.title}</span>
-                    <Badge variant="outline" className="font-mono text-[10px] text-amber-600">
+                    <Badge variant="outline" className="shrink-0 font-mono text-[10px] text-amber-600">
                       CPA مرجّح: {formatDzd(p.marketingCostPerOrder)}
                     </Badge>
                   </div>

@@ -1,18 +1,19 @@
-import crypto from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
 
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
 import { loadCourierConfig } from "@/lib/couriers/credentials-store";
+import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
 import { mapCourierStatusRich } from "@/lib/delivery/courier-status-mapper";
 import { parseWilayaCode69 } from "@/lib/geo/algeria-69";
 import { getReturnFeesByWilayaMap } from "@/lib/geo/coverage";
-import { type ParsedCourierRow } from "@/lib/reconciliation/excel-parser";
+import type { ParsedCourierRow } from "@/lib/reconciliation/excel-parser";
 import {
   diagnoseOrderDiscrepancy,
   loadAllStoreOrdersForReconciliation,
   persistAuthoritativeOrderPatch,
 } from "@/lib/reconciliation/reconciliation-engine";
-import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
+
+import crypto from "node:crypto";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +45,6 @@ async function authorizeWebhookRequest(request: NextRequest, courierId: string, 
   const providedSecret = (
     request.headers.get("x-webhook-secret") ||
     request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ||
-    request.nextUrl.searchParams.get("secret") ||
     ""
   ).trim();
 
@@ -72,9 +72,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: "Invalid JSON webhook payload" }, { status: 400 });
   }
 
-  const courierId = String(
-    body.courier_id || body.courierId || request.nextUrl.searchParams.get("courier") || "redex",
-  )
+  const courierId = String(body.courier_id || body.courierId || request.nextUrl.searchParams.get("courier") || "redex")
     .trim()
     .toLowerCase();
 
@@ -103,12 +101,25 @@ export async function POST(request: NextRequest) {
   const byTracking = new Map(
     storeOrders
       .filter((o) => o.redexTrackingCode || o.redexTrackingId)
-      .map((o) => [String(o.redexTrackingCode || o.redexTrackingId).trim().toUpperCase(), o]),
+      .map((o) => [
+        String(o.redexTrackingCode || o.redexTrackingId)
+          .trim()
+          .toUpperCase(),
+        o,
+      ]),
   );
   const byRef = new Map(storeOrders.map((o) => [o.id.trim().toUpperCase(), o]));
   const byPhone9 = new Map(
     storeOrders
-      .map((o) => [String(o.phone || "").replace(/[^\d]/g, "").slice(-9), o] as const)
+      .map(
+        (o) =>
+          [
+            String(o.phone || "")
+              .replace(/[^\d]/g, "")
+              .slice(-9),
+            o,
+          ] as const,
+      )
       .filter(([p]) => p.length === 9),
   );
 
@@ -122,8 +133,12 @@ export async function POST(request: NextRequest) {
   }> = [];
 
   for (const ev of events) {
-    const tracking = String(ev.tracking || ev.code_tracking || ev.tracking_code || "").trim().toUpperCase();
-    const ref = String(ev.reference || ev.order_id || ev.order_number || "").trim().toUpperCase();
+    const tracking = String(ev.tracking || ev.code_tracking || ev.tracking_code || "")
+      .trim()
+      .toUpperCase();
+    const ref = String(ev.reference || ev.order_id || ev.order_number || "")
+      .trim()
+      .toUpperCase();
     const rawPhone = String(ev.phone || ev.telephone || ev.client_phone || "");
     const phone9 = rawPhone.replace(/[^\d]/g, "").slice(-9);
 
@@ -169,12 +184,17 @@ export async function POST(request: NextRequest) {
       rawStatus,
       normalizedStatus: rich.normalizedStatus,
       mappedStoreStatus: rich.orderStatus,
-      financialStatus: String(ev.financial_status || ev.payment_status || (rich.financialStage !== "none" ? rawStatus : "")),
+      financialStatus: String(
+        ev.financial_status || ev.payment_status || (rich.financialStage !== "none" ? rawStatus : ""),
+      ),
       deliveryFeeDzd: Number(ev.tarif_prestation ?? ev.delivery_fee ?? matchedOrder.shippingDzd ?? 0),
       returnFeeDzd,
       stopDesk: Number(ev.stop_desk ?? 0) === 1,
       remarksSummary: Array.isArray(ev.status_reason)
-        ? ev.status_reason.map((x: any) => x?.remarque).filter(Boolean).join(" | ")
+        ? ev.status_reason
+            .map((x: any) => x?.remarque)
+            .filter(Boolean)
+            .join(" | ")
         : ev.remarque
           ? String(ev.remarque)
           : undefined,

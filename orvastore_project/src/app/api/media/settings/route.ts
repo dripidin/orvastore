@@ -1,12 +1,12 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { getMediaSettingsAction, saveMediaSettingsAction } from "@/app/actions/settings";
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
+import { getMediaSettingsInternal, saveMediaSettingsInternal } from "@/lib/settings/server";
 import {
-  MEDIA_MAX_UPLOAD_MB,
-  MEDIA_MIN_UPLOAD_MB,
   clampMaxUploadSizeMb,
   clampWebpQuality,
+  MEDIA_MAX_UPLOAD_MB,
+  MEDIA_MIN_UPLOAD_MB,
 } from "@/lib/settings/settings-store";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ function unauthorized() {
 
 export async function GET(request: NextRequest) {
   if (!(await verifyAdminSession(request))) return unauthorized();
-  const settings = await getMediaSettingsAction();
+  const settings = await getMediaSettingsInternal();
   return NextResponse.json({
     success: true,
     settings,
@@ -56,7 +56,7 @@ async function handleSave(request: NextRequest) {
       patch.webpQuality = clampWebpQuality(body.webpQuality);
     }
 
-    const saved = await saveMediaSettingsAction(patch);
+    const saved = await saveMediaSettingsInternal(patch);
     return NextResponse.json({
       success: true,
       settings: saved,
@@ -65,7 +65,7 @@ async function handleSave(request: NextRequest) {
   } catch (err) {
     return NextResponse.json(
       { success: false, error: err instanceof Error ? err.message : "تعذر حفظ الإعدادات." },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

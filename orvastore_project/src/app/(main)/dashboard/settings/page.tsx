@@ -13,11 +13,9 @@ export const metadata: Metadata = {
 
 export default function Page() {
   return (
-    <main className="flex flex-col gap-6" dir="rtl">
+    <div className="flex flex-col gap-6" dir="rtl">
       <header className="flex flex-col gap-1 border-b pb-4">
-        <h1 className="font-extrabold text-2xl tracking-tight sm:text-3xl">
-          إعدادات النظام والذكاء الاصطناعي والتكاملات اللوجستية
-        </h1>
+        <h1 className="font-extrabold text-2xl sm:text-3xl">إعدادات النظام والذكاء الاصطناعي والتكاملات اللوجستية</h1>
         <p className="text-muted-foreground text-sm">
           إدارة مساعد الذكاء الاصطناعي، بيكسل فيسبوك، إشعارات تيليجرام الفورية، وإعدادات الربط اللوجستي مع شركة التوصيل.
         </p>
@@ -26,13 +24,13 @@ export default function Page() {
       <SyncFeesCard />
 
       {/* Unified Settings & Integrations */}
-      <div dir="ltr">
+      <div dir="rtl">
         <Suspense
           fallback={<div className="p-6 text-muted-foreground text-xs">جارٍ تحميل إعدادات النظام والتكاملات...</div>}
         >
           <SettingsIntegrations />
         </Suspense>
       </div>
-    </main>
+    </div>
   );
 }

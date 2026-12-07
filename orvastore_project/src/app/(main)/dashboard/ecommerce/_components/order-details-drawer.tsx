@@ -240,7 +240,12 @@ export function OrderDetailsDrawer({
       await navigator.clipboard.writeText(value);
       setCopied(kind);
       toast.add({
-        title: kind === "id" ? "تم نسخ رقم الطلبية" : kind === "fbclid" ? "تم نسخ معرف النقرة (fbclid)" : "تم نسخ كود التتبع",
+        title:
+          kind === "id"
+            ? "تم نسخ رقم الطلبية"
+            : kind === "fbclid"
+              ? "تم نسخ معرف النقرة (fbclid)"
+              : "تم نسخ كود التتبع",
         description: kind === "fbclid" ? shortenLongToken(value, 16, 10) : value,
         type: "success",
       });
@@ -508,10 +513,7 @@ export function OrderDetailsDrawer({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="flex max-h-[90vh] w-[95vw] flex-col gap-0 overflow-hidden p-0 text-right sm:max-w-3xl"
-        dir="rtl"
-      >
+      <DialogContent size="2xl" className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 text-right" dir="rtl">
         {/* Header */}
         <DialogHeader className="space-y-1 border-b bg-muted/40 px-6 py-4 text-right">
           <div className="flex flex-wrap items-center gap-2 pl-8">
@@ -672,7 +674,10 @@ export function OrderDetailsDrawer({
                     {draftItems.map((item, idx) => {
                       const matchedId = findCatalogProductForItem(item);
                       return (
-                        <div key={`${item.productName}-${idx}`} className="space-y-1.5 rounded-lg border bg-background p-2.5">
+                        <div
+                          key={`${item.productName}-${idx}`}
+                          className="space-y-1.5 rounded-lg border bg-background p-2.5"
+                        >
                           <div className="flex items-center gap-1.5">
                             <select
                               value={matchedId}
@@ -829,7 +834,9 @@ export function OrderDetailsDrawer({
                   </InfoRow>
                   <InfoRow label="سعر المنتج">{formatDzd(order.priceNum)}</InfoRow>
                   <InfoRow label="مصاريف الشحن">{order.shippingFee}</InfoRow>
-                  {currentDiscountDzd > 0 && <InfoRow label="الإجمالي قبل الخصم">{formatDzd(originalTotalDzd)}</InfoRow>}
+                  {currentDiscountDzd > 0 && (
+                    <InfoRow label="الإجمالي قبل الخصم">{formatDzd(originalTotalDzd)}</InfoRow>
+                  )}
                   {(isDraftValid ? draftDiscountDzd : currentDiscountDzd) > 0 && (
                     <InfoRow label="الخصم الحالي">
                       − {formatDzd(isDraftValid ? draftDiscountDzd : currentDiscountDzd)}
@@ -947,7 +954,11 @@ export function OrderDetailsDrawer({
               )}
               {fbCampaignId && (
                 <InfoRow label="معرف الحملة (fb_campaign_id)">
-                  <span className="block max-w-[180px] sm:max-w-[260px] truncate font-mono" dir="ltr" title={fbCampaignId}>
+                  <span
+                    className="block max-w-[180px] sm:max-w-[260px] truncate font-mono"
+                    dir="ltr"
+                    title={fbCampaignId}
+                  >
                     {fbCampaignId}
                   </span>
                 </InfoRow>

@@ -11,18 +11,17 @@
  * 5. Serves JSON status responses to API callers and safe same-origin redirects to browser flows.
  */
 
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
+
 import { syncAuthorizedAdvertisers } from "@/lib/integrations/tiktok/accounts";
-import {
-  TIKTOK_OAUTH_STATE_COOKIE_NAME,
-  exchangeAuthorizationCode,
-} from "@/lib/integrations/tiktok/oauth";
+import { exchangeAuthorizationCode, TIKTOK_OAUTH_STATE_COOKIE_NAME } from "@/lib/integrations/tiktok/oauth";
 import { DEFAULT_ORVA_STORE_ID, TikTokApiError } from "@/lib/integrations/tiktok/types";
+
 import {
-  NO_STORE_HEADERS,
   clearOAuthStateCookie,
   jsonNoStore,
   mapTikTokErrorToResponse,
+  NO_STORE_HEADERS,
   requireAdminRouteSession,
   resolveCanonicalAppOrigin,
 } from "../_lib/route-helpers";

@@ -33,16 +33,6 @@ export class ApiOrdersRepository implements IOrdersRepository {
 
   private async requestJson<T>(input: RequestInfo | URL, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
-    if (typeof window !== "undefined" && !headers.has("Authorization")) {
-      try {
-        const token = window.localStorage.getItem("orva_admin_token");
-        if (token) {
-          headers.set("Authorization", `Bearer ${token}`);
-        }
-      } catch {
-        // Ignore storage access errors
-      }
-    }
 
     const response = await fetch(input, {
       ...init,

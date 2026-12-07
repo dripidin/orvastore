@@ -6,8 +6,9 @@
  * passes strictly with zero non-route exports on route.ts.
  */
 
-import crypto from "node:crypto";
 import type { NextRequest } from "next/server";
+
+import crypto from "node:crypto";
 
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const MAX_IP_BUCKETS = 2_000;
@@ -202,15 +203,8 @@ export function parseSignatureHex(signatureHeader: string | null): string {
   return "";
 }
 
-export function computeReplayCacheKey(
-  timestamp: number,
-  signatureHex: string,
-  rawBody: string,
-): string {
-  return crypto
-    .createHash("sha256")
-    .update(`${timestamp}:${signatureHex}:${rawBody}`, "utf8")
-    .digest("hex");
+export function computeReplayCacheKey(timestamp: number, signatureHex: string, rawBody: string): string {
+  return crypto.createHash("sha256").update(`${timestamp}:${signatureHex}:${rawBody}`, "utf8").digest("hex");
 }
 
 export function getCompletedReplayEntry(cacheKey: string, nowMs: number): ReplayCacheEntry | null {

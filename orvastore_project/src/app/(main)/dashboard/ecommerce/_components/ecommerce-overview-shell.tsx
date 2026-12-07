@@ -78,7 +78,7 @@ function EcommerceOverviewContent() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 lg:w-fit">
+        <div className="flex flex-wrap items-center justify-start gap-2 lg:w-fit lg:justify-end">
           <Button
             nativeButton={false}
             render={<Link href="/dashboard/orders" />}
@@ -131,7 +131,7 @@ function EcommerceOverviewContent() {
             </SelectContent>
           </Select>
 
-          <Separator orientation="vertical" />
+          <Separator orientation="vertical" className="hidden h-6 sm:block" />
 
           <Button
             type="button"
@@ -160,13 +160,13 @@ function EcommerceOverviewContent() {
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         <KpiStrip />
-        <div className="xl:col-span-12">
+        <div className="min-w-0 xl:col-span-12">
           <TrafficSources />
         </div>
-        <div className="xl:col-span-6">
+        <div className="min-w-0 xl:col-span-6">
           <TopProducts />
         </div>
-        <div className="xl:col-span-6">
+        <div className="min-w-0 xl:col-span-6">
           <Inventory />
         </div>
       </div>

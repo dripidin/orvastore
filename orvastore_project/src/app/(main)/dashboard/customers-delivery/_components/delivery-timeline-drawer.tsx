@@ -1,41 +1,31 @@
 "use client";
 
 import * as React from "react";
+
 import {
+  AlertCircle,
+  Building2,
   CheckCircle2,
   Clock,
-  Truck,
-  RotateCcw,
-  XCircle,
-  AlertCircle,
-  RefreshCw,
   Copy,
   ExternalLink,
-  ShieldCheck,
-  Building2,
   Package,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  Truck,
+  XCircle,
 } from "lucide-react";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import type { OrvaOrder } from "@/lib/repository/types";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { getReceiptClassificationBadge, mapExternalCourierStatus } from "@/lib/delivery/courier-status-mapper";
+import { buildOrderTimeline, resolveOrderTrackingCode } from "@/lib/delivery/delivery-metrics-calculator";
 import type { CourierTrackingResult, DeliveryTimelineEvent } from "@/lib/delivery/delivery-tracking-types";
-import {
-  buildOrderTimeline,
-  resolveOrderTrackingCode,
-} from "@/lib/delivery/delivery-metrics-calculator";
-import {
-  mapExternalCourierStatus,
-  getReceiptClassificationBadge,
-} from "@/lib/delivery/courier-status-mapper";
 import { maskDemoPhone } from "@/lib/phone-utils";
+import type { OrvaOrder } from "@/lib/repository/types";
 
 interface DeliveryTimelineDrawerProps {
   order: OrvaOrder | null;
@@ -72,8 +62,8 @@ export function DeliveryTimelineDrawer({
 
   return (
     <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="w-full sm:max-w-lg overflow-y-auto" dir="ltr">
-        <SheetHeader className="pb-4 border-b">
+      <SheetContent side="right" className="w-full sm:max-w-lg overflow-y-auto" dir="rtl">
+        <SheetHeader className="pb-4 pe-8 border-b">
           <div className="flex items-center justify-between">
             <Badge variant="outline" className="font-mono text-xs">
               {order.id}
@@ -106,27 +96,27 @@ export function DeliveryTimelineDrawer({
             </div>
             <div className="flex justify-between items-center">
               <span className="text-muted-foreground">الولاية والبلدية:</span>
-              <span className="font-medium">{order.wilaya || "—"} • {order.commune || "—"}</span>
+              <span className="font-medium">
+                {order.wilaya || "—"} • {order.commune || "—"}
+              </span>
             </div>
             <div className="flex justify-between items-center">
               <span className="text-muted-foreground">المنتج والمبلغ:</span>
-              <span>{order.productName || "—"} ({order.grandTotalDzd ? `${order.grandTotalDzd.toLocaleString()} دج` : "—"})</span>
+              <span>
+                {order.productName || "—"} ({order.grandTotalDzd ? `${order.grandTotalDzd.toLocaleString()} دج` : "—"})
+              </span>
             </div>
 
             <Separator className="my-2" />
 
             <div className="flex justify-between items-center">
               <span className="text-muted-foreground">الناقل الخارجي:</span>
-              <span className="font-semibold text-primary">
-                {tracking?.courierName || "Redex Delivery DZ"}
-              </span>
+              <span className="font-semibold text-primary">{tracking?.courierName || "Redex Delivery DZ"}</span>
             </div>
             <div className="flex justify-between items-center">
               <span className="text-muted-foreground">رمز التتبع:</span>
               <div className="flex items-center gap-1">
-                <span className="font-mono font-bold bg-background px-2 py-0.5 rounded border">
-                  {trackingCode}
-                </span>
+                <span className="font-mono font-bold bg-background px-2 py-0.5 rounded border">{trackingCode}</span>
                 {trackingCode !== "—" && (
                   <Button
                     type="button"
@@ -141,9 +131,7 @@ export function DeliveryTimelineDrawer({
               </div>
             </div>
             {copiedCode && (
-              <p className="text-[10px] text-emerald-600 font-semibold text-left">
-                ✓ تم نسخ رمز التتبع إلى الحافظة
-              </p>
+              <p className="text-[10px] text-emerald-600 font-semibold text-left">✓ تم نسخ رمز التتبع إلى الحافظة</p>
             )}
 
             <div className="flex justify-between items-center">
@@ -181,7 +169,7 @@ export function DeliveryTimelineDrawer({
               المراحل التشغيلية لتوصيل الشحنة (Delivery Milestones)
             </h4>
 
-            <div className="relative border-r-2 border-border/80 mr-3 pr-4 space-y-5">
+            <div className="relative border-s-2 border-border/80 ms-3 ps-4 space-y-5">
               {timelineEvents.map((evt, idx) => {
                 const isCompleted = evt.status === "completed";
                 const isInProgress = evt.status === "in_progress";
@@ -191,14 +179,14 @@ export function DeliveryTimelineDrawer({
                   <div key={evt.id || idx} className="relative group">
                     {/* Circle Node on Timeline Bar */}
                     <div
-                      className={`absolute -right-[23px] top-0.5 size-4 rounded-full border-2 bg-background flex items-center justify-center ${
+                      className={`absolute -start-[23px] top-0.5 size-4 rounded-full border-2 bg-background flex items-center justify-center ${
                         isCompleted
                           ? "border-emerald-500 bg-emerald-500 text-white"
                           : isInProgress
-                          ? "border-blue-500 bg-blue-500 text-white animate-pulse"
-                          : isFailed
-                          ? "border-rose-500 bg-rose-500 text-white"
-                          : "border-muted-foreground/30 bg-background"
+                            ? "border-blue-500 bg-blue-500 text-white animate-pulse"
+                            : isFailed
+                              ? "border-rose-500 bg-rose-500 text-white"
+                              : "border-muted-foreground/30 bg-background"
                       }`}
                     >
                       {isCompleted ? (
@@ -213,9 +201,7 @@ export function DeliveryTimelineDrawer({
                     {/* Event Content */}
                     <div className="bg-card p-2.5 rounded-lg border text-xs shadow-2xs">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-foreground">
-                          {evt.titleAr}
-                        </span>
+                        <span className="font-bold text-foreground">{evt.titleAr}</span>
 
                         {/* Event Category Badge */}
                         <span
@@ -223,31 +209,27 @@ export function DeliveryTimelineDrawer({
                             evt.category === "orva_internal"
                               ? "bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20"
                               : evt.category === "courier_external"
-                              ? "bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-500/20"
-                              : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20"
+                                ? "bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-500/20"
+                                : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20"
                           }`}
                         >
                           {evt.category === "orva_internal"
                             ? "داخلي ORVA"
                             : evt.category === "courier_external"
-                            ? "مزود التوصيل"
-                            : "محاكاة Mock"}
+                              ? "مزود التوصيل"
+                              : "محاكاة Mock"}
                         </span>
                       </div>
 
                       {evt.descriptionAr && (
-                        <p className="text-[11px] text-muted-foreground mt-1">
-                          {evt.descriptionAr}
-                        </p>
+                        <p className="text-[11px] text-muted-foreground mt-1">{evt.descriptionAr}</p>
                       )}
 
                       {/* Authentic Timestamp (Strictly NO invented dates) */}
                       <div className="flex items-center justify-between text-[10px] text-muted-foreground mt-2 pt-1 border-t border-border/40">
                         <span>الوقت المسجل:</span>
                         <span className="font-mono">
-                          {evt.timestamp
-                            ? new Date(evt.timestamp).toLocaleString("ar-DZ")
-                            : "غير محدد في السجل (—)"}
+                          {evt.timestamp ? new Date(evt.timestamp).toLocaleString("ar-DZ") : "غير محدد في السجل (—)"}
                         </span>
                       </div>
                     </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+
 import { Bot, CheckCircle2, Loader2, Save, Sparkles, Wand2, X } from "lucide-react";
 
 import { CategoryIcon } from "@/components/categories/category-icon";
@@ -21,7 +22,10 @@ export function AiCategoryPlannerStudio({
 }: {
   products: Product[];
   existingCategories: CategoryRecord[];
-  onGenerate: (params: { mode: "all" | "uncategorized_only" | "reorganize"; instructions: string }) => Promise<AiCategoryPlan>;
+  onGenerate: (params: {
+    mode: "all" | "uncategorized_only" | "reorganize";
+    instructions: string;
+  }) => Promise<AiCategoryPlan>;
   onApplyPlan: (input: {
     plan: AiCategoryPlan;
     categoryNames: Record<string, string>;
@@ -31,7 +35,7 @@ export function AiCategoryPlannerStudio({
 }) {
   const [mode, setMode] = React.useState<"all" | "uncategorized_only" | "reorganize">("all");
   const [instructions, setInstructions] = React.useState(
-    "صنّف المنتجات والباقات حسب عائلة الاستخدام في الورشة والسيارة واللحام مع إبراز باقات CROWN الأصلية بأيقونات مناسبة."
+    "صنّف المنتجات والباقات حسب عائلة الاستخدام في الورشة والسيارة واللحام مع إبراز باقات CROWN الأصلية بأيقونات مناسبة.",
   );
   const [generating, setGenerating] = React.useState(false);
   const [applying, setApplying] = React.useState(false);
@@ -42,10 +46,7 @@ export function AiCategoryPlannerStudio({
   const [subNames, setSubNames] = React.useState<Record<string, string>>({});
   const [selection, setSelection] = React.useState<Record<string, string>>({});
 
-  const uncategorizedCount = React.useMemo(
-    () => products.filter((p) => !p.categoryId).length,
-    [products]
-  );
+  const uncategorizedCount = React.useMemo(() => products.filter((p) => !p.categoryId).length, [products]);
 
   const handleGenerate = async () => {
     setGenerating(true);
@@ -53,21 +54,15 @@ export function AiCategoryPlannerStudio({
     try {
       const nextPlan = await onGenerate({ mode, instructions });
       setPlan(nextPlan);
-      setCategoryNames(
-        Object.fromEntries(nextPlan.categories.map((c) => [c.name, c.name]))
-      );
+      setCategoryNames(Object.fromEntries(nextPlan.categories.map((c) => [c.name, c.name])));
       setSubNames(
         Object.fromEntries(
-          nextPlan.categories.flatMap((c) =>
-            (c.subcategories ?? []).map((s) => [`${c.name}::${s.name}`, s.name])
-          )
-        )
+          nextPlan.categories.flatMap((c) => (c.subcategories ?? []).map((s) => [`${c.name}::${s.name}`, s.name])),
+        ),
       );
       const initialSel: Record<string, string> = {};
       for (const item of nextPlan.assignments) {
-        const prod =
-          products.find((p) => p.id === item.productId) ||
-          products.find((p) => p.sku && p.sku === item.sku);
+        const prod = products.find((p) => p.id === item.productId) || products.find((p) => p.sku && p.sku === item.sku);
         if (prod) {
           initialSel[prod.id] = `${item.category}::${item.subcategory ?? ""}`;
         }
@@ -104,12 +99,16 @@ export function AiCategoryPlannerStudio({
                 <Bot className="size-4" />
               </span>
               استوديو مخطط الذكاء الاصطناعي (Orva AI Planner)
-              <Badge variant="outline" className="gap-1 border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px]">
+              <Badge
+                variant="outline"
+                className="gap-1 border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px]"
+              >
                 <Sparkles className="size-3" /> Gemini AI
               </Badge>
             </CardTitle>
             <CardDescription className="mt-1 text-xs">
-              يحلل الوكيل جميع المنتجات والوصف والشجرة الحالية ({existingCategories.length} تصنيف حالي)، ثم يقترح هيكل تصنيفات وأيقونات وتوزيعاً كاملاً لتراجعه قبل الحفظ.
+              يحلل الوكيل جميع المنتجات والوصف والشجرة الحالية ({existingCategories.length} تصنيف حالي)، ثم يقترح هيكل
+              تصنيفات وأيقونات وتوزيعاً كاملاً لتراجعه قبل الحفظ.
             </CardDescription>
           </div>
           <Button
@@ -139,9 +138,7 @@ export function AiCategoryPlannerStudio({
               className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs shadow-2xs"
             >
               <option value="all">كل المنتجات ({products.length} منتج)</option>
-              <option value="uncategorized_only">
-                المنتجات غير المصنفة فقط ({uncategorizedCount} منتج)
-              </option>
+              <option value="uncategorized_only">المنتجات غير المصنفة فقط ({uncategorizedCount} منتج)</option>
               <option value="reorganize">إعادة تنظيم وتوحيد كامل الشجرة والمنتجات</option>
             </select>
           </div>
@@ -176,9 +173,7 @@ export function AiCategoryPlannerStudio({
                   <CheckCircle2 className="size-4 text-emerald-600" />
                   مقترح الوكيل — مراجعة وتعديل قبل الاعتماد
                 </div>
-                {plan.summary && (
-                  <p className="mt-0.5 text-xs text-muted-foreground">{plan.summary}</p>
-                )}
+                {plan.summary && <p className="mt-0.5 text-xs text-muted-foreground">{plan.summary}</p>}
               </div>
               <Badge variant="secondary" className="text-xs">
                 {plan.categories.length} تصنيف رئيسي · {plan.assignments.length} ربط مقترح
@@ -199,9 +194,7 @@ export function AiCategoryPlannerStudio({
                       </span>
                       <Input
                         value={categoryNames[cat.name] ?? cat.name}
-                        onChange={(e) =>
-                          setCategoryNames((prev) => ({ ...prev, [cat.name]: e.target.value }))
-                        }
+                        onChange={(e) => setCategoryNames((prev) => ({ ...prev, [cat.name]: e.target.value }))}
                         className="h-8 text-xs font-semibold"
                         aria-label={`تعديل اسم ${cat.name}`}
                       />
@@ -211,9 +204,7 @@ export function AiCategoryPlannerStudio({
                         </Badge>
                       )}
                     </div>
-                    {cat.description && (
-                      <p className="text-[11px] text-muted-foreground">{cat.description}</p>
-                    )}
+                    {cat.description && <p className="text-[11px] text-muted-foreground">{cat.description}</p>}
 
                     {(cat.subcategories ?? []).length > 0 && (
                       <div className="space-y-1.5 border-s-2 border-primary/30 ps-2.5 pt-1">
@@ -270,9 +261,7 @@ export function AiCategoryPlannerStudio({
                               </Badge>
                             )}
                           </div>
-                          {item.reason && (
-                            <p className="text-[11px] text-muted-foreground">السبب: {item.reason}</p>
-                          )}
+                          {item.reason && <p className="text-[11px] text-muted-foreground">السبب: {item.reason}</p>}
                           {prod.categoryPath && (
                             <p className="text-[11px] text-amber-600">الحالي: {prod.categoryPath}</p>
                           )}
@@ -281,10 +270,8 @@ export function AiCategoryPlannerStudio({
                         <select
                           aria-label={`تصنيف ${prod.title}`}
                           value={currentVal}
-                          onChange={(e) =>
-                            setSelection((prev) => ({ ...prev, [prod.id]: e.target.value }))
-                          }
-                          className="h-8 w-full rounded-md border bg-background px-2.5 text-xs sm:w-64"
+                          onChange={(e) => setSelection((prev) => ({ ...prev, [prod.id]: e.target.value }))}
+                          className="h-8 w-full min-w-0 max-w-full rounded-md border bg-background px-2.5 text-xs sm:w-64"
                         >
                           {plan.categories.flatMap((c) => [
                             <option key={`${c.name}::`} value={`${c.name}::`}>
@@ -314,12 +301,7 @@ export function AiCategoryPlannerStudio({
               >
                 <X className="size-3.5" /> إلغاء المقترح
               </Button>
-              <Button
-                type="button"
-                onClick={() => void handleApply()}
-                disabled={applying}
-                className="gap-1.5"
-              >
+              <Button type="button" onClick={() => void handleApply()} disabled={applying} className="gap-1.5">
                 {applying ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
                 {applying ? "جارٍ حفظ الشجرة وربط المنتجات..." : "اعتماد وحفظ المخطط الكامل"}
               </Button>

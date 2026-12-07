@@ -149,7 +149,7 @@ export function ExcelUploadMapperCard({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Excel Multi-File Dropzone */}
           <div className="rounded-xl border border-dashed border-primary/40 bg-primary/5 p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <Label className="font-bold text-xs flex items-center gap-1.5">
                 <Upload className="size-4 text-primary" />
                 إرفاق ملفات Excel / CSV لشركات التوصيل
@@ -170,7 +170,7 @@ export function ExcelUploadMapperCard({
               <div className="space-y-2">
                 {stagedFiles.map((item) => (
                   <div key={item.id} className="rounded-lg border bg-background p-2.5 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-mono font-semibold truncate">{item.file.name}</span>
                       <div className="flex items-center gap-2 shrink-0">
                         <Badge variant="outline" className="text-[10px]">
@@ -259,7 +259,7 @@ export function ExcelUploadMapperCard({
                     if (val) setSelectedApiCourierId(val);
                   }}
                 >
-                  <SelectTrigger className="h-8 w-56 text-xs bg-background">
+                  <SelectTrigger className="h-8 w-full sm:w-56 text-xs bg-background">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -274,7 +274,6 @@ export function ExcelUploadMapperCard({
                 </Select>
 
                 <Button
-                  size="sm"
                   variant="outline"
                   disabled={isRunning}
                   onClick={() => void onRunApiReconciliation([selectedApiCourierId], includeStoreOnly)}

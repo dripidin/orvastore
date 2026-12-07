@@ -19,7 +19,6 @@ import {
   Info,
   Key,
   Loader2,
-  Megaphone,
   RefreshCw,
   RotateCcw,
   Save,
@@ -33,7 +32,6 @@ import {
   Zap,
 } from "lucide-react";
 
-import { getDashboardSettingsFallbackAction, mutateDashboardSettingsFallbackAction } from "@/app/actions/ai-agent";
 import { MediaPickerDialog } from "@/components/media/media-picker-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -49,7 +47,6 @@ import { getAppRepositoryMode } from "@/lib/orva-api";
 import type { IntegrationStatus } from "@/lib/settings/integrations-registry";
 
 import { MultiCourierManagerCard } from "./_components/multi-courier-manager-card";
-import { TikTokAppOnboardingCard } from "./tiktok-app-onboarding-card";
 import { TikTokLeadsIntegrationCard } from "./tiktok-leads-integration-card";
 import {
   deriveTikTokConnectionUiState,
@@ -77,6 +74,8 @@ interface PublicSettingsPayload {
   telegram?: {
     enabled: boolean;
     chatId: string;
+    hasBotToken?: boolean;
+    botTokenMask?: string;
     isConfigured: boolean;
     tokenSource: string;
     updatedAt: string | null;
@@ -112,7 +111,9 @@ interface PublicSettingsPayload {
   };
   store?: {
     logoUrl?: string;
-    name?: string;
+    brandName?: string;
+    language?: "ar" | "fr" | "en";
+    languageMode?: "fixed" | "device";
     updatedAt?: string | null;
   };
   media?: {
@@ -126,7 +127,9 @@ interface PublicSettingsPayload {
     projectName: string;
     projectNumber: string;
     model: string;
-    apiKey: string;
+    apiKey?: string;
+    hasApiKey?: boolean;
+    apiKeyMask?: string;
     isConfigured: boolean;
     tokenSource: string;
     updatedAt: string | null;
@@ -167,7 +170,7 @@ function StatusBadge({ status, label }: { status: IntegrationStatus | string; la
     case "operational":
     case "authenticated":
       return (
-        <Badge className="min-w-0 max-w-full shrink whitespace-normal text-center leading-tight [&_svg]:shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white font-bold gap-1 text-[11px]">
+        <Badge className="min-w-0 max-w-full shrink gap-1 whitespace-normal bg-emerald-600 text-center font-bold text-[11px] text-white leading-tight hover:bg-emerald-700 [&_svg]:shrink-0">
           <CheckCircle2 className="size-3" />
           {label}
         </Badge>
@@ -177,7 +180,7 @@ function StatusBadge({ status, label }: { status: IntegrationStatus | string; la
       return (
         <Badge
           variant="outline"
-          className="min-w-0 max-w-full shrink whitespace-normal text-center leading-tight [&_svg]:shrink-0 border-blue-400 text-blue-700 bg-blue-50 dark:bg-blue-950/40 dark:text-blue-300 font-bold gap-1 text-[11px]"
+          className="min-w-0 max-w-full shrink gap-1 whitespace-normal border-blue-400 bg-blue-50 text-center font-bold text-[11px] text-blue-700 leading-tight dark:bg-blue-950/40 dark:text-blue-300 [&_svg]:shrink-0"
         >
           <ShieldCheck className="size-3" />
           {label}
@@ -187,7 +190,7 @@ function StatusBadge({ status, label }: { status: IntegrationStatus | string; la
       return (
         <Badge
           variant="outline"
-          className="max-w-full whitespace-normal text-center leading-tight border-amber-400 text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 font-bold gap-1 text-[11px]"
+          className="max-w-full gap-1 whitespace-normal border-amber-400 bg-amber-50 text-center font-bold text-[11px] text-amber-700 leading-tight dark:bg-amber-950/40 dark:text-amber-300"
         >
           <Sparkles className="size-3" />
           {label}
@@ -198,18 +201,16 @@ function StatusBadge({ status, label }: { status: IntegrationStatus | string; la
       return (
         <Badge
           variant="outline"
-          className="max-w-full whitespace-normal text-center leading-tight border-slate-300 text-slate-600 bg-slate-50 dark:bg-slate-900 dark:text-slate-400 font-bold text-[11px]"
+          className="max-w-full whitespace-normal border-slate-300 bg-slate-50 text-center font-bold text-[11px] text-slate-600 leading-tight dark:bg-slate-900 dark:text-slate-400"
         >
           {label}
         </Badge>
       );
-    case "unavailable":
-    case "error":
     default:
       return (
         <Badge
           variant="destructive"
-          className="max-w-full whitespace-normal text-center leading-tight font-bold text-[11px]"
+          className="max-w-full whitespace-normal text-center font-bold text-[11px] leading-tight"
         >
           {label}
         </Badge>
@@ -222,7 +223,11 @@ export function SettingsIntegrations() {
   const requestedTab = searchParams?.get("tab");
   const ALLOWED_TABS = ["general", "gemini", "analytics", "tiktok", "delivery", "notifications"];
   const [activeTab, setActiveTab] = React.useState<string>(
-    requestedTab && ALLOWED_TABS.includes(requestedTab) ? requestedTab : "general",
+    requestedTab && ALLOWED_TABS.includes(requestedTab)
+      ? requestedTab === "tiktok"
+        ? "analytics"
+        : requestedTab
+      : "general",
   );
   const [tiktokStatusSummary, setTiktokStatusSummary] = React.useState<TikTokConnectionBadgeSummary>({
     state: "not_connected",
@@ -231,7 +236,7 @@ export function SettingsIntegrations() {
     descriptionAr: "",
     requiresReconnect: false,
   });
-  const repoMode = typeof window !== "undefined" ? getAppRepositoryMode() : "mock";
+  const _repoMode = typeof window !== "undefined" ? getAppRepositoryMode() : "mock";
 
   React.useEffect(() => {
     if (
@@ -250,9 +255,9 @@ export function SettingsIntegrations() {
   const [redexEnabled, setRedexEnabled] = React.useState<boolean>(true);
   const [redexBaseUrl, setRedexBaseUrl] = React.useState<string>("https://redex.ecotrack.dz");
   const [redexToken, setRedexToken] = React.useState<string>("");
-  const [redexSaving, setRedexSaving] = React.useState<boolean>(false);
-  const [redexTesting, setRedexTesting] = React.useState<boolean>(false);
-  const [redexFeedback, setRedexFeedback] = React.useState<ActionFeedback | null>(null);
+  const [_redexSaving, setRedexSaving] = React.useState<boolean>(false);
+  const [_redexTesting, setRedexTesting] = React.useState<boolean>(false);
+  const [_redexFeedback, setRedexFeedback] = React.useState<ActionFeedback | null>(null);
 
   // Telegram Form State (Telegram Bot Order Alerts as sole alert)
   const [tgEnabled, setTgEnabled] = React.useState<boolean>(true);
@@ -300,6 +305,9 @@ export function SettingsIntegrations() {
 
   // Store Logo State
   const [storeLogoUrl, setStoreLogoUrl] = React.useState<string>("/images/orva-logo.png");
+  const [brandName, setBrandName] = React.useState("ORVA Store");
+  const [storeLanguage, setStoreLanguage] = React.useState<"ar" | "fr" | "en">("ar");
+  const [languageMode, setLanguageMode] = React.useState<"fixed" | "device">("fixed");
   const [storeLogoSaving, setStoreLogoSaving] = React.useState<boolean>(false);
   const [logoFeedback, setLogoFeedback] = React.useState<ActionFeedback | null>(null);
   const [logoPickerOpen, setLogoPickerOpen] = React.useState<boolean>(false);
@@ -373,19 +381,19 @@ export function SettingsIntegrations() {
     if (settings.store?.logoUrl) {
       setStoreLogoUrl(settings.store.logoUrl);
     }
+    if (settings.store?.brandName) setBrandName(settings.store.brandName);
+    if (settings.store?.language) setStoreLanguage(settings.store.language);
+    if (settings.store?.languageMode) setLanguageMode(settings.store.languageMode);
     if (settings.geminiAi) {
       setGeminiEnabled(Boolean(settings.geminiAi.enabled));
       setGeminiName(settings.geminiAi.name || "Orva Agent AI");
       setGeminiProjectName(settings.geminiAi.projectName || "projects/347934146406");
       setGeminiProjectNumber(settings.geminiAi.projectNumber || "347934146406");
       setGeminiModel(settings.geminiAi.model || "auto");
-      if (settings.geminiAi.apiKey) {
-        setGeminiApiKey(settings.geminiAi.apiKey);
-      }
     }
   }, []);
 
-  // Fetch settings from server (with seamless Server Action fallback for demo/local sessions)
+  // Fetch settings from authenticated admin endpoint
   const fetchSettings = React.useCallback(async () => {
     setLoading(true);
     try {
@@ -393,10 +401,6 @@ export function SettingsIntegrations() {
         "Content-Type": "application/json",
         "X-Requested-With": "XMLHttpRequest",
       };
-      if (typeof window !== "undefined") {
-        const token = localStorage.getItem("orva_admin_token");
-        if (token) headers["Authorization"] = `Bearer ${token}`;
-      }
 
       const res = await fetch("/api/admin-settings", {
         method: "GET",
@@ -411,20 +415,8 @@ export function SettingsIntegrations() {
           return;
         }
       }
-
-      const fallbackData = await getDashboardSettingsFallbackAction();
-      if (fallbackData?.success && fallbackData.settings) {
-        applyServerSettings(fallbackData.settings as PublicSettingsPayload);
-      }
     } catch {
-      try {
-        const fallbackData = await getDashboardSettingsFallbackAction();
-        if (fallbackData?.success && fallbackData.settings) {
-          applyServerSettings(fallbackData.settings as PublicSettingsPayload);
-        }
-      } catch {
-        // Graceful fallback
-      }
+      // Let admin session gate handle unauthenticated/offline states
     } finally {
       setLoading(false);
     }
@@ -451,10 +443,6 @@ export function SettingsIntegrations() {
           "Content-Type": "application/json",
           "X-Requested-With": "XMLHttpRequest",
         };
-        if (typeof window !== "undefined") {
-          const token = localStorage.getItem("orva_admin_token");
-          if (token) headers["Authorization"] = `Bearer ${token}`;
-        }
         const res = await fetch(TIKTOK_API_ENDPOINTS.connect, {
           method: "GET",
           headers,
@@ -475,16 +463,12 @@ export function SettingsIntegrations() {
     };
   }, []);
 
-  // Generic API caller with Server Action fallback
+  // Generic API caller (requires authenticated admin session)
   const callSettingsApi = async (body: Record<string, unknown>) => {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       "X-Requested-With": "XMLHttpRequest",
     };
-    if (typeof window !== "undefined") {
-      const token = localStorage.getItem("orva_admin_token");
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-    }
 
     const res = await fetch("/api/admin-settings", {
       method: "POST",
@@ -492,10 +476,6 @@ export function SettingsIntegrations() {
       credentials: "same-origin",
       body: JSON.stringify(body),
     });
-
-    if (res.status === 401 || res.status === 403) {
-      return await mutateDashboardSettingsFallbackAction(body);
-    }
 
     const data = await res.json().catch(() => null);
     if (!res.ok) {
@@ -540,10 +520,6 @@ export function SettingsIntegrations() {
       const headers: Record<string, string> = {
         "X-Requested-With": "XMLHttpRequest",
       };
-      if (typeof window !== "undefined") {
-        const token = localStorage.getItem("orva_admin_token");
-        if (token) headers["Authorization"] = `Bearer ${token}`;
-      }
 
       const res = await fetch("/api/admin-settings", {
         method: "POST",
@@ -572,7 +548,7 @@ export function SettingsIntegrations() {
   };
 
   // ── RedEx Handlers ──────────────────────────────────────────────────────────
-  const handleSaveRedex = async () => {
+  const _handleSaveRedex = async () => {
     setRedexSaving(true);
     setRedexFeedback(null);
     try {
@@ -596,7 +572,7 @@ export function SettingsIntegrations() {
     }
   };
 
-  const handleTestRedex = async () => {
+  const _handleTestRedex = async () => {
     setRedexTesting(true);
     setRedexFeedback(null);
     try {
@@ -624,7 +600,7 @@ export function SettingsIntegrations() {
     }
   };
 
-  const handleClearRedex = async () => {
+  const _handleClearRedex = async () => {
     if (!confirm("هل أنت متأكد من رغبتك في مسح رمز RedEx API Token من الخادم نهائياً؟")) return;
     setRedexSaving(true);
     try {
@@ -714,10 +690,6 @@ export function SettingsIntegrations() {
         "Content-Type": "application/json",
         "X-Requested-With": "XMLHttpRequest",
       };
-      if (typeof window !== "undefined") {
-        const token = localStorage.getItem("orva_admin_token");
-        if (token) headers["Authorization"] = `Bearer ${token}`;
-      }
       const res = await fetch("/api/integrations/meta-capi?limit=20", {
         method: "GET",
         headers,
@@ -852,10 +824,6 @@ export function SettingsIntegrations() {
         "Content-Type": "application/json",
         "X-Requested-With": "XMLHttpRequest",
       };
-      if (typeof window !== "undefined") {
-        const token = localStorage.getItem("orva_admin_token");
-        if (token) headers["Authorization"] = `Bearer ${token}`;
-      }
       const res = await fetch("/api/integrations/meta-capi", {
         method: "POST",
         headers,
@@ -889,10 +857,6 @@ export function SettingsIntegrations() {
         "Content-Type": "application/json",
         "X-Requested-With": "XMLHttpRequest",
       };
-      if (typeof window !== "undefined") {
-        const token = localStorage.getItem("orva_admin_token");
-        if (token) headers["Authorization"] = `Bearer ${token}`;
-      }
       const res = await fetch("/api/integrations/meta-capi", {
         method: "POST",
         headers,
@@ -1031,6 +995,7 @@ export function SettingsIntegrations() {
         action: "save",
         geminiAi: payload,
       });
+      setGeminiApiKey("");
       setGeminiFeedback({
         type: "success",
         message: "تم حفظ إعدادات Orva Agent AI (Google Gemini API) وتحديث النظام بنجاح.",
@@ -1139,16 +1104,16 @@ export function SettingsIntegrations() {
   const isGeminiConfigured = Boolean(serverSettings?.geminiAi?.isConfigured || geminiApiKey.trim());
 
   return (
-    <div className="space-y-6" dir="ltr">
+    <div className="space-y-6" dir="rtl">
       {/* Blueprint Header Notice */}
-      <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/70 dark:bg-blue-950/20 dark:border-blue-900 flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 p-4 dark:border-blue-900 dark:bg-blue-950/20">
         <div className="flex items-start gap-3">
-          <Info className="size-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+          <Info className="mt-0.5 size-5 shrink-0 text-blue-600 dark:text-blue-400" />
           <div className="space-y-1 text-xs">
             <div className="font-bold text-blue-950 dark:text-blue-200">
               إدارة الإعدادات والذكاء الاصطناعي والتكاملات المركزية
             </div>
-            <p className="text-blue-800 dark:text-blue-300 leading-relaxed">
+            <p className="text-blue-800 leading-relaxed dark:text-blue-300">
               يمكنك إدارة وتحديث إعدادات مساعد الذكاء الاصطناعي <strong>{geminiName || "Orva Agent AI"}</strong>، ورموز
               الربط لشركات الشحن، وبوت تيليجرام، وبيكسل فيسبوك مباشرة من هذه اللوحة. يتم حفظ الإعدادات بأمان على الخادم
               وفي قاعدة البيانات.
@@ -1160,7 +1125,7 @@ export function SettingsIntegrations() {
           size="sm"
           onClick={fetchSettings}
           disabled={loading}
-          className="shrink-0 text-xs gap-1.5 h-8"
+          className="h-8 shrink-0 gap-1.5 text-xs"
         >
           <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
           <span>تحديث الحالة</span>
@@ -1168,34 +1133,35 @@ export function SettingsIntegrations() {
       </div>
 
       {/* Active Integrations Status & Quick-Jump Strip */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6" dir="rtl">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" dir="rtl">
         <button
           type="button"
           onClick={() => setActiveTab("general")}
-          className={`min-w-0 cursor-pointer rounded-xl border p-3.5 text-right transition-all hover:shadow-md ${activeTab === "general" ? "border-primary bg-primary/5 ring-1 ring-primary/20" : "bg-card"}`}
+          className={`min-w-0 cursor-pointer rounded-xl border p-3.5 text-start transition-all hover:shadow-md ${activeTab === "general" ? "border-primary bg-primary/5 ring-1 ring-primary/20" : "bg-card"}`}
         >
-          <div className="flex min-w-0 items-center gap-2 font-bold text-xs text-foreground">
+          <div className="flex min-w-0 items-center gap-2 font-bold text-foreground text-xs">
             <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <Globe className="size-4" />
             </div>
-            <span>Store Settings</span>
+            <span>إعدادات المتجر (Store)</span>
           </div>
           <div className="mt-2 text-[11px] text-muted-foreground">هوية المتجر والإعدادات العامة</div>
         </button>
-        <div
+        <button
+          type="button"
           onClick={() => setActiveTab("gemini")}
-          className={`min-w-0 cursor-pointer overflow-hidden rounded-xl border p-3.5 transition-all hover:shadow-md ${
+          className={`min-w-0 cursor-pointer overflow-hidden rounded-xl border p-3.5 text-start transition-all hover:shadow-md ${
             activeTab === "gemini"
               ? "border-emerald-500 bg-emerald-500/10 ring-1 ring-emerald-500/30"
               : "border-emerald-500/30 bg-card hover:border-emerald-500/60"
           }`}
         >
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2 font-bold text-xs text-foreground">
-              <div className="flex size-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-500">
+            <div className="flex min-w-0 items-center gap-2 font-bold text-foreground text-xs">
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-500">
                 <Bot className="size-4" />
               </div>
-              <span>{geminiName || "Orva Agent AI"}</span>
+              <span className="truncate">{geminiName || "Orva Agent AI"}</span>
             </div>
             <StatusBadge
               status={isGeminiConfigured ? (geminiEnabled ? "operational" : "not_connected") : "not_configured"}
@@ -1206,20 +1172,21 @@ export function SettingsIntegrations() {
             <span>التوجيه التلقائي الذكي</span>
             <span>{geminiModel === "auto" ? "تلقائي" : geminiModel}</span>
           </div>
-        </div>
+        </button>
 
-        <div
+        <button
+          type="button"
           onClick={() => setActiveTab("delivery")}
-          className={`min-w-0 cursor-pointer overflow-hidden rounded-xl border p-3.5 transition-all hover:shadow-md ${
+          className={`min-w-0 cursor-pointer overflow-hidden rounded-xl border p-3.5 text-start transition-all hover:shadow-md ${
             activeTab === "delivery" ? "border-primary bg-primary/5 ring-1 ring-primary/20" : "bg-card"
           }`}
         >
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2 font-bold text-xs text-foreground">
-              <div className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <div className="flex min-w-0 items-center gap-2 font-bold text-foreground text-xs">
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                 <Truck className="size-4" />
               </div>
-              <span>Redex Express DZ</span>
+              <span className="truncate">Redex Express DZ</span>
             </div>
             <StatusBadge
               status={serverSettings?.redex?.status || "not_configured"}
@@ -1227,73 +1194,56 @@ export function SettingsIntegrations() {
             />
           </div>
           <div className="mt-2 text-[11px] text-muted-foreground">بوابة الشحن والتوصيل عبر 69 ولاية</div>
-        </div>
+        </button>
 
-        <div
+        <button
+          type="button"
           onClick={() => setActiveTab("analytics")}
-          className={`min-w-0 cursor-pointer overflow-hidden rounded-xl border p-3.5 transition-all hover:shadow-md ${
+          className={`min-w-0 cursor-pointer overflow-hidden rounded-xl border p-3.5 text-start transition-all hover:shadow-md ${
             activeTab === "analytics" ? "border-blue-500 bg-blue-500/5 ring-1 ring-blue-500/20" : "bg-card"
           }`}
         >
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2 font-bold text-xs text-foreground">
-              <div className="flex size-7 items-center justify-center rounded-lg bg-blue-500/10 text-blue-500">
+            <div className="flex min-w-0 items-center gap-2 font-bold text-foreground text-xs">
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-blue-500/10 text-blue-500">
                 <BarChart3 className="size-4" />
               </div>
-              <span>Meta &amp; TikTok Pixel</span>
+              <span className="truncate">الإعلانات والبكسل</span>
             </div>
             <StatusBadge
               status={
-                isMetaConfigured || isTikTokPixelConfigured
+                isMetaConfigured || isTikTokPixelConfigured || tiktokStatusSummary.badgeStatus === "connected"
                   ? "operational"
                   : serverSettings?.metaPixel?.status || "not_configured"
               }
-              label={isMetaConfigured || isTikTokPixelConfigured ? "متصل ونشط" : "غير مهيأ"}
+              label={
+                isMetaConfigured || isTikTokPixelConfigured || tiktokStatusSummary.badgeStatus === "connected"
+                  ? "متصل ونشط"
+                  : "غير مهيأ"
+              }
             />
           </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
-            <span>تتبع الحملات والأحداث</span>
-            <Badge variant="outline" className="text-[10px]">
-              {hasMetaCapi ? "CAPI + TikTok ✓" : isTikTokPixelConfigured ? "Meta + TikTok ✓" : "Browser Pixel"}
+          <div className="mt-2 flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
+            <span className="truncate">Meta Pixel + TikTok</span>
+            <Badge variant="outline" className="shrink-0 text-[10px]">
+              {hasMetaCapi ? "CAPI + TikTok ✓" : isTikTokPixelConfigured ? "Meta + TikTok ✓" : "Ads & Pixels"}
             </Badge>
           </div>
-        </div>
+        </button>
 
-        <div
-          onClick={() => setActiveTab("tiktok")}
-          className={`min-w-0 cursor-pointer overflow-hidden rounded-xl border p-3.5 transition-all hover:shadow-md ${
-            activeTab === "tiktok" ? "border-indigo-500 bg-indigo-500/5 ring-1 ring-indigo-500/20" : "bg-card"
-          }`}
-        >
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2 font-bold text-xs text-foreground">
-              <div className="flex size-7 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
-                <Megaphone className="size-4" />
-              </div>
-              <span>TikTok Ads</span>
-            </div>
-            <StatusBadge status={tiktokStatusSummary.badgeStatus} label={tiktokStatusSummary.labelAr} />
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
-            <span>النماذج الفورية وطلبيات COD</span>
-            <Badge variant="outline" className="text-[10px]">
-              Lead Gen
-            </Badge>
-          </div>
-        </div>
-
-        <div
+        <button
+          type="button"
           onClick={() => setActiveTab("notifications")}
-          className={`min-w-0 cursor-pointer overflow-hidden rounded-xl border p-3.5 transition-all hover:shadow-md ${
+          className={`min-w-0 cursor-pointer overflow-hidden rounded-xl border p-3.5 text-start transition-all hover:shadow-md ${
             activeTab === "notifications" ? "border-primary bg-primary/5 ring-1 ring-primary/20" : "bg-card"
           }`}
         >
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2 font-bold text-xs text-foreground">
-              <div className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <div className="flex min-w-0 items-center gap-2 font-bold text-foreground text-xs">
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                 <Bell className="size-4" />
               </div>
-              <span>Telegram Bot Alerts</span>
+              <span className="truncate">Telegram Bot Alerts</span>
             </div>
             <StatusBadge
               status={serverSettings?.telegram?.status || "not_configured"}
@@ -1301,7 +1251,7 @@ export function SettingsIntegrations() {
             />
           </div>
           <div className="mt-2 text-[11px] text-muted-foreground">إشعارات الطلبيات الفورية لقناة الإدارة</div>
-        </div>
+        </button>
       </div>
 
       {/* The integration cards above are the primary tab navigation. */}
@@ -1309,8 +1259,7 @@ export function SettingsIntegrations() {
         <TabsList className="sr-only" aria-label="إعدادات التكاملات">
           <TabsTrigger value="general">Store Settings</TabsTrigger>
           <TabsTrigger value="gemini">Gemini AI</TabsTrigger>
-          <TabsTrigger value="analytics">Meta Pixel</TabsTrigger>
-          <TabsTrigger value="tiktok">TikTok Ads</TabsTrigger>
+          <TabsTrigger value="analytics">الإعلانات والبكسل</TabsTrigger>
           <TabsTrigger value="delivery">Delivery</TabsTrigger>
           <TabsTrigger value="notifications">Telegram</TabsTrigger>
         </TabsList>
@@ -1319,7 +1268,7 @@ export function SettingsIntegrations() {
         <TabsContent value="general" className="space-y-4 pt-2">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base font-bold flex items-center gap-2">
+              <CardTitle className="flex items-center gap-2 font-bold text-base">
                 <Globe className="size-4 text-primary" />
                 الإعدادات العامة وهوية المتجر (General Store Identity)
               </CardTitle>
@@ -1328,18 +1277,54 @@ export function SettingsIntegrations() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5 text-xs">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="p-3.5 rounded-xl border bg-muted/20 space-y-1">
-                  <div className="text-muted-foreground font-semibold">اسم المتجر الرسمي (Store Name):</div>
-                  <div className="font-extrabold text-sm text-foreground">ORVA STORE ALGERIA</div>
-                  <div className="text-[11px] text-muted-foreground">
-                    متجر رسمي معتمد للتجارة الإلكترونية والتوصيل عبر 69 ولاية.
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                <div className="space-y-2 rounded-xl border bg-card p-3.5">
+                  <Label htmlFor="store-brand-name" className="font-semibold text-muted-foreground">
+                    اسم المتجر الرسمي (Store Name)
+                  </Label>
+                  <Input
+                    id="store-brand-name"
+                    value={brandName}
+                    onChange={(e) => setBrandName(e.target.value)}
+                    className="h-8 font-bold text-sm"
+                  />
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <select
+                      value={storeLanguage}
+                      onChange={(e) => setStoreLanguage(e.target.value as "ar" | "fr" | "en")}
+                      className="h-8 rounded-md border bg-background px-2 text-xs"
+                    >
+                      <option value="ar">العربية</option>
+                      <option value="fr">Français</option>
+                      <option value="en">English</option>
+                    </select>
+                    <select
+                      value={languageMode}
+                      onChange={(e) => setLanguageMode(e.target.value as "fixed" | "device")}
+                      className="h-8 rounded-md border bg-background px-2 text-xs"
+                    >
+                      <option value="fixed">الإبقاء على لغة المتجر</option>
+                      <option value="device">حسب لغة جهاز الزبون</option>
+                    </select>
                   </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8 text-xs"
+                    onClick={() =>
+                      void callSettingsApi({
+                        action: "save",
+                        store: { brandName: brandName.trim() || "ORVA Store", language: storeLanguage, languageMode },
+                      }).then(() => fetchSettings())
+                    }
+                  >
+                    حفظ اسم المتجر واللغة
+                  </Button>
                 </div>
 
-                <div className="p-3.5 rounded-xl border bg-card space-y-2 md:col-span-2">
+                <div className="space-y-2 rounded-xl border bg-card p-3.5 md:col-span-2">
                   <div className="flex items-center justify-between">
-                    <div className="text-foreground font-semibold flex items-center gap-2">
+                    <div className="flex items-center gap-2 font-semibold text-foreground">
                       <ImageIcon className="size-4 text-primary" />
                       <span>شعار المتجر (Store Logo)</span>
                     </div>
@@ -1353,18 +1338,18 @@ export function SettingsIntegrations() {
                   )}
 
                   <div className="flex flex-wrap items-center gap-4 pt-1">
-                    <div className="h-12 w-28 rounded-lg border bg-background p-1.5 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
+                    <div className="flex h-12 w-28 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-background p-1.5 shadow-xs">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={storeLogoUrl} alt="Store Logo" className="h-full w-full object-contain" />
                     </div>
-                    <div className="flex-1 min-w-[200px] flex flex-col gap-2">
+                    <div className="flex min-w-[200px] flex-1 flex-col gap-2">
                       <div className="flex items-center gap-2">
                         <Input
                           type="text"
                           value={storeLogoUrl}
                           onChange={(e) => setStoreLogoUrl(e.target.value)}
                           placeholder="مسار الشعار: /images/orva-logo.png أو رابط كامل"
-                          className="h-8 text-xs font-mono"
+                          className="h-8 font-mono text-xs"
                           dir="ltr"
                         />
                         <Button
@@ -1373,7 +1358,7 @@ export function SettingsIntegrations() {
                           variant="outline"
                           onClick={() => handleSaveLogo()}
                           disabled={storeLogoSaving}
-                          className="h-8 text-xs shrink-0"
+                          className="h-8 shrink-0 text-xs"
                         >
                           حفظ
                         </Button>
@@ -1392,7 +1377,7 @@ export function SettingsIntegrations() {
                           variant="secondary"
                           onClick={() => logoFileInputRef.current?.click()}
                           disabled={storeLogoSaving}
-                          className="h-7 text-xs gap-1.5"
+                          className="h-7 gap-1.5 text-xs"
                         >
                           <Upload className="size-3" />
                           <span>رفع شعار إلى Hostinger (PNG, JPG, WebP)</span>
@@ -1403,7 +1388,7 @@ export function SettingsIntegrations() {
                           variant="outline"
                           onClick={() => setLogoPickerOpen(true)}
                           disabled={storeLogoSaving}
-                          className="h-7 text-xs gap-1.5"
+                          className="h-7 gap-1.5 text-xs"
                         >
                           <ImageIcon className="size-3" />
                           <span>اختيار من مكتبة الوسائط</span>
@@ -1425,90 +1410,31 @@ export function SettingsIntegrations() {
                   </div>
                 </div>
 
-                <div className="p-3.5 rounded-xl border bg-muted/20 space-y-1">
-                  <div className="text-muted-foreground font-semibold">لغة المتجر (Store Language):</div>
-                  <div className="font-extrabold text-sm text-foreground">العربية (Arabic — Default)</div>
+                <div className="space-y-1 rounded-xl border bg-muted/20 p-3.5">
+                  <div className="font-semibold text-muted-foreground">لغة المتجر (Store Language):</div>
+                  <div className="font-extrabold text-foreground text-sm">
+                    {storeLanguage === "fr" ? "Français" : storeLanguage === "en" ? "English" : "العربية"} —{" "}
+                    {languageMode === "device" ? "حسب الجهاز" : "افتراضي ثابت"}
+                  </div>
                   <div className="text-[11px] text-muted-foreground">
                     اللغة الأساسية للمتجر ولوحة التحكم، مع دعم واجهات الفرنسية والإنجليزية.
                   </div>
                 </div>
 
-                <div className="p-3.5 rounded-xl border bg-muted/20 space-y-1">
-                  <div className="text-muted-foreground font-semibold">العملة الافتراضية (Default Currency):</div>
-                  <div className="font-extrabold text-sm text-foreground">DZD (دينار جزائري — Algerian Dinar)</div>
+                <div className="space-y-1 rounded-xl border bg-muted/20 p-3.5">
+                  <div className="font-semibold text-muted-foreground">العملة الافتراضية (Default Currency):</div>
+                  <div className="font-extrabold text-foreground text-sm">DZD (دينار جزائري — Algerian Dinar)</div>
                   <div className="text-[11px] text-muted-foreground">
                     تنسيق مالي موحد عبر جميع صفحات المتجر والفواتير.
                   </div>
                 </div>
 
-                <div className="p-3.5 rounded-xl border bg-muted/20 space-y-1 md:col-span-2">
-                  <div className="text-muted-foreground font-semibold">المنطقة الزمنية للمتجر (Store Timezone):</div>
-                  <div className="font-extrabold text-sm text-foreground font-mono">Africa/Algiers (UTC+1)</div>
+                <div className="space-y-1 rounded-xl border bg-muted/20 p-3.5 md:col-span-2">
+                  <div className="font-semibold text-muted-foreground">المنطقة الزمنية للمتجر (Store Timezone):</div>
+                  <div className="font-extrabold font-mono text-foreground text-sm">Africa/Algiers (UTC+1)</div>
                   <div className="text-[11px] text-muted-foreground">
                     تعتمد حسابات اليوم والأسبوع وتقارير الطلبيات حصراً على توقيت الجزائر الرسمي.
                   </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Integrated Gemini AI Section inside Store Settings */}
-          <Card className="border-emerald-500/30 shadow-xs">
-            <CardHeader className="pb-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <CardTitle className="text-base font-bold flex items-center gap-2">
-                    <Sparkles className="size-4 text-emerald-500" />
-                    <span>GEMINI AI INTEGRATION — {geminiName || "Orva Agent AI"}</span>
-                  </CardTitle>
-                  <CardDescription className="text-xs">
-                    مدمج الآن مباشرة ضمن إعدادات المتجر: تحكّم في تفعيل مساعد الذكاء الاصطناعي ومفاتيح Google Gemini API.
-                  </CardDescription>
-                </div>
-                <StatusBadge
-                  status={serverSettings?.geminiAi?.status || (isGeminiConfigured ? "operational" : "not_configured")}
-                  label={isGeminiConfigured ? (geminiEnabled ? "متصل ونشط" : "متوقف") : "غير مهيأ"}
-                />
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-3 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/20 p-3.5">
-                <div className="space-y-0.5">
-                  <div className="font-bold text-foreground">حالة الوكيل والنموذج النشط</div>
-                  <div className="text-[11px] text-muted-foreground">
-                    {geminiModel === "auto" ? "التوجيه التلقائي لأسرع نموذج متاح" : geminiModel}
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-2">
-                    <Label htmlFor="store-settings-gemini-switch" className="text-xs font-semibold cursor-pointer">
-                      {geminiEnabled ? "مفعّل" : "معطّل"}
-                    </Label>
-                    <Switch
-                      id="store-settings-gemini-switch"
-                      checked={geminiEnabled}
-                      onCheckedChange={async (checked) => {
-                        setGeminiEnabled(checked);
-                        await callSettingsApi({
-                          action: "save",
-                          geminiAi: { enabled: checked },
-                        });
-                        if (typeof window !== "undefined") {
-                          window.dispatchEvent(new CustomEvent("orva:gemini-settings-updated"));
-                        }
-                        await fetchSettings();
-                      }}
-                    />
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => setActiveTab("gemini")}
-                    className="h-8 gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700 text-xs"
-                  >
-                    <Bot className="size-3.5" />
-                    <span>فتح إعدادات Gemini AI Integration</span>
-                  </Button>
                 </div>
               </div>
             </CardContent>
@@ -1522,7 +1448,7 @@ export function SettingsIntegrations() {
               <CardHeader className="pb-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-1">
-                    <CardTitle className="text-base font-bold flex items-center gap-2">
+                    <CardTitle className="flex items-center gap-2 font-bold text-base">
                       <Bot className="size-4 text-emerald-600" />
                       <span>إعدادات الذكاء الاصطناعي — {geminiName || "Orva Agent AI"}</span>
                     </CardTitle>
@@ -1542,16 +1468,16 @@ export function SettingsIntegrations() {
                     ) : (
                       <CheckCircle2 className="size-4" />
                     )}
-                    <AlertTitle className="text-xs font-bold">
+                    <AlertTitle className="font-bold text-xs">
                       {geminiFeedback.type === "error" ? "تنبيه" : "نتيجة العملية"}
                     </AlertTitle>
-                    <AlertDescription className="text-xs mt-0.5">{geminiFeedback.message}</AlertDescription>
+                    <AlertDescription className="mt-0.5 text-xs">{geminiFeedback.message}</AlertDescription>
                   </Alert>
                 )}
 
-                <div className="flex items-center justify-between p-3.5 rounded-xl border bg-muted/20">
+                <div className="flex items-center justify-between rounded-xl border bg-muted/20 p-3.5">
                   <div className="space-y-0.5">
-                    <Label htmlFor="gemini-tab-toggle" className="text-xs font-bold cursor-pointer">
+                    <Label htmlFor="gemini-tab-toggle" className="cursor-pointer font-bold text-xs">
                       تفعيل وكيل الذكاء الاصطناعي ({geminiName || "Orva Agent AI"}) في لوحة التحكم
                     </Label>
                     <div className="text-[11px] text-muted-foreground">
@@ -1562,9 +1488,9 @@ export function SettingsIntegrations() {
                   <Switch id="gemini-tab-toggle" checked={geminiEnabled} onCheckedChange={setGeminiEnabled} />
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
                   <div className="space-y-1.5">
-                    <Label htmlFor="gemini-tab-name" className="text-xs font-semibold">
+                    <Label htmlFor="gemini-tab-name" className="font-semibold text-xs">
                       اسم الوكيل (Name):
                     </Label>
                     <Input
@@ -1573,13 +1499,13 @@ export function SettingsIntegrations() {
                       value={geminiName}
                       onChange={(e) => setGeminiName(e.target.value)}
                       placeholder="Orva Agent AI"
-                      className="text-xs font-medium"
+                      className="font-medium text-xs"
                       dir="ltr"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="gemini-tab-project-name" className="text-xs font-semibold">
+                    <Label htmlFor="gemini-tab-project-name" className="font-semibold text-xs">
                       اسم المشروع (Project Name):
                     </Label>
                     <Input
@@ -1594,7 +1520,7 @@ export function SettingsIntegrations() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="gemini-tab-project-number" className="text-xs font-semibold">
+                    <Label htmlFor="gemini-tab-project-number" className="font-semibold text-xs">
                       رقم المشروع (Project Number):
                     </Label>
                     <Input
@@ -1609,7 +1535,7 @@ export function SettingsIntegrations() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="gemini-tab-model" className="text-xs font-semibold">
+                    <Label htmlFor="gemini-tab-model" className="font-semibold text-xs">
                       نموذج Gemini المعتمد (Model):
                     </Label>
                     <select
@@ -1629,14 +1555,14 @@ export function SettingsIntegrations() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <Label htmlFor="gemini-tab-api-key" className="text-xs font-semibold">
+                      <Label htmlFor="gemini-tab-api-key" className="font-semibold text-xs">
                         مفتاح Gemini API Key (X-goog-api-key):
                       </Label>
                       {isGeminiConfigured && (
-                        <Badge variant="outline" className="text-[10px] text-emerald-600 border-emerald-300">
+                        <Badge variant="outline" className="border-emerald-300 text-[10px] text-emerald-600">
                           🔒 محفوظ ومحمي على الخادم
                         </Badge>
                       )}
@@ -1649,16 +1575,16 @@ export function SettingsIntegrations() {
                         onChange={(e) => setGeminiApiKey(e.target.value)}
                         placeholder={
                           isGeminiConfigured
-                            ? "•••••••••••••••••••• (محفوظ على الخادم — اتركه فارغاً للإبقاء عليه)"
+                            ? `${serverSettings?.geminiAi?.apiKeyMask || "••••••••••••••••••••"} (محفوظ على الخادم — اتركه فارغاً للإبقاء عليه)`
                             : "أدخل مفتاح Gemini API (مثال: AQ.Ab8RN6...)"
                         }
-                        className="font-mono text-xs flex-1"
+                        className="flex-1 font-mono text-xs"
                         dir="ltr"
                       />
                       <Button
                         type="button"
                         variant="outline"
-                        size="icon-sm"
+                        size="icon"
                         onClick={() => setShowGeminiKey((prev) => !prev)}
                         title={showGeminiKey ? "إخفاء المفتاح" : "إظهار المفتاح"}
                       >
@@ -1671,12 +1597,12 @@ export function SettingsIntegrations() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold">نقطة النهاية النشطة (Active Gemini Endpoint):</Label>
+                    <Label className="font-semibold text-xs">نقطة النهاية النشطة (Active Gemini Endpoint):</Label>
                     <Input
                       type="text"
                       readOnly
                       value={`https://generativelanguage.googleapis.com/v1beta/models/${effectivePreviewModel}:generateContent`}
-                      className="font-mono text-[11px] bg-muted/40 text-muted-foreground"
+                      className="bg-muted/40 font-mono text-[11px] text-muted-foreground"
                       dir="ltr"
                     />
                     <div className="text-[11px] text-muted-foreground">
@@ -1689,13 +1615,13 @@ export function SettingsIntegrations() {
 
                 {/* Live Test Snapshot & Full Report Display */}
                 {(geminiTestSnapshot || geminiTestReport) && (
-                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-3" dir="rtl">
+                  <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4" dir="rtl">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="font-bold text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5 flex-wrap">
+                      <div className="flex flex-wrap items-center gap-1.5 font-bold text-emerald-700 text-xs dark:text-emerald-300">
                         <Zap className="size-4" />
                         <span>نتيجة الاختبار المباشر: التقارير الأخيرة لعدد الطلبيات والتقرير العام للمتجر</span>
                         {geminiResolvedModel && (
-                          <Badge variant="outline" className="font-mono text-[10px] border-emerald-500/40">
+                          <Badge variant="outline" className="border-emerald-500/40 font-mono text-[10px]">
                             {geminiResolvedModel}
                             {geminiTestSnapshot?.latencyMs ? ` • ${geminiTestSnapshot.latencyMs}ms` : ""}
                           </Badge>
@@ -1707,7 +1633,7 @@ export function SettingsIntegrations() {
                           variant="outline"
                           size="sm"
                           onClick={handleCopyReport}
-                          className="h-7 text-[11px] gap-1"
+                          className="h-7 gap-1 text-[11px]"
                         >
                           {copiedReport ? <Check className="size-3 text-emerald-600" /> : <Copy className="size-3" />}
                           <span>{copiedReport ? "تم نسخ التقرير" : "نسخ التقرير"}</span>
@@ -1716,44 +1642,44 @@ export function SettingsIntegrations() {
                     </div>
 
                     {geminiTestSnapshot && (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-6">
                         <div className="rounded-lg border bg-background/80 p-2.5">
                           <div className="text-[10px] text-muted-foreground">إجمالي الطلبيات</div>
-                          <div className="font-extrabold text-sm font-mono">{geminiTestSnapshot.totalOrders}</div>
+                          <div className="font-extrabold font-mono text-sm">{geminiTestSnapshot.totalOrders}</div>
                         </div>
                         <div className="rounded-lg border bg-background/80 p-2.5">
                           <div className="text-[10px] text-muted-foreground">مسلّمة (Delivered)</div>
-                          <div className="font-extrabold text-sm font-mono text-emerald-600">
+                          <div className="font-extrabold font-mono text-emerald-600 text-sm">
                             {geminiTestSnapshot.statusCounts.delivered}
                           </div>
                         </div>
                         <div className="rounded-lg border bg-background/80 p-2.5">
                           <div className="text-[10px] text-muted-foreground">قيد الانتظار / مؤكدة</div>
-                          <div className="font-extrabold text-sm font-mono text-amber-600">
+                          <div className="font-extrabold font-mono text-amber-600 text-sm">
                             {geminiTestSnapshot.statusCounts.pending + geminiTestSnapshot.statusCounts.confirmed}
                           </div>
                         </div>
                         <div className="rounded-lg border bg-background/80 p-2.5">
                           <div className="text-[10px] text-muted-foreground">مشحونة (Shipped)</div>
-                          <div className="font-extrabold text-sm font-mono text-blue-600">
+                          <div className="font-extrabold font-mono text-blue-600 text-sm">
                             {geminiTestSnapshot.statusCounts.shipped}
                           </div>
                         </div>
                         <div className="rounded-lg border bg-background/80 p-2.5">
                           <div className="text-[10px] text-muted-foreground">المبيعات المحصّلة</div>
-                          <div className="font-extrabold text-sm font-mono text-emerald-600">
+                          <div className="font-extrabold font-mono text-emerald-600 text-sm">
                             {geminiTestSnapshot.deliveredRevenueDzd.toLocaleString("fr-DZ")} د.ج
                           </div>
                         </div>
                         <div className="rounded-lg border bg-background/80 p-2.5">
                           <div className="text-[10px] text-muted-foreground">شحنات Redex</div>
-                          <div className="font-extrabold text-sm font-mono">{geminiTestSnapshot.redexTrackedCount}</div>
+                          <div className="font-extrabold font-mono text-sm">{geminiTestSnapshot.redexTrackedCount}</div>
                         </div>
                       </div>
                     )}
 
                     {geminiTestReport && (
-                      <div className="rounded-lg border bg-background/90 p-3.5 whitespace-pre-wrap text-xs leading-relaxed text-foreground font-sans">
+                      <div className="whitespace-pre-wrap rounded-lg border bg-background/90 p-3.5 font-sans text-foreground text-xs leading-relaxed">
                         {geminiTestReport}
                       </div>
                     )}
@@ -1761,14 +1687,14 @@ export function SettingsIntegrations() {
                 )}
               </CardContent>
 
-              <CardFooter className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
+              <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
                     type="button"
                     size="sm"
                     onClick={handleSaveGeminiAi}
                     disabled={geminiSaving}
-                    className="text-xs gap-1.5 h-8 bg-emerald-600 hover:bg-emerald-700 text-white"
+                    className="h-8 gap-1.5 bg-emerald-600 text-white text-xs hover:bg-emerald-700"
                   >
                     {geminiSaving ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
                     <span>حفظ إعدادات Orva Agent AI</span>
@@ -1780,7 +1706,7 @@ export function SettingsIntegrations() {
                     size="sm"
                     onClick={handleTestGeminiAiReport}
                     disabled={geminiTesting || (!isGeminiConfigured && !geminiApiKey.trim())}
-                    className="text-xs gap-1.5 h-8 border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10"
+                    className="h-8 gap-1.5 border-emerald-500/40 text-emerald-700 text-xs hover:bg-emerald-500/10 dark:text-emerald-300"
                   >
                     {geminiTesting ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
                     <span>اختبار التقارير الأخيرة لعدد الطلبيات والتقارير العامة للمتجر</span>
@@ -1794,7 +1720,7 @@ export function SettingsIntegrations() {
                     size="sm"
                     onClick={handleClearGeminiKey}
                     disabled={geminiSaving}
-                    className="text-xs text-destructive hover:text-destructive hover:bg-destructive/10 gap-1.5 h-8"
+                    className="h-8 gap-1.5 text-destructive text-xs hover:bg-destructive/10 hover:text-destructive"
                   >
                     <Trash2 className="size-3.5" />
                     <span>مسح مفتاح API</span>
@@ -1807,17 +1733,17 @@ export function SettingsIntegrations() {
 
         {/* ── 2. Analytics & Marketing ──────────────────────────────────────── */}
         <TabsContent value="analytics" className="space-y-4 pt-2">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             {/* First-Party Analytics */}
-            <Card className="md:col-span-1">
+            <Card className="min-w-0 md:col-span-1">
               <CardHeader className="pb-3">
-                <CardTitle className="text-sm font-bold flex items-center gap-2">
+                <CardTitle className="flex items-center gap-2 font-bold text-sm">
                   <BarChart3 className="size-4 text-primary" />
                   التحليلات الداخلية
                 </CardTitle>
                 <CardDescription className="text-xs">نظام القياس الداخلي الخصوصي 100%.</CardDescription>
               </CardHeader>
-              <CardContent className="space-y-2 text-xs text-muted-foreground">
+              <CardContent className="space-y-2 text-muted-foreground text-xs">
                 <div>• قياس الجلسات وحركات التصفح</div>
                 <div>• رصد معاينة المنتجات</div>
                 <div>• رصد إرسال الطلبات وإتمام الشراء</div>
@@ -1827,16 +1753,16 @@ export function SettingsIntegrations() {
             </Card>
 
             {/* Unified Meta Pixel & CAPI Card */}
-            <Card className="md:col-span-2">
+            <Card className="min-w-0 md:col-span-2">
               <CardHeader className="pb-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <CardTitle className="text-base font-bold flex items-center gap-2">
+                      <CardTitle className="flex items-center gap-2 font-bold text-base">
                         <Tag className="size-4 text-blue-600" />
                         إعدادات تتبع الحملات — Meta Pixel &amp; Conversions API
                       </CardTitle>
-                      <Badge variant="secondary" className="text-[11px] font-mono">
+                      <Badge variant="secondary" className="font-mono text-[11px]">
                         {serverSettings?.metaPixel?.apiVersion || "v25.0"} Graph API
                       </Badge>
                     </div>
@@ -1847,7 +1773,7 @@ export function SettingsIntegrations() {
                     </CardDescription>
                   </div>
 
-                  <div className="flex items-center gap-2 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 px-3 py-1.5 rounded-lg text-emerald-800 dark:text-emerald-300 text-xs font-medium">
+                  <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-medium text-emerald-800 text-xs dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
                     <ShieldCheck className="size-4 text-emerald-700 dark:text-emerald-400" />
                     <span>تشفير SHA-256 للمطابقة الصارمة نشط</span>
                   </div>
@@ -1862,10 +1788,10 @@ export function SettingsIntegrations() {
                       ) : (
                         <CheckCircle2 className="size-4" />
                       )}
-                      <AlertTitle className="text-xs font-bold">
+                      <AlertTitle className="font-bold text-xs">
                         {metaFeedback.type === "error" ? "تنبيه" : "نجاح العملية"}
                       </AlertTitle>
-                      <AlertDescription className="text-xs mt-0.5 space-y-1">
+                      <AlertDescription className="mt-0.5 space-y-1 text-xs">
                         <div>{metaFeedback.message}</div>
                         {metaTestDiagnostic && (
                           <div className="flex flex-wrap gap-2 pt-1 font-mono text-[11px]">
@@ -1891,10 +1817,10 @@ export function SettingsIntegrations() {
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="flex items-center justify-between p-3 rounded-xl border bg-muted/20">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="flex items-center justify-between rounded-xl border bg-muted/20 p-3">
                     <div className="space-y-0.5">
-                      <Label htmlFor="meta-toggle" className="text-xs font-bold cursor-pointer">
+                      <Label htmlFor="meta-toggle" className="cursor-pointer font-bold text-xs">
                         حقن كود المتصفح (Browser Pixel Injection)
                       </Label>
                       <div className="text-[11px] text-muted-foreground">
@@ -1904,9 +1830,9 @@ export function SettingsIntegrations() {
                     <Switch id="meta-toggle" checked={metaEnabled} onCheckedChange={setMetaEnabled} />
                   </div>
 
-                  <div className="flex items-center justify-between p-3 rounded-xl border bg-muted/20">
+                  <div className="flex items-center justify-between rounded-xl border bg-muted/20 p-3">
                     <div className="space-y-0.5">
-                      <Label htmlFor="meta-capi-toggle" className="text-xs font-bold cursor-pointer">
+                      <Label htmlFor="meta-capi-toggle" className="cursor-pointer font-bold text-xs">
                         خادم التحويلات (Server CAPI Events)
                       </Label>
                       <div className="text-[11px] text-muted-foreground">
@@ -1918,7 +1844,7 @@ export function SettingsIntegrations() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="meta-pixel-id" className="text-xs font-semibold">
+                  <Label htmlFor="meta-pixel-id" className="font-semibold text-xs">
                     معرّف بيكسل فيسبوك (Meta Pixel ID):
                   </Label>
                   <Input
@@ -1938,13 +1864,13 @@ export function SettingsIntegrations() {
 
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Label htmlFor="meta-capi-token" className="text-xs font-semibold">
+                    <Label htmlFor="meta-capi-token" className="font-semibold text-xs">
                       رمز وصول Conversions API (CAPI Access Token):
                     </Label>
                     {hasMetaCapi && (
                       <Badge
                         variant="outline"
-                        className="text-[11px] text-emerald-800 dark:text-emerald-300 border-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 font-mono"
+                        className="border-emerald-400 bg-emerald-50 font-mono text-[11px] text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
                       >
                         🔒 محفوظ ومشفّر ({serverSettings?.metaPixel?.capiTokenMask || "••••••••"})
                       </Badge>
@@ -1963,10 +1889,10 @@ export function SettingsIntegrations() {
                       value={metaCapiToken}
                       onChange={(e) => setMetaCapiToken(e.target.value)}
                       aria-describedby="meta-capi-token-help"
-                      className="font-mono text-xs pr-20 focus-visible:ring-2 focus-visible:ring-ring"
+                      className="pr-20 font-mono text-xs focus-visible:ring-2 focus-visible:ring-ring"
                       dir="ltr"
                     />
-                    <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                    <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-1">
                       <Button
                         type="button"
                         variant="ghost"
@@ -1979,7 +1905,7 @@ export function SettingsIntegrations() {
                       >
                         {showMetaToken ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
                       </Button>
-                      <Key className="size-3.5 text-muted-foreground pointer-events-none" aria-hidden="true" />
+                      <Key className="pointer-events-none size-3.5 text-muted-foreground" aria-hidden="true" />
                     </div>
                   </div>
                   <div id="meta-capi-token-help" className="text-[11px] text-muted-foreground">
@@ -1987,9 +1913,9 @@ export function SettingsIntegrations() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <div className="space-y-1.5">
-                    <Label htmlFor="meta-test-event-code" className="text-xs font-semibold">
+                    <Label htmlFor="meta-test-event-code" className="font-semibold text-xs">
                       رمز اختبار الأحداث (Test Event Code — اختياري):
                     </Label>
                     <Input
@@ -2008,7 +1934,7 @@ export function SettingsIntegrations() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="meta-usd-rate" className="text-xs font-semibold">
+                    <Label htmlFor="meta-usd-rate" className="font-semibold text-xs">
                       سعر صرف الدولار (DZD / USD):
                     </Label>
                     <Input
@@ -2030,10 +1956,10 @@ export function SettingsIntegrations() {
                   </div>
                 </div>
 
-                <div className="p-3 rounded-xl border bg-muted/30 space-y-3 text-[11px]">
+                <div className="space-y-3 rounded-xl border bg-muted/30 p-3 text-[11px]">
                   <div className="font-semibold text-foreground">نطاق تطبيق كود التتبع (Pixel Scope)</div>
                   <div className="flex flex-col gap-2">
-                    <label className="flex items-center gap-2 cursor-pointer">
+                    <label className="flex cursor-pointer items-center gap-2">
                       <input
                         type="radio"
                         name="meta-scope"
@@ -2042,7 +1968,7 @@ export function SettingsIntegrations() {
                       />
                       <span>كل صفحات المتجر المعرّفة (Storewide)</span>
                     </label>
-                    <label className="flex items-center gap-2 cursor-pointer">
+                    <label className="flex cursor-pointer items-center gap-2">
                       <input
                         type="radio"
                         name="meta-scope"
@@ -2053,13 +1979,13 @@ export function SettingsIntegrations() {
                     </label>
                   </div>
                   {metaScope === "selected" && (
-                    <div className="grid gap-1.5 sm:grid-cols-2 pt-1">
+                    <div className="grid gap-1.5 pt-1 sm:grid-cols-2">
                       {STOREFRONT_PAGE_OPTIONS.map((opt) => {
                         const checked = metaPages.includes(opt.path);
                         return (
                           <label
                             key={opt.path}
-                            className="flex items-center gap-2 cursor-pointer rounded-lg border bg-background/60 px-2 py-1.5"
+                            className="flex cursor-pointer items-center gap-2 rounded-lg border bg-background/60 px-2 py-1.5"
                           >
                             <input
                               type="checkbox"
@@ -2077,22 +2003,22 @@ export function SettingsIntegrations() {
                     </div>
                   )}
                   {serverSettings?.metaPixel?.updatedAt && (
-                    <div className="text-muted-foreground text-[11px] pt-1">
+                    <div className="pt-1 text-[11px] text-muted-foreground">
                       آخر تحديث: {new Date(serverSettings.metaPixel.updatedAt).toLocaleString("ar-DZ")}
                     </div>
                   )}
                 </div>
 
                 {/* Compact Meta CAPI Outbox Inspector & Retry Widget */}
-                <div className="rounded-xl border bg-muted/20 p-3.5 space-y-3" dir="rtl">
+                <div className="space-y-3 rounded-xl border bg-muted/20 p-3.5" dir="rtl">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="space-y-0.5">
-                      <h2 className="text-xs font-bold text-foreground">سجل أحداث الخادم (Meta CAPI Outbox)</h2>
+                      <h2 className="font-bold text-foreground text-xs">سجل أحداث الخادم (Meta CAPI Outbox)</h2>
                       <p className="text-[11px] text-muted-foreground">
                         مراقبة إرسال أحداث Lead و Purchase بدون أي بيانات شخصية (PII).
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button
                         type="button"
                         variant="outline"
@@ -2100,7 +2026,7 @@ export function SettingsIntegrations() {
                         onClick={fetchMetaOutbox}
                         disabled={metaOutboxLoading}
                         aria-label="تحديث سجل أحداث Meta CAPI"
-                        className="h-8 text-xs gap-1.5"
+                        className="h-8 gap-1.5 text-xs"
                       >
                         <RefreshCw className={`size-3.5 ${metaOutboxLoading ? "animate-spin" : ""}`} />
                         <span>تحديث</span>
@@ -2112,7 +2038,7 @@ export function SettingsIntegrations() {
                         onClick={handleFlushMetaOutbox}
                         disabled={metaOutboxBusyId === "__flush__"}
                         aria-label="دفع المعلقة — أحداث Meta CAPI"
-                        className="h-8 text-xs gap-1.5"
+                        className="h-8 gap-1.5 text-xs"
                       >
                         {metaOutboxBusyId === "__flush__" ? (
                           <Loader2 className="size-3.5 animate-spin" />
@@ -2133,32 +2059,32 @@ export function SettingsIntegrations() {
                   </div>
 
                   {metaOutboxEvents.length === 0 ? (
-                    <div className="text-[11px] text-muted-foreground py-3 text-center border rounded-lg bg-background/60">
+                    <div className="rounded-lg border bg-background/60 py-3 text-center text-[11px] text-muted-foreground">
                       لا توجد أحداث مسجلة في صندوق الإرسال بعد.
                     </div>
                   ) : (
-                    <div className="rounded-lg border bg-background overflow-hidden">
+                    <div className="overflow-hidden rounded-lg border bg-background">
                       <Table>
                         <TableHeader>
                           <TableRow>
-                            <TableHead className="text-right text-[11px] h-8">الطلب</TableHead>
-                            <TableHead className="text-right text-[11px] h-8">الحدث</TableHead>
-                            <TableHead className="text-right text-[11px] h-8">الحالة</TableHead>
-                            <TableHead className="text-right text-[11px] h-8">HTTP / Trace</TableHead>
-                            <TableHead className="text-right text-[11px] h-8">إجراء</TableHead>
+                            <TableHead className="h-8 text-start text-[11px]">الطلب</TableHead>
+                            <TableHead className="h-8 text-start text-[11px]">الحدث</TableHead>
+                            <TableHead className="h-8 text-start text-[11px]">الحالة</TableHead>
+                            <TableHead className="h-8 text-start text-[11px]">HTTP / Trace</TableHead>
+                            <TableHead className="h-8 text-start text-[11px]">إجراء</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
                           {metaOutboxEvents.map((ev) => (
                             <TableRow key={ev.id} className="text-[11px]">
-                              <TableCell className="font-mono py-2">{ev.orderId || "—"}</TableCell>
-                              <TableCell className="font-semibold py-2">{ev.eventName}</TableCell>
+                              <TableCell className="py-2 font-mono">{ev.orderId || "—"}</TableCell>
+                              <TableCell className="py-2 font-semibold">{ev.eventName}</TableCell>
                               <TableCell className="py-2">
                                 <Badge
                                   variant={ev.status === "PERMANENT_FAILED" ? "destructive" : "outline"}
                                   className={
                                     ev.status === "SENT"
-                                      ? "text-[11px] text-emerald-800 dark:text-emerald-300 border-emerald-400 bg-emerald-50 dark:bg-emerald-950/30"
+                                      ? "border-emerald-400 bg-emerald-50 text-[11px] text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
                                       : "text-[11px]"
                                   }
                                 >
@@ -2166,18 +2092,18 @@ export function SettingsIntegrations() {
                                 </Badge>
                                 {ev.errorMessage && (
                                   <div
-                                    className="text-[11px] text-destructive mt-0.5 max-w-[220px] truncate"
+                                    className="mt-0.5 max-w-[220px] truncate text-[11px] text-destructive"
                                     title={ev.errorMessage}
                                   >
                                     {ev.errorMessage}
                                   </div>
                                 )}
                               </TableCell>
-                              <TableCell className="font-mono py-2">
+                              <TableCell className="py-2 font-mono">
                                 <span>{ev.httpStatus ?? "—"}</span>
                                 {ev.metaFbtraceId && (
                                   <span
-                                    className="block text-muted-foreground truncate max-w-[120px]"
+                                    className="block max-w-[120px] truncate text-muted-foreground"
                                     title={ev.metaFbtraceId}
                                   >
                                     {ev.metaFbtraceId}
@@ -2193,7 +2119,7 @@ export function SettingsIntegrations() {
                                     disabled={metaOutboxBusyId === ev.id}
                                     onClick={() => handleRetryMetaOutboxEvent(ev.id)}
                                     aria-label={`إعادة إرسال حدث ${ev.eventName} للطلب ${ev.orderId || ev.eventId}`}
-                                    className="h-7 px-2.5 text-[11px] gap-1"
+                                    className="h-7 gap-1 px-2.5 text-[11px]"
                                   >
                                     {metaOutboxBusyId === ev.id ? (
                                       <Loader2 className="size-3 animate-spin" />
@@ -2203,7 +2129,7 @@ export function SettingsIntegrations() {
                                     <span>إعادة</span>
                                   </Button>
                                 ) : (
-                                  <span className="text-emerald-800 dark:text-emerald-300 font-semibold">مكتمل</span>
+                                  <span className="font-semibold text-emerald-800 dark:text-emerald-300">مكتمل</span>
                                 )}
                               </TableCell>
                             </TableRow>
@@ -2214,13 +2140,13 @@ export function SettingsIntegrations() {
                   )}
                 </div>
               </CardContent>
-              <CardFooter className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
-                <div className="flex items-center gap-2">
+              <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     size="sm"
                     onClick={handleSaveMeta}
                     disabled={metaSaving}
-                    className="text-xs gap-1.5 h-8 bg-blue-600 hover:bg-blue-700 text-white"
+                    className="h-8 gap-1.5 bg-blue-600 text-white text-xs hover:bg-blue-700"
                   >
                     {metaSaving ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
                     <span>حفظ إعدادات Meta</span>
@@ -2231,20 +2157,20 @@ export function SettingsIntegrations() {
                     onClick={handleTestMeta}
                     disabled={metaTesting || !metaPixelId.trim()}
                     aria-label="إرسال حدث اختبار (Test Event) إلى Meta"
-                    className="text-xs gap-1.5 h-8"
+                    className="h-8 gap-1.5 text-xs"
                   >
                     {metaTesting ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
                     <span>إرسال حدث اختبار (Test Event)</span>
                   </Button>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   {isMetaConfigured && (
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={handleClearMetaPixelId}
                       disabled={metaSaving}
-                      className="text-xs text-destructive hover:text-destructive hover:bg-destructive/10 gap-1.5 h-8"
+                      className="h-8 gap-1.5 text-destructive text-xs hover:bg-destructive/10 hover:text-destructive"
                     >
                       <Trash2 className="size-3.5" />
                       <span>إزالة Pixel ID</span>
@@ -2256,7 +2182,7 @@ export function SettingsIntegrations() {
                       size="sm"
                       onClick={handleClearMetaToken}
                       disabled={metaSaving}
-                      className="text-xs text-destructive hover:text-destructive hover:bg-destructive/10 gap-1.5 h-8"
+                      className="h-8 gap-1.5 text-destructive text-xs hover:bg-destructive/10 hover:text-destructive"
                     >
                       <Trash2 className="size-3.5" />
                       <span>مسح CAPI Token</span>
@@ -2271,7 +2197,7 @@ export function SettingsIntegrations() {
               <CardHeader className="pb-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-1">
-                    <CardTitle className="text-base font-bold flex items-center gap-2">
+                    <CardTitle className="flex items-center gap-2 font-bold text-base">
                       <Tag className="size-4 text-slate-900 dark:text-slate-100" />
                       إعدادات TikTok Pixel — التتبع في &lt;head&gt; وأحداث المتجر
                     </CardTitle>
@@ -2296,17 +2222,17 @@ export function SettingsIntegrations() {
                     ) : (
                       <CheckCircle2 className="size-4" />
                     )}
-                    <AlertTitle className="text-xs font-bold">
+                    <AlertTitle className="font-bold text-xs">
                       {ttPixelFeedback.type === "error" ? "تنبيه" : "نجاح العملية"}
                     </AlertTitle>
-                    <AlertDescription className="text-xs mt-0.5">{ttPixelFeedback.message}</AlertDescription>
+                    <AlertDescription className="mt-0.5 text-xs">{ttPixelFeedback.message}</AlertDescription>
                   </Alert>
                 )}
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="flex items-center justify-between p-3 rounded-xl border bg-muted/20">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="flex items-center justify-between rounded-xl border bg-muted/20 p-3">
                     <div className="space-y-0.5">
-                      <Label htmlFor="tiktok-pixel-toggle" className="text-xs font-bold cursor-pointer">
+                      <Label htmlFor="tiktok-pixel-toggle" className="cursor-pointer font-bold text-xs">
                         تفعيل TikTok Pixel في صفحات المتجر
                       </Label>
                       <div className="text-[11px] text-muted-foreground">
@@ -2317,7 +2243,7 @@ export function SettingsIntegrations() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="tiktok-pixel-id" className="text-xs font-semibold">
+                    <Label htmlFor="tiktok-pixel-id" className="font-semibold text-xs">
                       معرّف بيكسل تيك توك (TikTok Pixel ID):
                     </Label>
                     <Input
@@ -2333,7 +2259,7 @@ export function SettingsIntegrations() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="tiktok-events-api-token" className="text-xs font-semibold">
+                    <Label htmlFor="tiktok-events-api-token" className="font-semibold text-xs">
                       رمز Events API v1.3 لإرسال التسليم الفعلي (اختياري):
                     </Label>
                     <Input
@@ -2355,10 +2281,10 @@ export function SettingsIntegrations() {
                   </div>
                 </div>
 
-                <div className="p-3 rounded-xl border bg-muted/30 space-y-3 text-[11px]">
+                <div className="space-y-3 rounded-xl border bg-muted/30 p-3 text-[11px]">
                   <div className="font-semibold text-foreground">نطاق تشغيل TikTok Pixel</div>
                   <div className="flex flex-col gap-2">
-                    <label className="flex items-center gap-2 cursor-pointer">
+                    <label className="flex cursor-pointer items-center gap-2">
                       <input
                         type="radio"
                         name="tiktok-pixel-scope"
@@ -2367,7 +2293,7 @@ export function SettingsIntegrations() {
                       />
                       <span>جميع صفحات المتجر العامة (باستثناء /dashboard و /auth)</span>
                     </label>
-                    <label className="flex items-center gap-2 cursor-pointer">
+                    <label className="flex cursor-pointer items-center gap-2">
                       <input
                         type="radio"
                         name="tiktok-pixel-scope"
@@ -2378,13 +2304,13 @@ export function SettingsIntegrations() {
                     </label>
                   </div>
                   {ttPixelScope === "selected" && (
-                    <div className="grid gap-1.5 sm:grid-cols-2 pt-1">
+                    <div className="grid gap-1.5 pt-1 sm:grid-cols-2">
                       {STOREFRONT_PAGE_OPTIONS.map((opt) => {
                         const checked = ttPixelPages.includes(opt.path);
                         return (
                           <label
                             key={`tt-${opt.path}`}
-                            className="flex items-center gap-2 cursor-pointer rounded-lg border bg-background/60 px-2 py-1.5"
+                            className="flex cursor-pointer items-center gap-2 rounded-lg border bg-background/60 px-2 py-1.5"
                           >
                             <input
                               type="checkbox"
@@ -2403,13 +2329,13 @@ export function SettingsIntegrations() {
                   )}
                 </div>
               </CardContent>
-              <CardFooter className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
-                <div className="flex items-center gap-2">
+              <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     size="sm"
                     onClick={handleSaveTikTokPixel}
                     disabled={ttPixelSaving}
-                    className="text-xs gap-1.5 h-8"
+                    className="h-8 gap-1.5 text-xs"
                   >
                     {ttPixelSaving ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
                     <span>حفظ TikTok Pixel</span>
@@ -2419,7 +2345,7 @@ export function SettingsIntegrations() {
                     size="sm"
                     onClick={handleTestTikTokPixel}
                     disabled={ttPixelTesting || !ttPixelId.trim()}
-                    className="text-xs gap-1.5 h-8"
+                    className="h-8 gap-1.5 text-xs"
                   >
                     {ttPixelTesting ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
                     <span>فحص المعرّف</span>
@@ -2431,7 +2357,7 @@ export function SettingsIntegrations() {
                     size="sm"
                     onClick={handleClearTikTokPixelId}
                     disabled={ttPixelSaving}
-                    className="text-xs text-destructive hover:text-destructive hover:bg-destructive/10 gap-1.5 h-8"
+                    className="h-8 gap-1.5 text-destructive text-xs hover:bg-destructive/10 hover:text-destructive"
                   >
                     <Trash2 className="size-3.5" />
                     <span>إزالة Pixel ID</span>
@@ -2440,148 +2366,12 @@ export function SettingsIntegrations() {
               </CardFooter>
             </Card>
           </div>
+          <TikTokLeadsIntegrationCard callbackParams={searchParams} onStatusChange={setTiktokStatusSummary} />
         </TabsContent>
 
         {/* ── 3. Delivery Integrations ──────────────────────────────────────── */}
         <TabsContent value="delivery" className="space-y-4 pt-2">
           <MultiCourierManagerCard />
-
-          <div className="grid grid-cols-1 gap-4">
-            {/* Dynamic Redex Express DZ (Primary EcoTrack Gateway) */}
-            <Card>
-              <CardHeader className="pb-3">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-base font-bold flex items-center gap-2">
-                    <Truck className="size-4 text-primary" />
-                    Redex Express DZ
-                  </CardTitle>
-                  <StatusBadge
-                    status={serverSettings?.redex?.status || "not_configured"}
-                    label={isRedexConfigured ? "Configured & Active" : "Not Configured"}
-                  />
-                </div>
-                <CardDescription className="text-xs">
-                  البوابة السريعة الافتراضية للشحن (Redex Express DZ) — ويمكنك ربط وإدارة كافة الشركات الـ 26+ في
-                  البطاقة أعلاه.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4 text-xs">
-                {redexFeedback && (
-                  <Alert variant={redexFeedback.type === "error" ? "destructive" : "default"} className="py-2.5">
-                    {redexFeedback.type === "error" ? (
-                      <AlertCircle className="size-4" />
-                    ) : (
-                      <CheckCircle2 className="size-4" />
-                    )}
-                    <AlertTitle className="text-xs font-bold">
-                      {redexFeedback.type === "error" ? "تنبيه" : "نتيجة الإجراء"}
-                    </AlertTitle>
-                    <AlertDescription className="text-xs mt-0.5">{redexFeedback.message}</AlertDescription>
-                  </Alert>
-                )}
-
-                <div className="flex items-center justify-between p-3 rounded-xl border bg-muted/20">
-                  <div className="space-y-0.5">
-                    <Label htmlFor="redex-toggle" className="text-xs font-bold cursor-pointer">
-                      تفعيل بوابة RedEx Express
-                    </Label>
-                    <div className="text-[11px] text-muted-foreground">
-                      تمكين دفع الشحنات اليدوي وتوليد البوليصة الرسمية.
-                    </div>
-                  </div>
-                  <Switch id="redex-toggle" checked={redexEnabled} onCheckedChange={setRedexEnabled} />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="redex-base-url" className="text-xs font-semibold">
-                    عنوان البوابة (Gateway Base URL):
-                  </Label>
-                  <Input
-                    id="redex-base-url"
-                    type="text"
-                    value={redexBaseUrl}
-                    onChange={(e) => setRedexBaseUrl(e.target.value)}
-                    placeholder="https://redex.ecotrack.dz"
-                    className="font-mono text-xs"
-                    dir="ltr"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <Label htmlFor="redex-token" className="text-xs font-semibold">
-                      رمز المصادقة (RedEx API Token):
-                    </Label>
-                    {isRedexConfigured && (
-                      <Badge variant="outline" className="text-[10px] text-emerald-600 border-emerald-300">
-                        🔒 محفوظ ومحمي
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="relative">
-                    <Input
-                      id="redex-token"
-                      type="password"
-                      placeholder={
-                        isRedexConfigured
-                          ? "•••••••••••••••••••• (محفوظ على الخادم — اتركه فارغاً للإبقاء عليه)"
-                          : "أدخل RedEx API Token"
-                      }
-                      value={redexToken}
-                      onChange={(e) => setRedexToken(e.target.value)}
-                      className="font-mono text-xs pr-8"
-                      dir="ltr"
-                    />
-                    <Key className="size-3.5 text-muted-foreground absolute right-2.5 top-2.5 pointer-events-none" />
-                  </div>
-                  <div className="text-[11px] text-muted-foreground">
-                    يتم تخزين الرمز مشفراً بخوارزمية AES-256-GCM. لا يتم كشف الرمز للمتصفح.
-                  </div>
-                </div>
-
-                {serverSettings?.redex?.updatedAt && (
-                  <div className="text-muted-foreground text-[10px]">
-                    آخر تحديث: {new Date(serverSettings.redex.updatedAt).toLocaleString("ar-DZ")}
-                  </div>
-                )}
-              </CardContent>
-              <CardFooter className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    onClick={handleSaveRedex}
-                    disabled={redexSaving}
-                    className="text-xs gap-1.5 h-8 bg-blue-600 hover:bg-blue-700"
-                  >
-                    {redexSaving ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
-                    <span>حفظ إعدادات RedEx</span>
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleTestRedex}
-                    disabled={redexTesting}
-                    className="text-xs gap-1.5 h-8"
-                  >
-                    {redexTesting ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
-                    <span>فحص الاتصال الآمن</span>
-                  </Button>
-                </div>
-                {isRedexConfigured && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={handleClearRedex}
-                    disabled={redexSaving}
-                    className="text-xs text-destructive hover:text-destructive hover:bg-destructive/10 gap-1.5 h-8"
-                  >
-                    <Trash2 className="size-3.5" />
-                    <span>مسح التوكن</span>
-                  </Button>
-                )}
-              </CardFooter>
-            </Card>
-          </div>
         </TabsContent>
 
         {/* ── 4. Notifications ──────────────────────────────────────────────── */}
@@ -2589,7 +2379,7 @@ export function SettingsIntegrations() {
           <Card>
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between">
-                <CardTitle className="text-base font-bold flex items-center gap-2">
+                <CardTitle className="flex items-center gap-2 font-bold text-base">
                   <Bell className="size-4 text-primary" />
                   إشعارات تيليجرام اللحظية
                 </CardTitle>
@@ -2610,16 +2400,16 @@ export function SettingsIntegrations() {
                   ) : (
                     <CheckCircle2 className="size-4" />
                   )}
-                  <AlertTitle className="text-xs font-bold">
+                  <AlertTitle className="font-bold text-xs">
                     {tgFeedback.type === "error" ? "تنبيه" : "نتيجة الإجراء"}
                   </AlertTitle>
-                  <AlertDescription className="text-xs mt-0.5">{tgFeedback.message}</AlertDescription>
+                  <AlertDescription className="mt-0.5 text-xs">{tgFeedback.message}</AlertDescription>
                 </Alert>
               )}
 
-              <div className="flex items-center justify-between p-3 rounded-xl border bg-muted/20">
+              <div className="flex items-center justify-between rounded-xl border bg-muted/20 p-3">
                 <div className="space-y-0.5">
-                  <Label htmlFor="tg-toggle" className="text-xs font-bold cursor-pointer">
+                  <Label htmlFor="tg-toggle" className="cursor-pointer font-bold text-xs">
                     تفعيل إشعارات تيليجرام الفورية
                   </Label>
                   <div className="text-[11px] text-muted-foreground">
@@ -2629,14 +2419,14 @@ export function SettingsIntegrations() {
                 <Switch id="tg-toggle" checked={tgEnabled} onCheckedChange={setTgEnabled} />
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <Label htmlFor="tg-bot-token" className="text-xs font-semibold">
+                    <Label htmlFor="tg-bot-token" className="font-semibold text-xs">
                       رمز البوت (Telegram Bot Token):
                     </Label>
                     {isTgConfigured && (
-                      <Badge variant="outline" className="text-[10px] text-emerald-600 border-emerald-300">
+                      <Badge variant="outline" className="border-emerald-300 text-[10px] text-emerald-600">
                         🔒 محفوظ ومحمي
                       </Badge>
                     )}
@@ -2647,15 +2437,15 @@ export function SettingsIntegrations() {
                       type="password"
                       placeholder={
                         isTgConfigured
-                          ? "•••••••••••••••••••• (محفوظ على الخادم — اتركه فارغاً للإبقاء عليه)"
+                          ? `${serverSettings?.telegram?.botTokenMask || "••••••••••••••••••••"} (محفوظ على الخادم — اتركه فارغاً للإبقاء عليه)`
                           : "أدخل رمز Telegram Bot Token"
                       }
                       value={tgBotToken}
                       onChange={(e) => setTgBotToken(e.target.value)}
-                      className="font-mono text-xs pr-8"
+                      className="pr-8 font-mono text-xs"
                       dir="ltr"
                     />
-                    <Key className="size-3.5 text-muted-foreground absolute right-2.5 top-2.5 pointer-events-none" />
+                    <Key className="pointer-events-none absolute top-2.5 right-2.5 size-3.5 text-muted-foreground" />
                   </div>
                   <div className="text-[11px] text-muted-foreground">
                     رمز البوت الخاص الممنوح من BotFather. يتم تشفيره على الخادم.
@@ -2663,7 +2453,7 @@ export function SettingsIntegrations() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="tg-chat-id" className="text-xs font-semibold">
+                  <Label htmlFor="tg-chat-id" className="font-semibold text-xs">
                     معرّف القناة أو المحادثة (Telegram Chat ID):
                   </Label>
                   <Input
@@ -2681,9 +2471,9 @@ export function SettingsIntegrations() {
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-xl border bg-card space-y-2">
+              <div className="space-y-2 rounded-xl border bg-card p-3.5">
                 <div className="font-bold text-foreground">نموذج محتوى إشعار الطلب الجديد:</div>
-                <div className="font-mono text-[11px] bg-slate-900 text-slate-100 p-3 rounded-lg leading-relaxed dark:bg-muted dark:text-foreground">
+                <div className="rounded-lg bg-slate-900 p-3 font-mono text-[11px] text-slate-100 leading-relaxed dark:bg-muted dark:text-foreground">
                   🔔 طلب جديد — ORVA STORE
                   <br />
                   ━━━━━━━━━━━━━━
@@ -2708,18 +2498,18 @@ export function SettingsIntegrations() {
               </div>
 
               {serverSettings?.telegram?.updatedAt && (
-                <div className="text-muted-foreground text-[10px]">
+                <div className="text-[10px] text-muted-foreground">
                   آخر تحديث: {new Date(serverSettings.telegram.updatedAt).toLocaleString("ar-DZ")}
                 </div>
               )}
             </CardContent>
-            <CardFooter className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
-              <div className="flex items-center gap-2">
+            <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"
                   onClick={handleSaveTelegram}
                   disabled={tgSaving}
-                  className="text-xs gap-1.5 h-8 bg-blue-600 hover:bg-blue-700"
+                  className="h-8 gap-1.5 bg-blue-600 text-xs hover:bg-blue-700"
                 >
                   {tgSaving ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
                   <span>حفظ إعدادات تيليجرام</span>
@@ -2729,7 +2519,7 @@ export function SettingsIntegrations() {
                   size="sm"
                   onClick={handleTestTelegram}
                   disabled={tgTesting}
-                  className="text-xs gap-1.5 h-8"
+                  className="h-8 gap-1.5 text-xs"
                 >
                   {tgTesting ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
                   <span>فحص اتصال البوت (getMe الآمن)</span>
@@ -2741,7 +2531,7 @@ export function SettingsIntegrations() {
                   size="sm"
                   onClick={handleClearTelegram}
                   disabled={tgSaving}
-                  className="text-xs text-destructive hover:text-destructive hover:bg-destructive/10 gap-1.5 h-8"
+                  className="h-8 gap-1.5 text-destructive text-xs hover:bg-destructive/10 hover:text-destructive"
                 >
                   <Trash2 className="size-3.5" />
                   <span>مسح التوكن</span>
@@ -2749,14 +2539,6 @@ export function SettingsIntegrations() {
               )}
             </CardFooter>
           </Card>
-        </TabsContent>
-
-        {/* ═══════════════════════════════════════════════════════════════════
-            TAB: TIKTOK ADS LEAD GENERATION INTEGRATION (PHASE C)
-           ═══════════════════════════════════════════════════════════════════ */}
-        <TabsContent value="tiktok" className="mt-4">
-          <TikTokAppOnboardingCard />
-          <TikTokLeadsIntegrationCard callbackParams={searchParams} onStatusChange={setTiktokStatusSummary} />
         </TabsContent>
       </Tabs>
     </div>

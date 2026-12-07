@@ -2,11 +2,11 @@ import { type NextRequest, NextResponse } from "next/server";
 
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
 import { ECOTRACK_STATUS_MAP_AR, EcoTrackClient, getCourierProviderManager, loadCourierConfig } from "@/lib/couriers";
+import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
 import { mapCourierStatusRich } from "@/lib/delivery/courier-status-mapper";
 import { computeCourierStatusBridgeUpdate } from "@/lib/delivery/status-bridge";
 import { extractWilayaCode69 } from "@/lib/geo/algeria-69";
 import { notifyOrderLifecycleStatusChange } from "@/lib/integrations/order-lifecycle-signals";
-import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 

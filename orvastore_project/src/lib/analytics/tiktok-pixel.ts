@@ -5,6 +5,8 @@
  * Default Pixel ID: DC4QJAJC77U6QF2N05JG
  */
 
+import { safeJsonForScript, sanitizePixelPages } from "@/lib/security/html-csv-sanitize";
+
 export const DEFAULT_TIKTOK_PIXEL_ID = "DC4QJAJC77U6QF2N05JG";
 export const TIKTOK_PIXEL_ID_REGEX = /^[A-Za-z0-9_-]{8,40}$/;
 
@@ -101,11 +103,10 @@ export function buildTikTokPixelHeadScript(config: TikTokPixelConfig): string {
   const cleanId = sanitizeTikTokPixelId(config.pixelId);
   if (!config.enabled || !cleanId) return "";
 
-  const scopeJson = JSON.stringify(config.scope === "selected" ? "selected" : "all");
-  const pagesJson = JSON.stringify(
-    (Array.isArray(config.pages) ? config.pages : []).map((p) => normalizePixelPathname(p)),
-  );
-  const cleanIdJson = JSON.stringify(cleanId);
+  const scopeJson = safeJsonForScript(config.scope === "selected" ? "selected" : "all");
+  const normalizedPages = Array.from(new Set(sanitizePixelPages(config.pages).map((p) => normalizePixelPathname(p))));
+  const pagesJson = safeJsonForScript(normalizedPages);
+  const cleanIdJson = safeJsonForScript(cleanId);
 
   return `
 (function () {
@@ -183,28 +184,28 @@ export function ensureTikTokPixelLoadedClient(pixelId: string): boolean {
         "revokeConsent",
         "grantConsent",
       ];
-      ttq.setAndDefer = function (target: any, method: string) {
-        target[method] = function (...args: unknown[]) {
+      ttq.setAndDefer = (target: any, method: string) => {
+        target[method] = (...args: unknown[]) => {
           target.push([method, ...args]);
         };
       };
       for (let i = 0; i < ttq.methods.length; i += 1) {
         ttq.setAndDefer(ttq, ttq.methods[i]);
       }
-      ttq.instance = function (id: string) {
+      ttq.instance = (id: string) => {
         const inst = ttq._i?.[id] || [];
         for (let n = 0; n < ttq.methods.length; n += 1) {
           ttq.setAndDefer(inst, ttq.methods[n]);
         }
         return inst;
       };
-      ttq.load = function (e: string, n?: Record<string, unknown>) {
+      ttq.load = (e: string, n?: Record<string, unknown>) => {
         const r = "https://analytics.tiktok.com/i18n/pixel/events.js";
         ttq._i = ttq._i || {};
         ttq._i[e] = [];
         ttq._i[e]._u = r;
         ttq._t = ttq._t || {};
-        ttq._t[e] = +new Date();
+        ttq._t[e] = Date.now();
         ttq._o = ttq._o || {};
         ttq._o[e] = n || {};
         const script = d.createElement("script");
@@ -243,11 +244,7 @@ export function trackTikTokPageView(): void {
   }
 }
 
-export function trackTikTokEvent(
-  eventName: string,
-  payload?: TikTokEventPayload,
-  eventId?: string,
-): void {
+export function trackTikTokEvent(eventName: string, payload?: TikTokEventPayload, eventId?: string): void {
   if (!canEmitClientEvent()) return;
   try {
     if (eventId) {
@@ -260,11 +257,7 @@ export function trackTikTokEvent(
   }
 }
 
-export function trackTikTokViewContent(params: {
-  contentId: string;
-  contentName: string;
-  priceDzd: number;
-}): void {
+export function trackTikTokViewContent(params: { contentId: string; contentName: string; priceDzd: number }): void {
   trackTikTokEvent("ViewContent", {
     content_id: params.contentId,
     content_type: "product",

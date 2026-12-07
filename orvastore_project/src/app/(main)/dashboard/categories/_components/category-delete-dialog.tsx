@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+
 import { AlertTriangle, Loader2, Trash2 } from "lucide-react";
 
 import {
@@ -39,9 +40,7 @@ export function CategoryDeleteDialog({
 
   const alternativeCategories = React.useMemo(() => {
     if (!targetCategory) return [];
-    return allCategories.filter(
-      (c) => c.id !== targetCategory.id && c.parent_id !== targetCategory.id
-    );
+    return allCategories.filter((c) => c.id !== targetCategory.id && c.parent_id !== targetCategory.id);
   }, [allCategories, targetCategory]);
 
   React.useEffect(() => {
@@ -128,9 +127,7 @@ export function CategoryDeleteDialog({
                         className="h-8 w-full rounded border bg-background px-2 text-xs"
                       >
                         {alternativeCategories.map((c) => {
-                          const parent = c.parent_id
-                            ? allCategories.find((p) => p.id === c.parent_id)?.name
-                            : null;
+                          const parent = c.parent_id ? allCategories.find((p) => p.id === c.parent_id)?.name : null;
                           return (
                             <option key={c.id} value={c.id}>
                               {parent ? `${parent} / ` : ""}
@@ -168,14 +165,11 @@ export function CategoryDeleteDialog({
           <Button
             type="button"
             variant="destructive"
-            disabled={
-              deleting ||
-              (hasConflict && resolution === "reassign" && !reassignTargetId)
-            }
+            disabled={deleting || (hasConflict && resolution === "reassign" && !reassignTargetId)}
             onClick={() =>
               void onConfirmDelete(
                 hasConflict ? resolution : "restrict",
-                hasConflict && resolution === "reassign" ? reassignTargetId : null
+                hasConflict && resolution === "reassign" ? reassignTargetId : null,
               )
             }
             className="gap-1.5"

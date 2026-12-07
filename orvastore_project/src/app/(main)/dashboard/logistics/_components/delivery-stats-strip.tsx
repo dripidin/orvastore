@@ -1,16 +1,8 @@
-"use strict";
 "use client";
 
 import * as React from "react";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
-  Package,
-  RotateCcw,
-  ShieldCheck,
-  Truck,
-} from "lucide-react";
+
+import { AlertTriangle, CheckCircle2, Clock, Package, RotateCcw, ShieldCheck, Truck } from "lucide-react";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -53,16 +45,14 @@ export function DeliveryStatsStrip({ orders }: DeliveryStatsProps) {
   }, [orders]);
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5 text-right" dir="ltr">
+    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3.5" dir="rtl">
       {/* 1. Total Orders */}
-      <Card className="border-border shadow-xs">
+      <Card className="min-w-0 border-border shadow-xs">
         <CardHeader className="p-3.5 pb-1">
           <CardDescription className="text-[11px] font-medium text-muted-foreground">
             إجمالي شحنات التوصيل
           </CardDescription>
-          <CardTitle className="text-xl font-bold font-mono text-foreground">
-            {stats.total}
-          </CardTitle>
+          <CardTitle className="text-xl font-bold font-mono text-foreground">{stats.total}</CardTitle>
         </CardHeader>
         <CardContent className="p-3.5 pt-1 text-[10px] text-muted-foreground flex items-center gap-1">
           <Package className="size-3 text-primary" />
@@ -89,9 +79,7 @@ export function DeliveryStatsStrip({ orders }: DeliveryStatsProps) {
       {/* 3. Shipped Orders */}
       <Card className="border-border shadow-xs">
         <CardHeader className="p-3.5 pb-1">
-          <CardDescription className="text-[11px] font-medium text-muted-foreground">
-            مشحونة قيد النقل
-          </CardDescription>
+          <CardDescription className="text-[11px] font-medium text-muted-foreground">مشحونة قيد النقل</CardDescription>
           <CardTitle className="text-xl font-bold font-mono text-amber-600 dark:text-amber-400">
             {stats.shipped}
           </CardTitle>
@@ -124,9 +112,7 @@ export function DeliveryStatsStrip({ orders }: DeliveryStatsProps) {
           <CardDescription className="text-[11px] font-medium text-muted-foreground">
             شحنات مرتجعة / مرفوضة
           </CardDescription>
-          <CardTitle className="text-xl font-bold font-mono text-red-600 dark:text-red-400">
-            {stats.returned}
-          </CardTitle>
+          <CardTitle className="text-xl font-bold font-mono text-red-600 dark:text-red-400">{stats.returned}</CardTitle>
         </CardHeader>
         <CardContent className="p-3.5 pt-1 text-[10px] text-muted-foreground flex items-center gap-1">
           <AlertTriangle className="size-3 text-red-500" />
@@ -137,12 +123,8 @@ export function DeliveryStatsStrip({ orders }: DeliveryStatsProps) {
       {/* 6. In Redex Courier */}
       <Card className="border-border shadow-xs">
         <CardHeader className="p-3.5 pb-1">
-          <CardDescription className="text-[11px] font-medium text-muted-foreground">
-            مسجلة لدى Redex
-          </CardDescription>
-          <CardTitle className="text-xl font-bold font-mono text-primary">
-            {stats.inRedex}
-          </CardTitle>
+          <CardDescription className="text-[11px] font-medium text-muted-foreground">مسجلة لدى Redex</CardDescription>
+          <CardTitle className="text-xl font-bold font-mono text-primary">{stats.inRedex}</CardTitle>
         </CardHeader>
         <CardContent className="p-3.5 pt-1 text-[10px] text-muted-foreground flex items-center gap-1">
           <ShieldCheck className="size-3 text-primary" />

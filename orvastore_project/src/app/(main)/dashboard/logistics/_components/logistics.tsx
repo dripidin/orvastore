@@ -113,14 +113,14 @@ export function Logistics() {
   }, []);
 
   return (
-    <div className="flex flex-col gap-6 text-right pb-10" dir="ltr">
+    <div className="flex flex-col gap-6" dir="rtl">
       {/* Header */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b pb-4">
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground flex items-center gap-2.5">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground flex items-center gap-2.5">
               <Forklift className="size-6 text-primary" />
-              <span>ORVA STORE — LOGISTICS</span>
+              <span>اللوجستيك والتوصيل (ORVA LOGISTICS)</span>
             </h1>
           </div>
           <p className="text-muted-foreground text-xs sm:text-sm">
@@ -128,7 +128,7 @@ export function Logistics() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             variant="outline"
@@ -161,7 +161,7 @@ export function Logistics() {
       {/* 2. Interactive Map & Selected Shipment Details (Section 3.2 & 3.3) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Algeria Map (8 columns on lg) */}
-        <div className="lg:col-span-8">
+        <div className="min-w-0 lg:col-span-8">
           <AlgeriaMap
             orders={orders}
             selectedWilayaCode={selectedWilayaCode}
@@ -172,7 +172,7 @@ export function Logistics() {
         </div>
 
         {/* Selected Shipment & Route Details (4 columns on lg) */}
-        <div className="lg:col-span-4 h-full min-h-[520px]">
+        <div className="min-w-0 lg:col-span-4 h-full lg:min-h-[520px]">
           <ShipmentDetailsCard
             order={selectedOrder}
             onClose={() => setSelectedOrder(null)}

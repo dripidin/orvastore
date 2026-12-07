@@ -14,8 +14,10 @@
  */
 
 import {
+  applyOrEquals,
   getDatabaseClient,
   isDatabaseConfigured,
+  sanitizeOrIdentifier,
   type Json,
   type MetaConversionEvent,
   type MetaOutboxStatus,
@@ -1027,20 +1029,20 @@ async function resolveOrderForStatusChange(
   orderId: string,
   snapshot?: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
-  const cleanId = orderId.trim().replace(/[,()]/g, "");
+  const cleanId = sanitizeOrIdentifier(orderId);
   let dbRow: Record<string, unknown> | null = null;
   const supabase = getSafeSupabaseClient();
 
   if (supabase && cleanId) {
     try {
-      const filters = [
-        `order_id.eq.${cleanId}`,
-        `order_number.eq.${cleanId}`,
-        `tracking_code.eq.${cleanId}`,
-        `redex_tracking_code.eq.${cleanId}`,
+      const pairs: Array<[string, string]> = [
+        ["order_id", cleanId],
+        ["order_number", cleanId],
+        ["tracking_code", cleanId],
+        ["redex_tracking_code", cleanId],
       ];
-      if (UUID_REGEX.test(cleanId)) filters.unshift(`id.eq.${cleanId}`);
-      const q = supabase.from("orders").select("*").or(filters.join(","));
+      if (UUID_REGEX.test(cleanId)) pairs.unshift(["id", cleanId]);
+      const q = applyOrEquals(supabase.from("orders").select("*"), pairs);
       const res = await (typeof q.limit === "function" ? q.limit(1).maybeSingle() : q.maybeSingle());
       if (res.data && typeof res.data === "object") {
         dbRow = res.data;

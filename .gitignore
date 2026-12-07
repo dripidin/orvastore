@@ -5,6 +5,8 @@ node_modules/
 # Next.js Build Outputs
 .next/
 **/.next/
+.next-dev/
+**/.next-dev/
 out/
 **/out/
 build/
@@ -25,6 +27,7 @@ scratch/
 .env
 .env.*
 .env*.local
+.mcp.json
 !.env.example
 !.env.production.example
 hostinger-media/bridge-auth.php

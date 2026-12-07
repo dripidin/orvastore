@@ -10,21 +10,20 @@
  *                                                         (never modifies checkout Telegram settings; 409 if env-locked).
  */
 
-import { NextRequest } from "next/server";
+import type { NextRequest } from "next/server";
+
 import { z } from "zod";
+
+import { extractSessionToken, SESSION_COOKIE_NAME, setAdminSessionCookie } from "@/lib/auth/admin-auth";
+import { getDatabaseClient } from "@/lib/db";
 import {
   buildTikTokAuthorizationUrl,
   disconnectTikTokAccount,
   getTikTokConfigurationReadiness,
 } from "@/lib/integrations/tiktok/oauth";
-import {
-  SESSION_COOKIE_NAME,
-  extractSessionToken,
-  setAdminSessionCookie,
-} from "@/lib/auth/admin-auth";
 import { TikTokTokenManager } from "@/lib/integrations/tiktok/token-manager";
 import { DEFAULT_ORVA_STORE_ID, TikTokApiError } from "@/lib/integrations/tiktok/types";
-import { getDatabaseClient } from "@/lib/db";
+
 import {
   clearOAuthStateCookie,
   jsonNoStore,
@@ -80,9 +79,7 @@ async function resolveTelegramOptInStatus(): Promise<PublicTikTokTelegramOptInSt
 
     if (data && typeof data === "object") {
       const integrations =
-        data.integrations && typeof data.integrations === "object"
-          ? (data.integrations as Record<string, any>)
-          : {};
+        data.integrations && typeof data.integrations === "object" ? (data.integrations as Record<string, any>) : {};
 
       if (typeof integrations.tiktok?.telegram_alerts_enabled === "boolean") {
         dbOptIn = integrations.tiktok.telegram_alerts_enabled;
@@ -187,16 +184,14 @@ async function persistTelegramOptInSetting(enabled: boolean): Promise<PublicTikT
       });
     }
   } else {
-    const { error: upsertErr } = await db
-      .from("site_settings")
-      .upsert(
-        {
-          id: 1,
-          integrations: nextIntegrations,
-          updated_at: nowIso,
-        },
-        { onConflict: "id" },
-      );
+    const { error: upsertErr } = await db.from("site_settings").upsert(
+      {
+        id: 1,
+        integrations: nextIntegrations,
+        updated_at: nowIso,
+      },
+      { onConflict: "id" },
+    );
 
     if (upsertErr) {
       throw new TikTokApiError({

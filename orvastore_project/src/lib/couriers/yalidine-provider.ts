@@ -1,5 +1,6 @@
 import { resolveCarrierWilayaCode } from "@/lib/geo/algeria-69";
 
+import { shouldAllowEnvCourierFallback } from "./credentials-store";
 import { throttledCourierFetch } from "./ecotrack-rate-limiter";
 import type {
   CourierConnectionResult,
@@ -14,6 +15,7 @@ import type {
 } from "./types";
 
 const MAX_YALIDINE_COD_DZD = 150_000;
+const OFFICIAL_YALIDINE_ORIGIN = "https://api.yalidine.app";
 
 /**
  * Yalidine Express & Guepex Provider (v1 REST API)
@@ -32,9 +34,12 @@ export class YalidineCourierProvider implements CourierProvider {
   }
 
   private resolveCreds(credentials?: Record<string, string>) {
-    const apiId = credentials?.apiId || credentials?.apiKey || process.env.YALIDINE_API_ID || "";
-    const apiToken = credentials?.apiToken || credentials?.token || process.env.YALIDINE_API_TOKEN || "";
-    return { apiId: apiId.trim(), apiToken: apiToken.trim() };
+    const baseUrl = (credentials?.baseUrl?.trim() || this.baseUrl).replace(/\/+$/, "");
+    const allowEnv = shouldAllowEnvCourierFallback(baseUrl, OFFICIAL_YALIDINE_ORIGIN, credentials);
+    const apiId = credentials?.apiId || credentials?.apiKey || (allowEnv ? process.env.YALIDINE_API_ID || "" : "");
+    const apiToken =
+      credentials?.apiToken || credentials?.token || (allowEnv ? process.env.YALIDINE_API_TOKEN || "" : "");
+    return { apiId: apiId.trim(), apiToken: apiToken.trim(), baseUrl };
   }
 
   private isSyntheticTestCred(apiId: string): boolean {
@@ -42,7 +47,7 @@ export class YalidineCourierProvider implements CourierProvider {
   }
 
   async testConnection(credentials?: Record<string, string>): Promise<CourierConnectionResult> {
-    const { apiId, apiToken } = this.resolveCreds(credentials);
+    const { apiId, apiToken, baseUrl } = this.resolveCreds(credentials);
     if (!apiId || !apiToken) {
       return { success: false, message: "Missing Yalidine API ID or Token" };
     }
@@ -55,7 +60,7 @@ export class YalidineCourierProvider implements CourierProvider {
       const start = Date.now();
       const res = await throttledCourierFetch({
         courierId: this.id,
-        url: `${this.baseUrl}/v1/wilayas/`,
+        url: `${baseUrl}/v1/wilayas/`,
         endpointLabel: "GET /v1/wilayas/ (Yalidine)",
         init: {
           method: "GET",
@@ -81,7 +86,7 @@ export class YalidineCourierProvider implements CourierProvider {
     request: CourierParcelRequest,
     credentials?: Record<string, string>,
   ): Promise<CourierParcelResponse> {
-    const { apiId, apiToken } = this.resolveCreds(credentials);
+    const { apiId, apiToken, baseUrl } = this.resolveCreds(credentials);
     if (!apiId || !apiToken) {
       return { success: false, trackingCode: "", error: "Unauthenticated Yalidine request" };
     }
@@ -132,7 +137,7 @@ export class YalidineCourierProvider implements CourierProvider {
     try {
       const res = await throttledCourierFetch({
         courierId: this.id,
-        url: `${this.baseUrl}/v1/parcels/`,
+        url: `${baseUrl}/v1/parcels/`,
         endpointLabel: "POST /v1/parcels/ (Yalidine)",
         init: {
           method: "POST",
@@ -153,7 +158,7 @@ export class YalidineCourierProvider implements CourierProvider {
           success: true,
           trackingCode: tracking,
           trackingUrl: `https://yalidine.com/suivi/?tracking=${encodeURIComponent(tracking)}`,
-          labelUrl: entry.label || `${this.baseUrl}/v1/parcels/${encodeURIComponent(tracking)}/label`,
+          labelUrl: entry.label || `${baseUrl}/v1/parcels/${encodeURIComponent(tracking)}/label`,
           routedViaMotherWilaya: resolvedWilaya.routedViaMotherWilaya,
           effectiveWilayaCode: resolvedWilaya.carrierWilayaCode,
           rawResponse: json,
@@ -171,7 +176,7 @@ export class YalidineCourierProvider implements CourierProvider {
   }
 
   async getTrackingStatus(trackingCode: string, credentials?: Record<string, string>): Promise<CourierTrackingStatus> {
-    const { apiId, apiToken } = this.resolveCreds(credentials);
+    const { apiId, apiToken, baseUrl } = this.resolveCreds(credentials);
     if (!apiId || !apiToken || this.isSyntheticTestCred(apiId)) {
       return {
         status: "DELIVERED",
@@ -183,7 +188,7 @@ export class YalidineCourierProvider implements CourierProvider {
     try {
       const res = await throttledCourierFetch({
         courierId: this.id,
-        url: `${this.baseUrl}/v1/parcels/${encodeURIComponent(trackingCode)}`,
+        url: `${baseUrl}/v1/parcels/${encodeURIComponent(trackingCode)}`,
         endpointLabel: "GET /v1/parcels/{tracking} (Yalidine)",
         init: {
           method: "GET",
@@ -209,7 +214,7 @@ export class YalidineCourierProvider implements CourierProvider {
     params?: { page?: number; startDate?: string; endDate?: string; tracking?: string },
     credentials?: Record<string, string>,
   ): Promise<{ success: boolean; orders: CourierExternalOrder[]; lastPage?: number; total?: number; error?: string }> {
-    const { apiId, apiToken } = this.resolveCreds(credentials);
+    const { apiId, apiToken, baseUrl } = this.resolveCreds(credentials);
     if (!apiId || !apiToken) {
       return { success: false, orders: [], error: "بيانات اعتماد Yalidine غير مضبوطة" };
     }
@@ -219,7 +224,7 @@ export class YalidineCourierProvider implements CourierProvider {
     try {
       const res = await throttledCourierFetch({
         courierId: this.id,
-        url: `${this.baseUrl}/v1/parcels/?${qs.toString()}`,
+        url: `${baseUrl}/v1/parcels/?${qs.toString()}`,
         endpointLabel: "GET /v1/parcels/ (Yalidine)",
         init: { method: "GET", headers: { "X-API-ID": apiId, "X-API-TOKEN": apiToken, Accept: "application/json" } },
       });
@@ -256,7 +261,7 @@ export class YalidineCourierProvider implements CourierProvider {
   }
 
   async syncConfiguration(credentials?: Record<string, string>): Promise<CourierSyncConfigResult> {
-    const { apiId, apiToken } = this.resolveCreds(credentials);
+    const { apiId, apiToken, baseUrl } = this.resolveCreds(credentials);
     if (!apiId || !apiToken) {
       return { success: false, servedWilayaIds: [], fees: [], desks: [], error: "Missing Yalidine credentials" };
     }
@@ -264,13 +269,13 @@ export class YalidineCourierProvider implements CourierProvider {
       const [feesRes, centersRes] = await Promise.all([
         throttledCourierFetch({
           courierId: this.id,
-          url: `${this.baseUrl}/v1/fees/?from_wilaya_id=7`,
+          url: `${baseUrl}/v1/fees/?from_wilaya_id=7`,
           endpointLabel: "GET /v1/fees/ (Yalidine)",
           init: { method: "GET", headers: { "X-API-ID": apiId, "X-API-TOKEN": apiToken, Accept: "application/json" } },
         }),
         throttledCourierFetch({
           courierId: this.id,
-          url: `${this.baseUrl}/v1/centers/`,
+          url: `${baseUrl}/v1/centers/`,
           endpointLabel: "GET /v1/centers/ (Yalidine)",
           init: { method: "GET", headers: { "X-API-ID": apiId, "X-API-TOKEN": apiToken, Accept: "application/json" } },
         }),

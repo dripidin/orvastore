@@ -1,11 +1,11 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { getAdminSettingsAction } from "@/app/actions/settings";
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
 import { adminListProducts } from "@/lib/catalog/server";
 import { CURATED_CATEGORY_ICONS, normalizeCategoryIconName } from "@/lib/categories/icon-registry";
 import { adminListCategories } from "@/lib/categories/server";
 import type { AiCategoryPlan } from "@/lib/categories/types";
+import { getAdminSettingsInternal } from "@/lib/settings/server";
 
 export const dynamic = "force-dynamic";
 
@@ -14,11 +14,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
   }
   try {
-    const settings = await getAdminSettingsAction();
+    const settings = await getAdminSettingsInternal();
     if (!settings.geminiAi.enabled || !settings.geminiAi.apiKey) {
       return NextResponse.json(
         { success: false, error: "فعّل Orva Agent AI وأضف مفتاح Gemini من الإعدادات أولاً." },
-        { status: 424 }
+        { status: 424 },
       );
     }
 
@@ -26,13 +26,11 @@ export async function POST(request: NextRequest) {
       mode?: "all" | "uncategorized_only" | "reorganize";
       instructions?: string;
     };
-    const mode =
-      body.mode === "uncategorized_only" || body.mode === "reorganize" ? body.mode : "all";
+    const mode = body.mode === "uncategorized_only" || body.mode === "reorganize" ? body.mode : "all";
     const instructions = typeof body.instructions === "string" ? body.instructions.trim().slice(0, 500) : "";
 
     const [products, categoryState] = await Promise.all([adminListProducts(), adminListCategories()]);
-    const targetProducts =
-      mode === "uncategorized_only" ? products.filter((p) => !p.categoryId) : products;
+    const targetProducts = mode === "uncategorized_only" ? products.filter((p) => !p.categoryId) : products;
 
     if (targetProducts.length === 0) {
       return NextResponse.json({
@@ -51,9 +49,7 @@ export async function POST(request: NextRequest) {
       name: c.name,
       slug: c.slug,
       isSubcategory: Boolean(c.parent_id),
-      parentName: c.parent_id
-        ? categoryState.categories.find((p) => p.id === c.parent_id)?.name ?? null
-        : null,
+      parentName: c.parent_id ? (categoryState.categories.find((p) => p.id === c.parent_id)?.name ?? null) : null,
       iconName: c.icon_name,
       active: c.active,
     }));
@@ -71,9 +67,7 @@ export async function POST(request: NextRequest) {
 
     const allowedIconChoices = CURATED_CATEGORY_ICONS.map((i) => i.name).join(", ");
     const model =
-      settings.geminiAi.model && settings.geminiAi.model !== "auto"
-        ? settings.geminiAi.model
-        : "gemini-2.5-flash";
+      settings.geminiAi.model && settings.geminiAi.model !== "auto" ? settings.geminiAi.model : "gemini-2.5-flash";
 
     const systemPrompt = [
       "أنت خبير تنظيم متاجر إلكترونية جزائرية لأدوات الورش والمعدات (CROWN, STARCLE PRO, إلخ).",
@@ -87,7 +81,9 @@ export async function POST(request: NextRequest) {
 
     const userPrompt = [
       `وضع التحليل: ${mode}`,
-      instructions ? `توجيهات المدير المخصصة: ${instructions}` : "لا توجد توجيهات إضافية؛ اعتمد أفضل تنظيم تجاري واضح للمشتري الجزائري.",
+      instructions
+        ? `توجيهات المدير المخصصة: ${instructions}`
+        : "لا توجد توجيهات إضافية؛ اعتمد أفضل تنظيم تجاري واضح للمشتري الجزائري.",
       `التصنيفات الموجودة حالياً:\n${JSON.stringify(existingTree)}`,
       `المنتجات المطلوب تصنيفها (${catalog.length}):\n${JSON.stringify(catalog)}`,
     ].join("\n\n");
@@ -108,7 +104,7 @@ export async function POST(request: NextRequest) {
         }),
         cache: "no-store",
         signal: AbortSignal.timeout(45_000),
-      }
+      },
     );
 
     const json = (await response.json()) as {
@@ -119,7 +115,10 @@ export async function POST(request: NextRequest) {
       throw new Error(json.error?.message || `Gemini returned HTTP ${response.status}`);
     }
 
-    const raw = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("").trim();
+    const raw = json.candidates?.[0]?.content?.parts
+      ?.map((p) => p.text ?? "")
+      .join("")
+      .trim();
     if (!raw) throw new Error("لم يرجع الوكيل مخططاً قابلاً للقراءة.");
 
     const parsed = JSON.parse(raw) as AiCategoryPlan;
@@ -147,7 +146,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       data: {
-        summary: parsed.summary || `تم تحليل ${targetProducts.length} منتج واقتراح ${normalizedCategories.length} تصنيفات رئيسية.`,
+        summary:
+          parsed.summary ||
+          `تم تحليل ${targetProducts.length} منتج واقتراح ${normalizedCategories.length} تصنيفات رئيسية.`,
         categories: normalizedCategories,
         assignments: parsed.assignments,
         productCount: targetProducts.length,
@@ -156,7 +157,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     return NextResponse.json(
       { success: false, error: error instanceof Error ? error.message : "تعذر إعداد مخطط التصنيفات" },
-      { status: 502 }
+      { status: 502 },
     );
   }
 }

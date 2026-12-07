@@ -1,3 +1,4 @@
+import { shouldAllowEnvCourierFallback } from "./credentials-store";
 import { throttledCourierFetch } from "./ecotrack-rate-limiter";
 import type {
   CourierConnectionResult,
@@ -6,6 +7,8 @@ import type {
   CourierProvider,
   CourierTrackingStatus,
 } from "./types";
+
+const OFFICIAL_MAYSTRO_ORIGIN = "https://api.maystro-delivery.com";
 
 /**
  * Maystro Delivery Provider (Algeria)
@@ -23,6 +26,18 @@ export class MaystroCourierProvider implements CourierProvider {
     this.baseUrl = (options?.baseUrl || "https://api.maystro-delivery.com").replace(/\/+$/, "");
   }
 
+  private resolveCreds(credentials?: Record<string, string>) {
+    const baseUrl = (credentials?.baseUrl?.trim() || this.baseUrl).replace(/\/+$/, "");
+    const allowEnv = shouldAllowEnvCourierFallback(baseUrl, OFFICIAL_MAYSTRO_ORIGIN, credentials);
+    const token = (
+      credentials?.token ||
+      credentials?.apiToken ||
+      credentials?.apiKey ||
+      (allowEnv ? process.env.MAYSTRO_API_TOKEN || "" : "")
+    ).trim();
+    return { token, baseUrl };
+  }
+
   private headers(token: string) {
     return {
       Authorization: `Token ${token}`,
@@ -32,7 +47,7 @@ export class MaystroCourierProvider implements CourierProvider {
   }
 
   async testConnection(credentials?: Record<string, string>): Promise<CourierConnectionResult> {
-    const token = credentials?.token || credentials?.apiToken || process.env.MAYSTRO_API_TOKEN || "";
+    const { token, baseUrl } = this.resolveCreds(credentials);
     if (!token) {
       return { success: false, message: "رمز API Token الخاص بـ Maystro غير مضبوط" };
     }
@@ -40,7 +55,7 @@ export class MaystroCourierProvider implements CourierProvider {
       const start = Date.now();
       const res = await throttledCourierFetch({
         courierId: this.id,
-        url: `${this.baseUrl}/api/shared/wilayas/`,
+        url: `${baseUrl}/api/shared/wilayas/`,
         endpointLabel: "GET /api/shared/wilayas/ (Maystro)",
         init: { method: "GET", headers: this.headers(token), signal: AbortSignal.timeout(5000) },
       });
@@ -58,14 +73,14 @@ export class MaystroCourierProvider implements CourierProvider {
     request: CourierParcelRequest,
     credentials?: Record<string, string>,
   ): Promise<CourierParcelResponse> {
-    const token = credentials?.token || credentials?.apiToken || process.env.MAYSTRO_API_TOKEN || "";
+    const { token, baseUrl } = this.resolveCreds(credentials);
     if (!token) {
       return { success: false, trackingCode: "", error: "بيانات اعتماد Maystro غير مضبوطة" };
     }
     try {
       const res = await throttledCourierFetch({
         courierId: this.id,
-        url: `${this.baseUrl}/api/stores/orders/`,
+        url: `${baseUrl}/api/stores/orders/`,
         endpointLabel: "POST /api/stores/orders/ (Maystro)",
         init: {
           method: "POST",
@@ -89,7 +104,7 @@ export class MaystroCourierProvider implements CourierProvider {
         return {
           success: true,
           trackingCode: String(tracking),
-          trackingUrl: `${this.baseUrl}/track/${encodeURIComponent(String(tracking))}`,
+          trackingUrl: `${baseUrl}/track/${encodeURIComponent(String(tracking))}`,
           rawResponse: data,
         };
       }
@@ -105,14 +120,14 @@ export class MaystroCourierProvider implements CourierProvider {
   }
 
   async getTrackingStatus(trackingCode: string, credentials?: Record<string, string>): Promise<CourierTrackingStatus> {
-    const token = credentials?.token || credentials?.apiToken || process.env.MAYSTRO_API_TOKEN || "";
+    const { token, baseUrl } = this.resolveCreds(credentials);
     if (!token) {
       return { status: "UNKNOWN", description: "بيانات اعتماد Maystro مفقودة", updatedAt: new Date().toISOString() };
     }
     try {
       const res = await throttledCourierFetch({
         courierId: this.id,
-        url: `${this.baseUrl}/api/stores/orders/${encodeURIComponent(trackingCode)}/`,
+        url: `${baseUrl}/api/stores/orders/${encodeURIComponent(trackingCode)}/`,
         endpointLabel: "GET /api/stores/orders/{id}/ (Maystro)",
         init: { method: "GET", headers: this.headers(token) },
       });

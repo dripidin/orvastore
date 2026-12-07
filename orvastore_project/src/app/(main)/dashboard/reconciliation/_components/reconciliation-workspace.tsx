@@ -2,15 +2,7 @@
 
 import * as React from "react";
 
-import {
-  AlertCircle,
-  AlertTriangle,
-  CheckCircle2,
-  FileSpreadsheet,
-  Layers,
-  Loader2,
-  RefreshCw,
-} from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, FileSpreadsheet, Layers, Loader2, RefreshCw } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -21,7 +13,7 @@ import type { ReconciledRowItem, ReconciliationRunSummary } from "@/lib/reconcil
 
 import { AiDiscrepancySummaryPanel } from "./ai-discrepancy-summary-panel";
 import { ExcelUploadMapperCard, type StagedUploadFile } from "./excel-upload-mapper-card";
-import { ReconciliationTable, type ReconciliationActionType } from "./reconciliation-table";
+import { type ReconciliationActionType, ReconciliationTable } from "./reconciliation-table";
 
 export function ReconciliationWorkspace() {
   const [couriers, setCouriers] = React.useState<any[]>([]);
@@ -214,7 +206,7 @@ export function ReconciliationWorkspace() {
     <div className="space-y-4" dir="rtl">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
+          <h1 className="text-2xl font-bold flex items-center gap-2">
             <FileSpreadsheet className="size-6 text-primary" />
             مركز مطابقة الطلبيات وشركات التوصيل (Excel &amp; API)
           </h1>
@@ -266,10 +258,7 @@ export function ReconciliationWorkspace() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold">{w.wilayaName}</span>
-                    <Badge
-                      variant={w.riskTier === "CRITICAL" ? "destructive" : "outline"}
-                      className="text-[10px]"
-                    >
+                    <Badge variant={w.riskTier === "CRITICAL" ? "destructive" : "outline"} className="text-[10px]">
                       تسليم {w.deliveryRatePct}%
                     </Badge>
                   </div>
@@ -296,7 +285,7 @@ export function ReconciliationWorkspace() {
 
       {runResult && (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
             <Card className="border-emerald-500/30">
               <CardHeader className="pb-1 pt-3 px-3">
                 <CardTitle className="text-[11px] text-muted-foreground">متطابقة ومتزامنة</CardTitle>

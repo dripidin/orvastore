@@ -126,11 +126,11 @@ export function Inventory() {
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <ChartContainer config={chartConfig} className="mx-auto h-30 w-full">
+        <ChartContainer config={chartConfig} className="mx-auto h-36 w-full">
           <PieChart>
             <Pie
               cx="50%"
-              cy="100%"
+              cy="86%"
               cornerRadius={6}
               data={gaugeSegments}
               dataKey="value"
@@ -150,11 +150,11 @@ export function Inventory() {
                         <tspan
                           className="fill-foreground font-medium text-2xl tabular-nums"
                           x={viewBox.cx}
-                          y={(viewBox.cy || 0) + 22}
+                          y={(viewBox.cy || 0) - 24}
                         >
                           {isLoading ? "…" : `${availablePercent}%`}
                         </tspan>
-                        <tspan className="fill-muted-foreground text-xs" x={viewBox.cx} y={(viewBox.cy || 0) + 38}>
+                        <tspan className="fill-muted-foreground text-xs" x={viewBox.cx} y={(viewBox.cy || 0) - 6}>
                           Available
                         </tspan>
                       </text>

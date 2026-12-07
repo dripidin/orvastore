@@ -34,7 +34,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
-import { type CourierPreTemplateSettings, loadCourierPreTemplate, saveCourierPreTemplate } from "@/lib/couriers/courier-catalog";
+import {
+  type CourierPreTemplateSettings,
+  loadCourierPreTemplate,
+  saveCourierPreTemplate,
+} from "@/lib/couriers/courier-catalog";
 import { orvaFetch } from "@/lib/orva-api";
 import { getOrdersRepository } from "@/lib/repository/orders-repository-factory";
 
@@ -117,7 +121,14 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
           }
         : null,
     );
-  }, [order.id, order.in_redex, order.redex_tracking_code, order.deliveryType, order.courierName, template.defaultDeliveryType]);
+  }, [
+    order.id,
+    order.in_redex,
+    order.redex_tracking_code,
+    order.deliveryType,
+    order.courierName,
+    template.defaultDeliveryType,
+  ]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -138,9 +149,7 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
         setConfiguredCouriers(ready);
         if (ready.length > 0) {
           const preferred =
-            ready.find((c) => c.id === template.defaultCourierId) ||
-            ready.find((c) => c.isDefault) ||
-            ready[0];
+            ready.find((c) => c.id === template.defaultCourierId) || ready.find((c) => c.isDefault) || ready[0];
           setSelectedCourierId(preferred.id);
         }
       })
@@ -291,7 +300,8 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="w-[calc(100vw-1rem)] max-w-lg max-h-[92dvh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 text-right"
+        size="lg"
+        className="max-h-[92dvh] overflow-y-auto overflow-x-hidden p-5 sm:p-6 text-right"
         dir="rtl"
       >
         <DialogHeader className="gap-1 border-b pb-3 text-right">
@@ -301,9 +311,7 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
                 <Truck className="size-5" />
               </div>
               <div className="min-w-0">
-                <DialogTitle className="text-sm sm:text-base font-bold truncate">
-                  إرسال الطلب لشركة التوصيل
-                </DialogTitle>
+                <DialogTitle className="text-sm sm:text-base font-bold truncate">إرسال الطلب لشركة التوصيل</DialogTitle>
                 <DialogDescription className="text-[11px] sm:text-xs text-muted-foreground">
                   اختر إحدى الشركات المهيأة في النظام وأرسل الطرد مباشرة
                 </DialogDescription>
@@ -379,7 +387,10 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
                   </span>
                 </div>
               </div>
-              <Badge variant="secondary" className="bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px]">
+              <Badge
+                variant="secondary"
+                className="bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px]"
+              >
                 {order.status === "redex_station" || order.carrier_status === "vers_station"
                   ? "في المحطة"
                   : "جاهز للإرسال"}
@@ -444,13 +455,21 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
                   {couriersLoadError || "لا توجد شركة توصيل مهيأة بمفاتيح API حالياً. قم بضبطها من صفحة الإعدادات."}
                 </span>
               </div>
-              <Button nativeButton={false} render={<Link href="/dashboard/settings" />} size="xs" variant="outline" className="shrink-0 gap-1">
+              <Button
+                nativeButton={false}
+                render={<Link href="/dashboard/settings" />}
+                size="xs"
+                variant="outline"
+                className="shrink-0 gap-1"
+              >
                 <Settings className="size-3" />
                 <span>الإعدادات</span>
               </Button>
             </div>
           ) : (
-            <div className={`grid gap-2 ${configuredCouriers.length > 1 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1"}`}>
+            <div
+              className={`grid gap-2 ${configuredCouriers.length > 1 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1"}`}
+            >
               {configuredCouriers.map((c) => {
                 const active = selectedCourier?.id === c.id;
                 return (
@@ -565,7 +584,7 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
       </DialogContent>
 
       <Dialog open={askStationOpen} onOpenChange={setAskStationOpen}>
-        <DialogContent className="w-[calc(100vw-2rem)] sm:max-w-sm text-right" dir="rtl">
+        <DialogContent size="sm" className="text-right" dir="rtl">
           <DialogHeader className="text-right">
             <DialogTitle className="text-sm font-bold">هل تريد تحويل الشحنة للمحطة مباشرة؟</DialogTitle>
             <DialogDescription className="text-xs">

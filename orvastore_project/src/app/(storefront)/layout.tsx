@@ -42,6 +42,9 @@ export default async function StorefrontLayout({ children }: { children: React.R
   };
   let tiktokPixel = fallbackSettingsStore.tiktokPixel;
   let storeLogoUrl = OFFICIAL_STORE_LOGO_URL;
+  let brandName = "ORVA Store";
+  let storeLanguage: "ar" | "fr" | "en" = "ar";
+  let languageMode: "fixed" | "device" = "fixed";
 
   try {
     const settings = await getAdminSettingsAction();
@@ -65,6 +68,9 @@ export default async function StorefrontLayout({ children }: { children: React.R
       tiktokPixel = settings.tiktokPixel;
     }
     storeLogoUrl = normalizeStoreLogoUrl(settings.store.logoUrl);
+    brandName = settings.store.brandName || brandName;
+    storeLanguage = settings.store.language || "ar";
+    languageMode = settings.store.languageMode || "fixed";
   } catch {
     // Keep env fallback when settings DB is unavailable
   }
@@ -74,10 +80,6 @@ export default async function StorefrontLayout({ children }: { children: React.R
       dir="rtl"
       lang="ar"
       className="flex min-h-screen flex-col overflow-x-clip bg-[#F8FAFC] font-sans text-slate-900 antialiased selection:bg-amber-200 selection:text-amber-950"
-      style={{
-        fontFamily:
-          "var(--font-thmanyah), var(--font-geist), var(--font-tajawal), system-ui, -apple-system, 'Segoe UI', sans-serif",
-      }}
     >
       <MetaPixel
         pixelId={metaPixel.pixelId}
@@ -93,11 +95,23 @@ export default async function StorefrontLayout({ children }: { children: React.R
         pages={tiktokPixel.pages}
       />
       <WebMcpProvider products={navProducts} />
-      <StorefrontDirectionSync />
-      <TopNoticeBar />
-      <StorefrontHeader products={bestSellers} logoUrl={storeLogoUrl} />
+      <StorefrontDirectionSync language={storeLanguage} languageMode={languageMode} />
+      <TopNoticeBar language={storeLanguage} languageMode={languageMode} />
+      <StorefrontHeader
+        products={bestSellers}
+        logoUrl={storeLogoUrl}
+        brandName={brandName}
+        language={storeLanguage}
+        languageMode={languageMode}
+      />
       <main className="w-full min-w-0 flex-1">{children}</main>
-      <StorefrontFooter products={navProducts} logoUrl={storeLogoUrl} />
+      <StorefrontFooter
+        products={navProducts}
+        logoUrl={storeLogoUrl}
+        brandName={brandName}
+        language={storeLanguage}
+        languageMode={languageMode}
+      />
     </div>
   );
 }

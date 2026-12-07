@@ -22,10 +22,7 @@ export async function POST(request: NextRequest) {
       items.length === 0 ||
       items.length > 500 ||
       items.some(
-        (i) =>
-          !UUID.test(i.id ?? "") ||
-          typeof i.displayOrder !== "number" ||
-          !Number.isFinite(i.displayOrder)
+        (i) => !UUID.test(i.id ?? "") || typeof i.displayOrder !== "number" || !Number.isFinite(i.displayOrder),
       )
     ) {
       return NextResponse.json({ success: false, error: "بيانات إعادة الترتيب غير صالحة." }, { status: 400 });
@@ -36,14 +33,14 @@ export async function POST(request: NextRequest) {
         id: String(i.id),
         displayOrder: Number(i.displayOrder),
         parentId: i.parentId === undefined ? undefined : i.parentId || null,
-      }))
+      })),
     );
 
     return NextResponse.json({ success: true, count: items.length });
   } catch (error) {
     return NextResponse.json(
       { success: false, error: error instanceof Error ? error.message : "تعذر حفظ ترتيب التصنيفات." },
-      { status: 400 }
+      { status: 400 },
     );
   }
 }

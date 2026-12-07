@@ -74,6 +74,12 @@ export const sidebarItems: NavGroup[] = [
         icon: ShoppingBag,
       },
       {
+        id: "confirm-team",
+        title: "Confirmation Team",
+        url: "/dashboard/confirm",
+        icon: ShoppingBag,
+      },
+      {
         id: "spams",
         title: "Spams",
         url: "/dashboard/spams",

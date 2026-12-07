@@ -55,15 +55,13 @@ export const DialogOverlay = (props: DialogPrimitive.Backdrop.Props) => {
 
 export const dialogContentVariants = tv({
   base: [
-    "bg-popover text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 ring-foreground/10 grid gap-4 rounded-xl p-4 text-sm ring-1 duration-100 sm:max-w-sm relative z-50 row-start-2 min-h-min w-full max-w-full outline-none",
+    "bg-popover text-popover-foreground font-arabic data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 ring-foreground/10 relative z-50 row-start-2 grid min-h-0 w-[calc(100vw-1.5rem)] max-h-[92dvh] max-w-full gap-4 overflow-x-hidden rounded-xl p-5 text-sm ring-1 duration-100 outline-none sm:w-full sm:p-6",
   ],
-  defaultVariants: {
-    size: "md",
-  },
   variants: {
     bottomStickOnMobile: {
       true: [
-        "max-sm:max-h-[calc(100svh-3rem)]",
+        "max-sm:max-h-[calc(100svh-2.5rem)]",
+        "max-sm:w-full",
         "max-sm:max-w-none",
         "max-sm:rounded-none max-sm:rounded-t-2xl max-sm:border-x-0 max-sm:border-t max-sm:border-b-0",
         "max-sm:opacity-[calc(1-min(var(--nested-dialogs),1))]",
@@ -112,27 +110,29 @@ export const DialogContent = (props: DialogContentProps) => {
     showCloseButton = true,
     bottomStickOnMobile = true,
     positionerClassName,
-    size = "md",
+    size,
     className,
     children,
     ...rest
   } = props;
   const inPreview = usePreviewFrame();
+  const hasExplicitMaxWidth = typeof className === "string" && /\bmax-w-/.test(className);
+  const resolvedSize = size ?? (hasExplicitMaxWidth ? undefined : "md");
   return (
     <DialogPortal>
       <DialogOverlay />
       <div
         className={cn(
-          "z-50 grid grid-rows-[1fr_auto_1fr] justify-items-center p-4",
+          "z-50 grid grid-rows-[1fr_auto_1fr] justify-items-center overflow-y-auto p-3 sm:p-6",
           inPreview ? "absolute inset-0 h-full w-full" : "fixed inset-0 h-svh w-screen",
-          bottomStickOnMobile && "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12",
+          bottomStickOnMobile && "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-10",
           positionerClassName
         )}
         data-slot="dialog-positioner"
       >
         <DialogPrimitive.Popup
           className={cn(
-            dialogContentVariants({ bottomStickOnMobile, size }),
+            dialogContentVariants({ bottomStickOnMobile, size: resolvedSize }),
             className
           )}
           data-slot="dialog-content"
@@ -143,7 +143,7 @@ export const DialogContent = (props: DialogContentProps) => {
             <DialogClose
               render={
                 <Button
-                  className="absolute top-2 end-2 absolute!"
+                  className="absolute top-3 end-3 absolute!"
                   size="icon-sm"
                   variant="ghost"
                 />
@@ -174,7 +174,7 @@ export const DialogHeader = (props: DialogHeaderProps) => {
   const { className, title, description, children, ...rest } = props;
   return (
     <div
-      className={cn("gap-2 flex flex-col", className)}
+      className={cn("flex flex-col gap-2 pe-8", className)}
       data-slot="dialog-header"
       {...rest}
     >
@@ -228,7 +228,7 @@ export const DialogFooter = (props: DialogFooterProps) => {
   return (
     <div
       className={cn(
-        "bg-muted/50 -mx-4 -mb-4 rounded-b-xl border-t p-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+        "bg-muted/50 -mx-5 -mb-5 sm:-mx-6 sm:-mb-6 rounded-b-xl border-t px-5 py-4 sm:px-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
         className
       )}
       data-slot="dialog-footer"

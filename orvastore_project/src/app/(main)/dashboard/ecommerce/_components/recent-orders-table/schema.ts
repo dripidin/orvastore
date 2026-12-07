@@ -9,6 +9,7 @@ export const orderFilters = [
   "Returned",
   "Cancelled",
   "Switched Only",
+  "Converted",
   "Risk",
 ] as const;
 
@@ -123,6 +124,7 @@ export function matchesOrderFilter(
     | "redex_tracking_id"
     | "carrier_status"
     | "isSwitched"
+    | "conversionArchived"
     | "riskScore"
     | "riskLevel"
     | "riskDecision"
@@ -130,6 +132,11 @@ export function matchesOrderFilter(
   >,
   filter: OrderFilter | "Redex Station",
 ): boolean {
+  if (filter === "Converted") {
+    return Boolean(order.conversionArchived);
+  }
+  if (order.conversionArchived) return false;
+
   if (!filter || filter === "All") return true;
 
   const s = (order.status || "").trim().toLowerCase();
@@ -213,6 +220,7 @@ export type OrderRow = {
   remarks?: any[];
   conversions: ConversionEvent[];
   isSwitched: boolean;
+  conversionArchived?: boolean;
   conversionCount: number;
   isSpam?: boolean;
   riskScore: number;

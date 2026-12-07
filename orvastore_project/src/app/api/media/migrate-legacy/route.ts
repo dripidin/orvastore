@@ -1,7 +1,7 @@
-import path from "node:path";
 import { type NextRequest, NextResponse } from "next/server";
 
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
+import { getDatabaseClient } from "@/lib/db";
 import {
   buildMediaPublicUrl,
   listMediaAssets,
@@ -10,7 +10,8 @@ import {
   uploadMediaBuffer,
 } from "@/lib/media/hostinger-media";
 import { rewriteMediaUrlReferences } from "@/lib/media/usage-scanner";
-import { getDatabaseClient } from "@/lib/db";
+
+import path from "node:path";
 
 export const dynamic = "force-dynamic";
 
@@ -89,9 +90,7 @@ async function scanLegacyMediaState(supabase: any): Promise<LegacyMediaScanState
   const seenProductIds = new Set<string>();
 
   // 1. Products table
-  const { data: products, error: productsError } = await supabase
-    .from("products")
-    .select("id, name, slug, metadata");
+  const { data: products, error: productsError } = await supabase.from("products").select("id, name, slug, metadata");
   if (productsError) {
     throw new Error(`تعذر فحص جدول المنتجات: ${productsError.message}`);
   }
@@ -171,7 +170,7 @@ function toPublicPayload(state: LegacyMediaScanState) {
 async function checkHostingerAssetExists(
   candidateUrl: string,
   folder: MediaFolder,
-  filename: string
+  filename: string,
 ): Promise<boolean> {
   if (/^https?:\/\//i.test(candidateUrl)) {
     try {
@@ -209,7 +208,7 @@ export async function GET(request: NextRequest) {
         success: false,
         error: err instanceof Error ? err.message : "تعذر فحص روابط الوسائط القديمة.",
       },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
@@ -311,7 +310,7 @@ export async function POST(request: NextRequest) {
         success: false,
         error: err instanceof Error ? err.message : "فشل ترحيل الصور القديمة.",
       },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

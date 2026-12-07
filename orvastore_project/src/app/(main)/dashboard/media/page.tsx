@@ -1,7 +1,9 @@
 "use client";
 
 import * as React from "react";
+
 import Link from "next/link";
+
 import {
   AlertTriangle,
   Check,
@@ -29,14 +31,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
@@ -88,12 +83,7 @@ function formatBytes(bytes: number): string {
 }
 
 function getAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
-  const headers: Record<string, string> = { ...extra };
-  if (typeof window !== "undefined") {
-    const token = localStorage.getItem("orva_admin_token");
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-  }
-  return headers;
+  return { ...extra };
 }
 
 export default function MediaLibraryPage() {
@@ -185,9 +175,7 @@ export default function MediaLibraryPage() {
         setWebpQuality(Number(s.webpQuality) || 0.85);
       }
       setSelected((prev) =>
-        prev
-          ? nextItems.find((x) => x.folder === prev.folder && x.filename === prev.filename) ?? null
-          : null
+        prev ? (nextItems.find((x) => x.folder === prev.folder && x.filename === prev.filename) ?? null) : null,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "تعذر الاتصال بخادم الوسائط.");
@@ -238,7 +226,7 @@ export default function MediaLibraryPage() {
     if (
       typeof window !== "undefined" &&
       !window.confirm(
-        "هل أنت متأكد من حذف الملفات المؤرشفة في سلة Supabase product-images؟ (تأكد من أن جميع الصور تعمل الآن من Hostinger)"
+        "هل أنت متأكد من حذف الملفات المؤرشفة في سلة Supabase product-images؟ (تأكد من أن جميع الصور تعمل الآن من Hostinger)",
       )
     ) {
       return;
@@ -339,7 +327,7 @@ export default function MediaLibraryPage() {
 
         if (prepared.file.size > maxBytes) {
           throw new Error(
-            `حجم الملف «${prepared.file.name}» (${formatBytes(prepared.file.size)}) يتجاوز الحد الأقصى المضبوط (${maxUploadSizeMb} MB).`
+            `حجم الملف «${prepared.file.name}» (${formatBytes(prepared.file.size)}) يتجاوز الحد الأقصى المضبوط (${maxUploadSizeMb} MB).`,
           );
         }
         form.append("files", prepared.file, prepared.file.name);
@@ -358,9 +346,7 @@ export default function MediaLibraryPage() {
 
       const count = Array.isArray(json.items) ? json.items.length : 1;
       const savedPct =
-        totalOriginal > totalFinal
-          ? Math.round(((totalOriginal - totalFinal) / totalOriginal) * 100)
-          : 0;
+        totalOriginal > totalFinal ? Math.round(((totalOriginal - totalFinal) / totalOriginal) * 100) : 0;
       const msg =
         savedPct > 0
           ? `تم رفع ${count} ملف بنجاح إلى ${uploadFolder}/ مع توفير ${savedPct}% عبر ضغط WebP (${formatBytes(totalOriginal)} → ${formatBytes(totalFinal)}).`
@@ -518,20 +504,24 @@ export default function MediaLibraryPage() {
   const selectedExt = selected?.filename.match(/(\.[a-z0-9]+)$/i)?.[1] ?? "";
 
   return (
-    <main className="space-y-6" dir="rtl">
+    <div className="space-y-6" dir="rtl">
       {/* Header */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
+          <h1 className="flex items-center gap-2 text-2xl font-extrabold sm:text-3xl">
             <FolderOpen className="size-7 text-primary" />
             مكتبة وسائط ORVA Store
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            إدارة مركزية للصور على Hostinger ({publicBaseUrl}) — مقاسات بكسل غير مقيدة، تحكم بالاسم، كشف أماكن الاستخدام، وحماية من استهلاك Supabase Egress.
+            إدارة مركزية للصور على Hostinger ({publicBaseUrl}) — مقاسات بكسل غير مقيدة، تحكم بالاسم، كشف أماكن
+            الاستخدام، وحماية من استهلاك Supabase Egress.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline" className="gap-1.5 border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+          <Badge
+            variant="outline"
+            className="gap-1.5 border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+          >
             <Server className="size-3.5" />
             {provider === "hostinger-fs"
               ? "متصل بقرص Hostinger مباشرة"
@@ -539,7 +529,14 @@ export default function MediaLibraryPage() {
                 ? "متصل بجسر Hostinger HTTPS"
                 : "وضع التطوير المحلي"}
           </Badge>
-          <Button type="button" variant="outline" size="sm" onClick={() => void loadMedia()} disabled={loading} className="gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void loadMedia()}
+            disabled={loading}
+            className="gap-1.5"
+          >
             <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
             تحديث
           </Button>
@@ -552,7 +549,8 @@ export default function MediaLibraryPage() {
           <AlertTriangle className="size-4 text-amber-600" />
           <AlertTitle className="flex flex-wrap items-center justify-between gap-2 font-bold">
             <span>
-              تنبيه: تم رصد {legacyStatus.legacyUrlCount} رابط صور قديم في قاعدة البيانات ما زال يستهلك Supabase Cached Egress
+              تنبيه: تم رصد {legacyStatus.legacyUrlCount} رابط صور قديم في قاعدة البيانات ما زال يستهلك Supabase Cached
+              Egress
             </span>
             <Button
               type="button"
@@ -566,7 +564,8 @@ export default function MediaLibraryPage() {
             </Button>
           </AlertTitle>
           <AlertDescription className="mt-1 text-xs leading-relaxed">
-            سيتم نسخ الصور إلى {publicBaseUrl}/products/ وتحديث روابط المنتجات تلقائياً بنقرة واحدة بدون حذف الملفات من Supabase حتى تتأكد بنفسك.
+            سيتم نسخ الصور إلى {publicBaseUrl}/products/ وتحديث روابط المنتجات تلقائياً بنقرة واحدة بدون حذف الملفات من
+            Supabase حتى تتأكد بنفسك.
             {legacyStatus.affectedProducts.length > 0 && (
               <span className="mt-1 block font-medium">
                 المنتجات المتأثرة: {legacyStatus.affectedProducts.map((p) => p.name).join("، ")}
@@ -596,7 +595,8 @@ export default function MediaLibraryPage() {
             )}
           </AlertTitle>
           <AlertDescription className="mt-1 text-xs">
-            توجد {legacyStatus.bucketObjectCount} ملفات مؤرشفة في سلة product-images القديمة كنسخة أمان؛ لا تستهلك أي Egress طالما لم تعد مستخدمة ويمكنك تنظيفها متى أردت.
+            توجد {legacyStatus.bucketObjectCount} ملفات مؤرشفة في سلة product-images القديمة كنسخة أمان؛ لا تستهلك أي
+            Egress طالما لم تعد مستخدمة ويمكنك تنظيفها متى أردت.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -636,11 +636,12 @@ export default function MediaLibraryPage() {
       {/* Settings Ladder (4MB – 100MB) + Upload Box */}
       <section className="grid gap-6 lg:grid-cols-12">
         {/* Settings Card */}
-        <Card className="lg:col-span-5">
+        <Card className="min-w-0 lg:col-span-5">
           <CardHeader className="pb-3">
             <CardTitle className="text-base font-bold">تخصيص حجم الرفع والضغط (Admin Media Rules)</CardTitle>
             <CardDescription className="text-xs">
-              المقاسات (العرض × الارتفاع) غير مقيدة تماماً. تحكّم فقط بالحد الأقصى لحجم الملف من 4 إلى 100 ميغابايت واحفظ التغيير.
+              المقاسات (العرض × الارتفاع) غير مقيدة تماماً. تحكّم فقط بالحد الأقصى لحجم الملف من 4 إلى 100 ميغابايت واحفظ
+              التغيير.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
@@ -694,9 +695,9 @@ export default function MediaLibraryPage() {
             </div>
 
             {webpCompressionEnabled && (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-2 text-xs">
                 <span className="text-muted-foreground">جودة ضغط WebP:</span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {[
                     { label: "اقتصادي (75%)", val: 0.75 },
                     { label: "متوازن (85%)", val: 0.85 },
@@ -716,7 +717,12 @@ export default function MediaLibraryPage() {
               </div>
             )}
 
-            <Button type="button" onClick={() => void handleSaveSettings()} disabled={savingSettings} className="w-full gap-1.5">
+            <Button
+              type="button"
+              onClick={() => void handleSaveSettings()}
+              disabled={savingSettings}
+              className="w-full gap-1.5"
+            >
               {savingSettings ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
               {savingSettings ? "جارٍ الحفظ في قاعدة البيانات..." : "حفظ إعدادات الحجم والضغط"}
             </Button>
@@ -724,7 +730,7 @@ export default function MediaLibraryPage() {
         </Card>
 
         {/* Upload Zone Card */}
-        <Card className="lg:col-span-7">
+        <Card className="min-w-0 lg:col-span-7">
           <CardHeader className="pb-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -733,7 +739,7 @@ export default function MediaLibraryPage() {
                   صيغ مدعومة: JPG, PNG, WebP, GIF, AVIF · مقاسات حرة · حتى {maxUploadSizeMb} MB للملف.
                 </CardDescription>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <Button
                   type="button"
                   size="xs"
@@ -774,7 +780,9 @@ export default function MediaLibraryPage() {
                 {uploading ? <Loader2 className="size-6 animate-spin" /> : <Upload className="size-6" />}
               </div>
               <p className="text-sm font-semibold">
-                {uploading ? "جارٍ معالجة ورفع الصور إلى media.orva-store.com..." : "اسحب الصور وأفلتها هنا، أو اضغط للاختيار"}
+                {uploading
+                  ? "جارٍ معالجة ورفع الصور إلى media.orva-store.com..."
+                  : "اسحب الصور وأفلتها هنا، أو اضغط للاختيار"}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {webpCompressionEnabled
@@ -814,12 +822,12 @@ export default function MediaLibraryPage() {
         <CardHeader className="border-b pb-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="relative min-w-[220px] flex-1">
-              <Search className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Search className="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="ابحث باسم الصورة أو اسم المنتج المستخدمة فيه..."
-                className="pr-9 text-xs"
+                className="ps-9 text-xs"
               />
             </div>
 
@@ -896,7 +904,11 @@ export default function MediaLibraryPage() {
                 >
                   <div className="relative aspect-square w-full overflow-hidden bg-muted/40">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={item.url} alt={item.filename} className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+                    <img
+                      src={item.url}
+                      alt={item.filename}
+                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                    />
                     <Badge className="absolute top-2 right-2 bg-background/90 text-[10px] text-foreground backdrop-blur">
                       {item.folder}
                     </Badge>
@@ -911,13 +923,19 @@ export default function MediaLibraryPage() {
                   </div>
 
                   <div className="space-y-1.5 p-3">
-                    <div className="truncate font-mono text-xs font-bold text-foreground" dir="ltr" title={item.filename}>
+                    <div
+                      className="truncate font-mono text-xs font-bold text-foreground"
+                      dir="ltr"
+                      title={item.filename}
+                    >
                       {item.filename}
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                       <span>{formatBytes(item.sizeBytes)}</span>
                       <span dir="ltr">
-                        {item.width && item.height ? `${item.width} × ${item.height} px` : item.mimeType.replace("image/", "").toUpperCase()}
+                        {item.width && item.height
+                          ? `${item.width} × ${item.height} px`
+                          : item.mimeType.replace("image/", "").toUpperCase()}
                       </span>
                     </div>
                   </div>
@@ -933,8 +951,8 @@ export default function MediaLibraryPage() {
         <SheetContent side="left" className="flex w-[95vw] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg" dir="rtl">
           {selected && (
             <>
-              <SheetHeader className="border-b bg-muted/30 px-5 py-4 text-right">
-                <SheetTitle className="truncate pl-6 font-mono text-sm font-bold" dir="ltr">
+              <SheetHeader className="border-b bg-muted/30 px-5 py-4 text-start">
+                <SheetTitle className="truncate pe-8 font-mono text-sm font-bold" dir="ltr">
                   {selected.filename}
                 </SheetTitle>
                 <SheetDescription className="text-xs">
@@ -947,14 +965,24 @@ export default function MediaLibraryPage() {
                 <div className="overflow-hidden rounded-xl border bg-muted/30">
                   <div className="relative flex max-h-64 items-center justify-center p-2">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={selected.url} alt={selected.filename} className="max-h-60 w-auto rounded object-contain" />
+                    <img
+                      src={selected.url}
+                      alt={selected.filename}
+                      className="max-h-60 w-auto rounded object-contain"
+                    />
                   </div>
                   <div className="flex items-center justify-between gap-2 border-t bg-background px-3 py-2">
                     <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground" dir="ltr">
                       {selected.url}
                     </span>
                     <div className="flex shrink-0 items-center gap-1">
-                      <Button type="button" size="xs" variant="outline" onClick={() => void copyUrl(selected.url)} className="gap-1">
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        onClick={() => void copyUrl(selected.url)}
+                        className="gap-1"
+                      >
                         {copiedUrl ? <Check className="size-3 text-emerald-600" /> : <Copy className="size-3" />}
                         نسخ
                       </Button>
@@ -1031,7 +1059,9 @@ export default function MediaLibraryPage() {
                     size="sm"
                     variant="outline"
                     onClick={() => void handleRename()}
-                    disabled={renaming || !renameStem.trim() || `${renameStem.trim()}${selectedExt}` === selected.filename}
+                    disabled={
+                      renaming || !renameStem.trim() || `${renameStem.trim()}${selectedExt}` === selected.filename
+                    }
                     className="w-full gap-1.5"
                   >
                     {renaming ? <Loader2 className="size-3.5 animate-spin" /> : <Pencil className="size-3.5" />}
@@ -1084,9 +1114,10 @@ export default function MediaLibraryPage() {
                     <AlertTitle className="text-xs font-bold">تحذير: الصورة مستخدمة حالياً!</AlertTitle>
                     <AlertDescription className="space-y-2 text-[11px]">
                       <p>
-                        هذه الصورة مرتبطة بـ {deleteConflictUsages.length} موضع في المتجر. الحذف الإجباري سيمسح الملف من Hostinger ويفك ارتباطها من تلك المواضع.
+                        هذه الصورة مرتبطة بـ {deleteConflictUsages.length} موضع في المتجر. الحذف الإجباري سيمسح الملف من
+                        Hostinger ويفك ارتباطها من تلك المواضع.
                       </p>
-                      <div className="flex items-center gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
                         <Button
                           type="button"
                           size="xs"
@@ -1096,12 +1127,7 @@ export default function MediaLibraryPage() {
                         >
                           {deleting ? "جارٍ الحذف..." : "تأكيد الحذف وفك الارتباط"}
                         </Button>
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          onClick={() => setDeleteConflictUsages(null)}
-                        >
+                        <Button type="button" size="xs" variant="outline" onClick={() => setDeleteConflictUsages(null)}>
                           تراجع
                         </Button>
                       </div>
@@ -1127,6 +1153,6 @@ export default function MediaLibraryPage() {
           )}
         </SheetContent>
       </Sheet>
-    </main>
+    </div>
   );
 }

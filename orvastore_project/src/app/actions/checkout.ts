@@ -1,27 +1,27 @@
-'use server';
+"use server";
 
-import { getAdminSettingsAction } from '@/app/actions/settings';
-import { evaluateWilayaRiskForCheckout } from '@/lib/analytics/wilaya-risk-guardrails';
-import { onOrderCreatedMetaCapi } from '@/lib/integrations/meta/capi-service';
-import type { OrderRiskAssessment } from '@/lib/risk/contracts';
-import { evaluateOrderRiskForCheckout, updateCustomerRiskReputation } from '@/lib/risk/order-risk-engine';
+import { evaluateWilayaRiskForCheckout } from "@/lib/analytics/wilaya-risk-guardrails";
+import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
+import { onOrderCreatedMetaCapi } from "@/lib/integrations/meta/capi-service";
 import {
-  FallbackOrderRecord,
-  fallbackOrdersStore,
+  type FallbackOrderRecord,
   generateOrderNumber,
   getStoredFallbackOrders,
   saveFallbackOrder,
-} from '@/lib/orders-store';
-import { computeCanonicalPayloadHash } from '@/lib/payload-hash';
-import { getDatabaseClient, isDatabaseConfigured } from '@/lib/db';
+} from "@/lib/orders-store";
+import { computeCanonicalPayloadHash } from "@/lib/payload-hash";
+import type { OrderRiskAssessment } from "@/lib/risk/contracts";
+import { evaluateOrderRiskForCheckout, updateCustomerRiskReputation } from "@/lib/risk/order-risk-engine";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
+import { getAdminSettingsInternal } from "@/lib/settings/server";
 import {
-  CodOrderResult,
-  CodOrderSubmission,
+  type CodOrderResult,
+  type CodOrderSubmission,
   codOrderSubmissionSchema,
   normalizeAlgerianPhone,
-} from '@/lib/types/checkout';
+} from "@/lib/types/checkout";
 
-import crypto from 'node:crypto';
+import crypto from "node:crypto";
 
 export type { FallbackOrderRecord };
 
@@ -36,12 +36,12 @@ interface PackNotificationMeta {
 function getPackNotificationMeta(
   packId: string | undefined,
   productName: string,
-  productPrice: number
+  productPrice: number,
 ): PackNotificationMeta {
   const priceFormatted = productPrice.toLocaleString();
-  const cleanPack = (packId || '').toUpperCase().trim();
+  const cleanPack = (packId ?? "").toUpperCase().trim();
 
-  if (cleanPack === 'PACK1') {
+  if (cleanPack === "PACK1") {
     return {
       headerTitle: `عرض 4 في 1 المتكامل (PACK 4EN1 — ${priceFormatted} د.ج)`,
       packDisplayName: `عرض 4 في 1 المتكامل (PACK 4EN1)`,
@@ -49,7 +49,7 @@ function getPackNotificationMeta(
     };
   }
 
-  if (cleanPack === 'PACK2') {
+  if (cleanPack === "PACK2") {
     return {
       headerTitle: `عرض 5 في 1 الفاخر (PACK 5EN1 — ${priceFormatted} د.ج)`,
       packDisplayName: `عرض 5 في 1 الفاخر (PACK 5EN1)`,
@@ -57,7 +57,7 @@ function getPackNotificationMeta(
     };
   }
 
-  if (cleanPack === 'PACK3') {
+  if (cleanPack === "PACK3") {
     return {
       headerTitle: `عرض ماكينة اللحام والورشة (PACK 3 — ${priceFormatted} د.ج)`,
       packDisplayName: `عرض ماكينة اللحام والورشة (PACK 3)`,
@@ -68,7 +68,7 @@ function getPackNotificationMeta(
   return {
     headerTitle: `${productName} (${priceFormatted} د.ج)`,
     packDisplayName: productName,
-    packContents: '',
+    packContents: "",
   };
 }
 
@@ -92,21 +92,21 @@ async function triggerTelegramAlert(params: {
   wilayaWarningLine?: string | null;
 }) {
   try {
-    let token = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
-    let chatId = (process.env.TELEGRAM_CHAT_ID || '').trim();
+    let token = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
+    let chatId = (process.env.TELEGRAM_CHAT_ID || "").trim();
     let enabled = true;
 
     // Only query database settings if environment variables are missing
     if (!token || !chatId) {
       try {
-        const settings = await getAdminSettingsAction();
+        const settings = await getAdminSettingsInternal();
         if (settings?.telegram) {
-          token = token || (settings.telegram.botToken || '').trim();
-          chatId = chatId || (settings.telegram.chatId || '').trim();
+          token = token || (settings.telegram.botToken || "").trim();
+          chatId = chatId || (settings.telegram.chatId || "").trim();
           enabled = settings.telegram.enabled !== false;
         }
       } catch (settingsErr) {
-        console.warn('[Telegram Settings Read Error]:', settingsErr);
+        console.warn("[Telegram Settings Read Error]:", settingsErr);
       }
     }
 
@@ -118,28 +118,27 @@ async function triggerTelegramAlert(params: {
     }
 
     const escapeHtml = (text: string) =>
-      String(text || '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
+      String(text || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
 
-    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || 'https://www.orva-store.com').replace(/\/$/, '');
+    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "https://www.orva-store.com").replace(
+      /\/$/,
+      "",
+    );
     const dashboardOrderUrl = `${appUrl}/dashboard/orders?orderId=${encodeURIComponent(params.orderNumber)}`;
 
-    const meta = getPackNotificationMeta(
-      params.packId,
-      params.productName,
-      params.productPrice || params.total
-    );
+    const meta = getPackNotificationMeta(params.packId, params.productName, params.productPrice ?? params.total);
 
-    const formattedDate = new Date().toLocaleString('ar-DZ', {
-      timeZone: 'Africa/Algiers',
-      year: 'numeric',
-      month: 'numeric',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
+    const formattedDate = new Date().toLocaleString("ar-DZ", {
+      timeZone: "Africa/Algiers",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
       hour12: true,
     });
 
@@ -157,13 +156,13 @@ async function triggerTelegramAlert(params: {
 
     lines.push(`📍 <b>الولاية والبلدية:</b> ${escapeHtml(params.wilaya)} — ${escapeHtml(params.commune)}`);
 
-    if (params.deliveryAddress && params.deliveryAddress !== 'Bureau Stop-Desk') {
+    if (params.deliveryAddress && params.deliveryAddress !== "Bureau Stop-Desk") {
       lines.push(`🏠 <b>العنوان:</b> ${escapeHtml(params.deliveryAddress)}`);
     }
 
     lines.push(`🚚 <b>نوع التوصيل:</b> ${escapeHtml(params.deliveryType)}`);
     lines.push(`⚡️ <b>مدة التوصيل:</b> 24 - 48 H`);
-    lines.push(`📦 <b>العرض والكمية:</b> ${params.quantity || 1} قطعة — ${escapeHtml(meta.packDisplayName)}`);
+    lines.push(`📦 <b>العرض والكمية:</b> ${params.quantity ?? 1} قطعة — ${escapeHtml(meta.packDisplayName)}`);
 
     if (meta.packContents) {
       lines.push(escapeHtml(meta.packContents));
@@ -179,8 +178,8 @@ async function triggerTelegramAlert(params: {
     lines.push(`━━━━━━━━━━━━━━━━━━`);
     lines.push(`💰 <b>المجموع الكلي (COD):</b> <b>${params.total} د.ج</b>`);
     if (params.attributionSource || params.utmCampaign) {
-      const sourceText = params.attributionSource || 'direct';
-      const campaignText = params.utmCampaign ? ` — الحملة: <code>${escapeHtml(params.utmCampaign)}</code>` : '';
+      const sourceText = params.attributionSource ?? "direct";
+      const campaignText = params.utmCampaign ? ` — الحملة: <code>${escapeHtml(params.utmCampaign)}</code>` : "";
       lines.push(`📣 <b>المصدر:</b> <code>${escapeHtml(sourceText)}</code>${campaignText}`);
     }
     lines.push(`📅 <b>التاريخ:</b> ${formattedDate}`);
@@ -193,27 +192,27 @@ async function triggerTelegramAlert(params: {
     lines.push(`👉 <a href="${dashboardOrderUrl}">[لوحة التحكم (Admin Dashboard)]</a>`);
     lines.push(dashboardOrderUrl);
 
-    const htmlText = lines.join('\n');
+    const htmlText = lines.join("\n");
 
     const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         chat_id: chatId,
         text: htmlText,
-        parse_mode: 'HTML',
+        parse_mode: "HTML",
       }),
       signal: AbortSignal.timeout(2500),
     });
 
     const data = await res.json().catch(() => null);
     if (!res.ok || !data?.ok) {
-      console.warn('[Telegram Dispatch Warning]:', data?.description || res.statusText || `HTTP ${res.status}`);
+      console.warn("[Telegram Dispatch Warning]:", data?.description || res.statusText || `HTTP ${res.status}`);
     } else {
-      console.info('[Telegram Dispatch Success]: Alert delivered, message_id:', data?.result?.message_id);
+      console.info("[Telegram Dispatch Success]: Alert delivered, message_id:", data?.result?.message_id);
     }
   } catch (err: any) {
-    console.warn('[Telegram Alert Network Error]:', err?.message || err);
+    console.warn("[Telegram Alert Network Error]:", err?.message || err);
   }
 }
 
@@ -227,9 +226,9 @@ function stripUrlQueryAndHash(raw?: string | null): string | undefined {
   if (!trimmed) return undefined;
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return undefined;
-    parsed.search = '';
-    parsed.hash = '';
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return undefined;
+    parsed.search = "";
+    parsed.hash = "";
     return parsed.toString().slice(0, 512);
   } catch {
     return undefined;
@@ -240,7 +239,7 @@ async function captureMetaRequestTelemetry(
   validatedSourceUrl?: string,
   validatedFbp?: string,
   validatedFbclid?: string,
-  validatedFbc?: string
+  validatedFbc?: string,
 ): Promise<{
   fbp?: string;
   fbc?: string;
@@ -251,30 +250,25 @@ async function captureMetaRequestTelemetry(
 }> {
   let fbp = validatedFbp?.trim() || undefined;
   let fbc: string | undefined =
-    validatedFbc?.trim() && FBC_COOKIE_REGEX.test(validatedFbc.trim())
-      ? validatedFbc.trim().slice(0, 2048)
-      : undefined;
+    validatedFbc?.trim() && FBC_COOKIE_REGEX.test(validatedFbc.trim()) ? validatedFbc.trim().slice(0, 2048) : undefined;
   let fbclid = validatedFbclid?.trim() ? validatedFbclid.trim().slice(0, 2048) : undefined;
   let clientIp: string | undefined;
   let clientUserAgent: string | undefined;
   let refererUrl: string | undefined;
 
   try {
-    const { headers, cookies } = await import('next/headers');
+    const { headers, cookies } = await import("next/headers");
     try {
       const hdrs = await headers();
       const rawIp =
-        hdrs.get('cf-connecting-ip') ||
-        hdrs.get('x-real-ip') ||
-        hdrs.get('x-forwarded-for')?.split(',')[0] ||
-        '';
+        hdrs.get("cf-connecting-ip") || hdrs.get("x-real-ip") || hdrs.get("x-forwarded-for")?.split(",")[0] || "";
       const cleanIp = rawIp.trim();
-      if (cleanIp && cleanIp.toLowerCase() !== 'unknown') {
+      if (cleanIp && cleanIp.toLowerCase() !== "unknown") {
         clientIp = cleanIp.slice(0, 128);
       }
-      const ua = hdrs.get('user-agent')?.trim();
+      const ua = hdrs.get("user-agent")?.trim();
       if (ua) clientUserAgent = ua.slice(0, 512);
-      const ref = hdrs.get('referer')?.trim();
+      const ref = hdrs.get("referer")?.trim();
       if (ref) refererUrl = ref;
     } catch {
       // Outside Next.js request scope (e.g. unit tests)
@@ -283,16 +277,16 @@ async function captureMetaRequestTelemetry(
     try {
       const cookieStore = await cookies();
       if (!fbp) {
-        const cookieFbp = cookieStore.get('_fbp')?.value?.trim();
+        const cookieFbp = cookieStore.get("_fbp")?.value?.trim();
         if (cookieFbp && FBP_COOKIE_REGEX.test(cookieFbp)) {
           fbp = cookieFbp.slice(0, 255);
         }
       }
-      const cookieFbc = cookieStore.get('_fbc')?.value?.trim();
+      const cookieFbc = cookieStore.get("_fbc")?.value?.trim();
       if (cookieFbc && FBC_COOKIE_REGEX.test(cookieFbc)) {
         const cleanCookieFbc = cookieFbc.slice(0, 2048);
-        const parts = cleanCookieFbc.split('.');
-        const cookieFbclid = parts.length >= 4 ? parts.slice(3).join('.').trim().slice(0, 2048) : '';
+        const parts = cleanCookieFbc.split(".");
+        const cookieFbclid = parts.length >= 4 ? parts.slice(3).join(".").trim().slice(0, 2048) : "";
         if (!fbclid) {
           fbc = cleanCookieFbc;
           if (cookieFbclid) fbclid = cookieFbclid;
@@ -305,7 +299,7 @@ async function captureMetaRequestTelemetry(
       }
       // If client supplied _fbc for a different stale ad click than current fbclid, let buildMetaFbc synthesize from fresh fbclid
       if (fbc && fbclid) {
-        const fbcSuffix = fbc.split('.').slice(3).join('.').trim();
+        const fbcSuffix = fbc.split(".").slice(3).join(".").trim();
         if (fbcSuffix && fbcSuffix !== fbclid) {
           fbc = undefined;
         }
@@ -345,7 +339,7 @@ function buildConfirmationRedirectUrl(params: {
     deliveryType: params.deliveryType,
   });
   if (params.quarantined) {
-    searchParams.set('q', '1');
+    searchParams.set("q", "1");
   }
   return `/checkout/confirmation?${searchParams.toString()}`;
 }
@@ -360,7 +354,7 @@ const LEGACY_PACK_PRICES: Record<string, number[]> = {
 
 /** Returns an error message when the submitted unit price does not match the admin catalog. */
 async function verifyCatalogPrice(packId: string, productPrice: number): Promise<string | null> {
-  const { getAllowedPricesForPack } = await import('@/lib/catalog/server');
+  const { getAllowedPricesForPack } = await import("@/lib/catalog/server");
   const allowed = await getAllowedPricesForPack(packId);
   if (allowed === null) {
     // Catalog unreachable: keep the legacy guard for the original packs, accept otherwise.
@@ -372,21 +366,16 @@ async function verifyCatalogPrice(packId: string, productPrice: number): Promise
 }
 
 // ── In-Flight Concurrency Mutex ─────────────────────────────────────────────
-const inFlightSubmissions = new Map<
-  string,
-  { payloadHash: string; promise: Promise<CodOrderResult> }
->();
+const inFlightSubmissions = new Map<string, { payloadHash: string; promise: Promise<CodOrderResult> }>();
 
 // ── Master Server Action: submitCodOrderAction ──────────────────────────────
 
-export async function submitCodOrderAction(
-  submission: CodOrderSubmission
-): Promise<CodOrderResult> {
+export async function submitCodOrderAction(submission: CodOrderSubmission): Promise<CodOrderResult> {
   try {
     // 1. Server-Side Zod Validation
     try {
-      const { getDeliveryFees } = await import('@/lib/delivery-fees');
-      const { setLiveTariffs } = await import('@/lib/types/checkout');
+      const { getDeliveryFees } = await import("@/lib/delivery-fees");
+      const { setLiveTariffs } = await import("@/lib/types/checkout");
       const live = await getDeliveryFees(false);
       if (live.success) setLiveTariffs(live.fees);
     } catch {
@@ -400,10 +389,10 @@ export async function submitCodOrderAction(
       }
     }
     if (!parseResult.success) {
-      const firstError = parseResult.error.issues[0]?.message || 'Données invalides';
+      const firstError = parseResult.error.issues[0]?.message || "Données invalides";
       const validationErrors: Record<string, string> = {};
       for (const issue of parseResult.error.issues) {
-        const field = issue.path[0]?.toString() || 'global';
+        const field = issue.path[0]?.toString() || "global";
         validationErrors[field] = issue.message;
       }
       return {
@@ -416,7 +405,7 @@ export async function submitCodOrderAction(
     const validated = parseResult.data;
     const key = validated.idempotencyKey;
     const payloadHash = computeCanonicalPayloadHash(validated);
-    const useInMemoryCoalescing = process.env.ORVA_DISABLE_IN_MEMORY_DEDUP !== '1';
+    const useInMemoryCoalescing = process.env.ORVA_DISABLE_IN_MEMORY_DEDUP !== "1";
 
     // Concurrent request deduplication (within single instance):
     // Verify payloadHash before coalescing so concurrent tampering is rejected with 409 PayloadMismatch
@@ -424,11 +413,12 @@ export async function submitCodOrderAction(
       const inFlight = inFlightSubmissions.get(key)!;
       if (inFlight.payloadHash !== payloadHash) {
         console.warn(
-          `[Checkout In-Flight Collision]: Key "${key}" is currently in-flight with a different payload (${inFlight.payloadHash} vs ${payloadHash}). Rejecting with 409 PayloadMismatch.`
+          `[Checkout In-Flight Collision]: Key "${key}" is currently in-flight with a different payload (${inFlight.payloadHash} vs ${payloadHash}). Rejecting with 409 PayloadMismatch.`,
         );
         return {
           success: false,
-          error: "Conflit de requête d'idempotence (PayloadMismatch): cette clé a déjà été utilisée pour une commande différente.",
+          error:
+            "Conflit de requête d'idempotence (PayloadMismatch): cette clé a déjà été utilisée pour une commande différente.",
         };
       }
       console.info(`[Checkout In-Flight Deduplication]: Awaiting in-flight execution for key "${key}"`);
@@ -448,30 +438,30 @@ export async function submitCodOrderAction(
       }
     }
   } catch (err: any) {
-    console.error('[submitCodOrderAction Global Catch]:', err);
+    console.error("[submitCodOrderAction Global Catch]:", err);
     return {
       success: false,
-      error: err?.message || 'Une erreur inattendue est survenue.',
+      error: safePublicErrorMessage(err, "Une erreur inattendue est survenue."),
     };
   }
 }
 
+function generatePackOrderNumber(cleanPack: string): string {
+  const random6Digits = crypto.randomInt(100000, 1000000).toString();
+  return cleanPack ? `${cleanPack}-${random6Digits}` : generateOrderNumber();
+}
+
 async function executeCodOrderSubmission(
   validated: CodOrderSubmission & { idempotencyKey: string },
-  payloadHash: string
+  payloadHash: string,
 ): Promise<CodOrderResult> {
   try {
-    const cleanPack = (validated.packId || '').toUpperCase().trim();
-    const random6Digits = Math.floor(100000 + Math.random() * 900000).toString();
-    const orderNumber = cleanPack ? `${cleanPack}-${random6Digits}` : generateOrderNumber();
+    const cleanPack = (validated.packId || "").toUpperCase().trim();
+    let orderNumber = generatePackOrderNumber(cleanPack);
     const normalizedPhone = normalizeAlgerianPhone(validated.customerPhone);
-    const normalizedPhone2 = validated.customerPhone2
-      ? normalizeAlgerianPhone(validated.customerPhone2)
-      : null;
+    const normalizedPhone2 = validated.customerPhone2 ? normalizeAlgerianPhone(validated.customerPhone2) : null;
     const address =
-      validated.deliveryType === 'DOMICILE'
-        ? (validated.deliveryAddress?.trim() ?? '')
-        : 'Bureau Stop-Desk';
+      validated.deliveryType === "DOMICILE" ? (validated.deliveryAddress?.trim() ?? "") : "Bureau Stop-Desk";
 
     const supabase = getDatabaseClient() as any;
 
@@ -479,18 +469,35 @@ async function executeCodOrderSubmission(
     let existingOrder: any = null;
     try {
       if (supabase && validated.idempotencyKey) {
-        const { data: foundOrder, error: dedupErr } = await supabase
-          .from('orders')
-          .select('id, order_id, payload_hash, created_at')
-          .eq('idempotency_key', validated.idempotencyKey)
+        let { data: foundOrder, error: dedupErr } = await supabase
+          .from("orders")
+          .select("id, order_id, payload_hash, is_spam, risk_decision, created_at")
+          .eq("idempotency_key", validated.idempotencyKey)
           .maybeSingle();
+
+        if (
+          dedupErr &&
+          (dedupErr.code === "PGRST204" ||
+            dedupErr.code === "42703" ||
+            dedupErr.code === "ER_BAD_FIELD_ERROR" ||
+            dedupErr.message?.includes("Unknown column") ||
+            dedupErr.message?.includes("column"))
+        ) {
+          const fallbackLookup = await supabase
+            .from("orders")
+            .select("id, order_id, payload_hash, created_at")
+            .eq("idempotency_key", validated.idempotencyKey)
+            .maybeSingle();
+          foundOrder = fallbackLookup.data;
+          dedupErr = fallbackLookup.error;
+        }
 
         if (dedupErr) {
           // Explicit handling of deduplication query failures:
           // Log error clearly; the database unique constraint remains the authoritative guard.
           console.error(
             `[Checkout Deduplication Query Error]: Lookup failed for key "${validated.idempotencyKey}":`,
-            dedupErr.message
+            dedupErr.message,
           );
         } else if (foundOrder) {
           existingOrder = foundOrder;
@@ -499,21 +506,21 @@ async function executeCodOrderSubmission(
     } catch (dedupException: any) {
       console.error(
         `[Checkout Deduplication Query Exception]: Exception during idempotency lookup:`,
-        dedupException?.message
+        dedupException?.message,
       );
     }
 
     // Check fallback store as resilience tier (covers local dev and pre-migration environments)
     if (!existingOrder && validated.idempotencyKey) {
       const fallbackOrders = getStoredFallbackOrders();
-      const matchedFallback = fallbackOrders.find(
-        (f) => f.idempotencyKey === validated.idempotencyKey
-      );
+      const matchedFallback = fallbackOrders.find((f) => f.idempotencyKey === validated.idempotencyKey);
       if (matchedFallback) {
         existingOrder = {
           id: matchedFallback.id,
           order_id: matchedFallback.orderNumber,
           payload_hash: matchedFallback.payloadHash,
+          is_spam: matchedFallback.isSpam,
+          risk_decision: matchedFallback.riskDecision,
           created_at: matchedFallback.createdAt,
         };
       }
@@ -524,16 +531,17 @@ async function executeCodOrderSubmission(
     if (existingOrder?.order_id) {
       if (existingOrder.payload_hash && existingOrder.payload_hash !== payloadHash) {
         console.warn(
-          `[Checkout Idempotency Collision]: Key "${validated.idempotencyKey}" already used with different payload (${existingOrder.payload_hash} vs ${payloadHash}). Rejecting with 409 PayloadMismatch.`
+          `[Checkout Idempotency Collision]: Key "${validated.idempotencyKey}" already used with different payload (${existingOrder.payload_hash} vs ${payloadHash}). Rejecting with 409 PayloadMismatch.`,
         );
         return {
           success: false,
-          error: "Conflit de requête d'idempotence (PayloadMismatch): cette clé a déjà été utilisée pour une commande différente.",
+          error:
+            "Conflit de requête d'idempotence (PayloadMismatch): cette clé a déjà été utilisée pour une commande différente.",
         };
       }
 
       console.info(
-        `[Checkout Idempotency]: Duplicate submission caught by key "${validated.idempotencyKey}". Reusing order #${existingOrder.order_id}`
+        `[Checkout Idempotency]: Duplicate submission caught by key "${validated.idempotencyKey}". Reusing order #${existingOrder.order_id}`,
       );
       return {
         success: true,
@@ -545,6 +553,11 @@ async function executeCodOrderSubmission(
           productPrice: validated.productPrice,
           shippingFee: validated.shippingFee,
           deliveryType: validated.deliveryType,
+          quarantined: Boolean(
+            existingOrder.is_spam ||
+              existingOrder.risk_decision === "QUARANTINE" ||
+              existingOrder.risk_decision === "SPAM",
+          ),
         }),
       };
     }
@@ -557,10 +570,10 @@ async function executeCodOrderSubmission(
       outcomesCount: 0,
       returnedOrders: 0,
       riskScore: 0,
-      riskLevel: 'LOW',
-      riskDecision: 'ALLOW',
+      riskLevel: "LOW",
+      riskDecision: "ALLOW",
       riskReasons: [],
-      recommendedActionAr: 'تأكيد قياسي',
+      recommendedActionAr: "تأكيد قياسي",
       telegramWarningLine: null,
     };
     try {
@@ -574,14 +587,14 @@ async function executeCodOrderSubmission(
       validated.sourceUrl,
       validated.fbp,
       validated.fbclid,
-      validated.fbc
+      validated.fbc,
     );
     const orderCreatedAt = new Date().toISOString();
 
     let riskAssessment: OrderRiskAssessment = {
       score: 0,
-      level: 'LOW',
-      decision: 'ALLOW',
+      level: "LOW",
+      decision: "ALLOW",
       isSpam: false,
       wilayaWarning: wilayaRisk.warningTriggered,
       wilayaDeliveryRate: wilayaRisk.warningTriggered ? wilayaRisk.deliveryRatePct : null,
@@ -607,20 +620,15 @@ async function executeCodOrderSubmission(
       // Non-blocking: fall back to baseline risk assessment
     }
 
-    const resolvedTtclid =
-      validated.ttclid?.trim() || validated.behavioralSignals?.ttclid?.trim() || null;
-    const resolvedTtp =
-      validated.ttp?.trim() || validated.behavioralSignals?.ttp?.trim() || null;
+    const resolvedTtclid = validated.ttclid?.trim() || validated.behavioralSignals?.ttclid?.trim() || null;
+    const resolvedTtp = validated.ttp?.trim() || validated.behavioralSignals?.ttp?.trim() || null;
 
     let persistedToDatabase = false;
     let persistenceErrorMessage: string | null = null;
     let finalOrderNumber = orderNumber;
 
     try {
-      const deliveryLabel =
-        validated.deliveryType === 'DOMICILE'
-          ? 'توصيل للمنزل'
-          : 'توصيل للمكتب (Stop Desk)';
+      const deliveryLabel = validated.deliveryType === "DOMICILE" ? "توصيل للمنزل" : "توصيل للمكتب (Stop Desk)";
       const wilayaFull = `${validated.wilayaCode} - ${validated.wilayaName} — ${validated.communeName}`;
 
       const attributionPayload = {
@@ -629,7 +637,7 @@ async function executeCodOrderSubmission(
         fb_ad_id: validated.fbAdId?.trim() || null,
         fbclid: telemetry.fbclid ?? null,
         utm_campaign: validated.utmCampaign?.trim() || null,
-        attribution_source: validated.attributionSource?.trim() || 'direct',
+        attribution_source: validated.attributionSource?.trim() || "direct",
         redex_tracking_id: null as string | null,
       };
 
@@ -652,321 +660,355 @@ async function executeCodOrderSubmission(
         ttp: resolvedTtp,
       };
 
-      const baseOrderRow = {
-        order_id: orderNumber,
-        order_number: orderNumber,
-        idempotency_key: validated.idempotencyKey,
-        payload_hash: payloadHash,
-        store_id: 'orvastore',
-        full_name: validated.customerName,
-        customer_name: validated.customerName,
-        phone: normalizedPhone,
-        customer_phone: normalizedPhone,
-        wilaya: wilayaFull,
-        delivery_wilaya: wilayaFull,
-        wilaya_code: validated.wilayaCode,
-        wilaya_name: validated.wilayaName,
-        commune: validated.communeName,
-        commune_name: validated.communeName,
-        delivery_commune: validated.communeName,
-        delivery_address: address,
-        delivery_type: deliveryLabel,
-        delivery_method: validated.deliveryType,
-        delivery_time: '24 - 48 H',
-        quantity: 1,
-        product_name: validated.productName,
-        product_title: validated.productName,
-        pack_id: validated.packId,
-        subtotal: validated.productPrice,
-        delivery_fee: validated.shippingFee,
-        total: validated.totalPayable,
-        total_payable: validated.totalPayable,
-        product_total: `${validated.productPrice.toLocaleString()} د.ج`,
-        shipping_fee: `${validated.shippingFee.toLocaleString()} د.ج`,
-        price_num: validated.totalPayable,
-        grand_total: `${validated.totalPayable.toLocaleString()} د.ج`,
-        status: 'pending',
-        in_redex: false,
-        notes: address,
-        risk_score: riskAssessment.score,
-        risk_level: riskAssessment.level,
-        risk_decision: riskAssessment.decision,
-        courier: 'REDEX',
-        metadata: {
-          packId: validated.packId,
-          productName: validated.productName,
-          attribution: {
-            ...attributionPayload,
-            ...(telemetry.fbc ? { fbc: telemetry.fbc } : {}),
-            ...(resolvedTtclid ? { ttclid: resolvedTtclid } : {}),
-            ...(resolvedTtp ? { ttp: resolvedTtp } : {}),
-          },
-          metaTelemetry: {
-            fbc: telemetry.fbc ?? null,
-            fbclid: telemetry.fbclid ?? null,
-          },
-          risk: {
-            isSpam: riskAssessment.isSpam,
-            score: riskAssessment.score,
-            level: riskAssessment.level,
-            decision: riskAssessment.decision,
-            wilayaWarning: riskAssessment.wilayaWarning,
-            wilayaDeliveryRate: riskAssessment.wilayaDeliveryRate,
-            reasons: riskAssessment.reasons,
-            behavioralSignals: riskAssessment.behavioralSignals,
-          },
-          wilayaRisk: {
-            warningTriggered: wilayaRisk.warningTriggered,
-            deliveryRatePct: wilayaRisk.deliveryRatePct,
-            outcomesCount: wilayaRisk.outcomesCount,
-            returnedOrders: wilayaRisk.returnedOrders,
-            riskReasons: wilayaRisk.riskReasons,
-            recommendedActionAr: wilayaRisk.recommendedActionAr,
-          },
-        },
-      };
-
-      let { data: orderData, error: orderErr } = await supabase
-        .from('orders')
-        .insert({
-          ...baseOrderRow,
-          ...attributionPayload,
-          ...telemetryPayload,
-          ...riskExtendedPayload,
-        })
-        .select('id, order_id')
-        .single();
-
-      // Pre-migration telemetry, behavioral risk & attribution column fallbacks
       const isMissingColumnMatching = (err: any, re: RegExp) =>
         Boolean(
           err &&
-            (err.code === 'PGRST204' ||
-              err.code === 'ER_BAD_FIELD_ERROR' ||
-              err.message?.includes('column') ||
-              err.message?.includes('Unknown column')) &&
-            re.test(err.message || '')
+            (err.code === "PGRST204" ||
+              err.code === "42703" ||
+              err.code === "ER_BAD_FIELD_ERROR" ||
+              err.message?.includes("column") ||
+              err.message?.includes("Unknown column")) &&
+            re.test(err.message || ""),
         );
 
-      if (
-        isMissingColumnMatching(
-          orderErr,
-          /(is_spam|wilaya_warning|wilaya_delivery_rate|risk_reasons|device_id|client_ip_hash|behavioral_signals|ttclid|ttp)/
-        )
-      ) {
-        const retryWithoutRiskCols = await supabase
-          .from('orders')
+      for (let insertAttempt = 0; insertAttempt < 4; insertAttempt++) {
+        const baseOrderRow = {
+          order_id: orderNumber,
+          order_number: orderNumber,
+          idempotency_key: validated.idempotencyKey,
+          payload_hash: payloadHash,
+          store_id: "orvastore",
+          full_name: validated.customerName,
+          customer_name: validated.customerName,
+          phone: normalizedPhone,
+          customer_phone: normalizedPhone,
+          wilaya: wilayaFull,
+          delivery_wilaya: wilayaFull,
+          wilaya_code: validated.wilayaCode,
+          wilaya_name: validated.wilayaName,
+          commune: validated.communeName,
+          commune_name: validated.communeName,
+          delivery_commune: validated.communeName,
+          delivery_address: address,
+          delivery_type: deliveryLabel,
+          delivery_method: validated.deliveryType,
+          delivery_time: "24 - 48 H",
+          quantity: 1,
+          product_name: validated.productName,
+          product_title: validated.productName,
+          pack_id: validated.packId,
+          subtotal: validated.productPrice,
+          delivery_fee: validated.shippingFee,
+          total: validated.totalPayable,
+          total_payable: validated.totalPayable,
+          product_total: `${validated.productPrice.toLocaleString()} د.ج`,
+          shipping_fee: `${validated.shippingFee.toLocaleString()} د.ج`,
+          price_num: validated.totalPayable,
+          grand_total: `${validated.totalPayable.toLocaleString()} د.ج`,
+          status: "pending",
+          in_redex: false,
+          notes: address,
+          risk_score: riskAssessment.score,
+          risk_level: riskAssessment.level,
+          risk_decision: riskAssessment.decision,
+          courier: "REDEX",
+          metadata: {
+            packId: validated.packId,
+            productName: validated.productName,
+            attribution: {
+              ...attributionPayload,
+              ...(telemetry.fbc ? { fbc: telemetry.fbc } : {}),
+              ...(resolvedTtclid ? { ttclid: resolvedTtclid } : {}),
+              ...(resolvedTtp ? { ttp: resolvedTtp } : {}),
+            },
+            metaTelemetry: {
+              fbc: telemetry.fbc ?? null,
+              fbclid: telemetry.fbclid ?? null,
+            },
+            risk: {
+              isSpam: riskAssessment.isSpam,
+              score: riskAssessment.score,
+              level: riskAssessment.level,
+              decision: riskAssessment.decision,
+              wilayaWarning: riskAssessment.wilayaWarning,
+              wilayaDeliveryRate: riskAssessment.wilayaDeliveryRate,
+              reasons: riskAssessment.reasons,
+              behavioralSignals: riskAssessment.behavioralSignals,
+            },
+            wilayaRisk: {
+              warningTriggered: wilayaRisk.warningTriggered,
+              deliveryRatePct: wilayaRisk.deliveryRatePct,
+              outcomesCount: wilayaRisk.outcomesCount,
+              returnedOrders: wilayaRisk.returnedOrders,
+              riskReasons: wilayaRisk.riskReasons,
+              recommendedActionAr: wilayaRisk.recommendedActionAr,
+            },
+          },
+        };
+
+        let { data: orderData, error: orderErr } = await supabase
+          .from("orders")
           .insert({
             ...baseOrderRow,
             ...attributionPayload,
             ...telemetryPayload,
+            ...riskExtendedPayload,
           })
-          .select('id, order_id')
+          .select("id, order_id")
           .single();
-        orderData = retryWithoutRiskCols.data;
-        orderErr = retryWithoutRiskCols.error;
-      }
 
-      if (isMissingColumnMatching(orderErr, /(fbp|client_ip|client_user_agent|event_source_url)/)) {
-        console.warn('[Pre-Migration Notice]: Telemetry columns not in DB yet; retrying without telemetry columns.');
-        const retryRes = await supabase
-          .from('orders')
-          .insert({
-            ...baseOrderRow,
-            ...attributionPayload,
-          })
-          .select('id, order_id')
-          .single();
-        orderData = retryRes.data;
-        orderErr = retryRes.error;
-      }
-
-      if (
-        isMissingColumnMatching(
-          orderErr,
-          /(fb_campaign_id|fb_adset_id|fb_ad_id|fbclid|utm_campaign|attribution_source|redex_tracking_id)/
-        )
-      ) {
-        console.warn('[Pre-Migration Notice]: Attribution columns not in DB yet; persisting in metadata JSONB.');
-        const retryRes = await supabase
-          .from('orders')
-          .insert(baseOrderRow)
-          .select('id, order_id')
-          .single();
-        orderData = retryRes.data;
-        orderErr = retryRes.error;
-      }
-
-      if (!orderErr && orderData?.id) {
-        persistedToDatabase = true;
-
-        // Persist order item snapshot into order_items table (Requirement R4)
-        try {
-          let productId: string | null = null;
-          try {
-            const { data: productRow } = await (supabase as any)
-              .from('products')
-              .select('id')
-              .eq('slug', validated.packId.toLowerCase())
-              .maybeSingle();
-            if (productRow?.id) {
-              productId = productRow.id;
-            }
-          } catch {
-            // Non-fatal if product lookup fails
-          }
-
-          const rawPack = (validated.packId || '').toUpperCase().trim();
-          const validPack = (['PACK1', 'PACK2', 'PACK3'].includes(rawPack))
-            ? (rawPack as 'PACK1' | 'PACK2' | 'PACK3')
-            : null;
-
-          const orderItemsTable = (supabase as any).from?.('order_items');
-          if (typeof orderItemsTable?.insert === 'function') {
-            const { error: itemErr } = await orderItemsTable.insert({
-              order_id: orderNumber,
-              product_id: productId,
-              variant_id: null,
-              pack_id: validPack,
-              product_name: validated.productName,
-              product_name_snapshot: validated.productName,
-              variant_label_snapshot: validated.packId,
-              unit_price: validated.productPrice,
-              quantity: 1,
-              line_total: validated.productPrice,
-            });
-
-            if (itemErr) {
-              console.warn('[Checkout Order Item Insert Warning]:', itemErr.message || itemErr);
-            }
-          }
-        } catch (itemCatchErr: any) {
-          console.warn('[Checkout Order Item Insert Exception]:', itemCatchErr?.message || itemCatchErr);
-        }
-      } else if (orderErr) {
-        // Pre-migration schema fallback: if idempotency_key or payload_hash column does not exist yet in DB
-        const isPreMigrationMissingColumn =
-          orderErr.code === 'PGRST204' ||
-          orderErr.message?.includes("'idempotency_key' column") ||
-          orderErr.message?.includes("'payload_hash' column") ||
-          orderErr.message?.includes("column orders.idempotency_key") ||
-          orderErr.message?.includes("column orders.payload_hash");
-
-        if (isPreMigrationMissingColumn) {
-          console.warn('[Pre-Migration Notice]: idempotency_key/payload_hash column not in DB yet. Retrying insert without them.');
-          const { data: legacyData, error: legacyErr } = await supabase
-            .from('orders')
+        if (
+          isMissingColumnMatching(
+            orderErr,
+            /(is_spam|wilaya_warning|wilaya_delivery_rate|risk_reasons|device_id|client_ip_hash|behavioral_signals|ttclid|ttp)/,
+          )
+        ) {
+          const retryWithoutRiskCols = await supabase
+            .from("orders")
             .insert({
-              order_id: orderNumber,
-              store_id: 'orvastore',
-              full_name: validated.customerName,
-              phone: normalizedPhone,
-              wilaya: wilayaFull,
-              commune: validated.communeName,
-              delivery_type: deliveryLabel,
-              delivery_time: '24 - 48 H',
-              quantity: 1,
-              product_name: validated.productName,
-              product_total: `${validated.productPrice.toLocaleString()} د.ج`,
-              shipping_fee: `${validated.shippingFee.toLocaleString()} د.ج`,
-              price_num: validated.totalPayable,
-              grand_total: `${validated.totalPayable.toLocaleString()} د.ج`,
-              status: 'pending',
-              in_redex: false,
-              notes: address,
-              risk_score: wilayaRisk.riskScore,
-              risk_level: wilayaRisk.riskLevel,
-              risk_decision: wilayaRisk.riskDecision,
-              courier: 'REDEX',
+              ...baseOrderRow,
+              ...attributionPayload,
+              ...telemetryPayload,
             })
-            .select('id, order_id')
+            .select("id, order_id")
             .single();
+          orderData = retryWithoutRiskCols.data;
+          orderErr = retryWithoutRiskCols.error;
+        }
 
-          if (!legacyErr && legacyData?.id) {
-            persistedToDatabase = true;
+        if (isMissingColumnMatching(orderErr, /(fbp|client_ip|client_user_agent|event_source_url)/)) {
+          console.warn("[Pre-Migration Notice]: Telemetry columns not in DB yet; retrying without telemetry columns.");
+          const retryRes = await supabase
+            .from("orders")
+            .insert({
+              ...baseOrderRow,
+              ...attributionPayload,
+            })
+            .select("id, order_id")
+            .single();
+          orderData = retryRes.data;
+          orderErr = retryRes.error;
+        }
+
+        if (
+          isMissingColumnMatching(
+            orderErr,
+            /(fb_campaign_id|fb_adset_id|fb_ad_id|fbclid|utm_campaign|attribution_source|redex_tracking_id)/,
+          )
+        ) {
+          console.warn("[Pre-Migration Notice]: Attribution columns not in DB yet; persisting in metadata JSONB.");
+          const retryRes = await supabase.from("orders").insert(baseOrderRow).select("id, order_id").single();
+          orderData = retryRes.data;
+          orderErr = retryRes.error;
+        }
+
+        if (!orderErr && orderData?.id) {
+          persistedToDatabase = true;
+          finalOrderNumber = orderData.order_id || orderNumber;
+
+          // Persist order item snapshot into order_items table (Requirement R4)
+          try {
+            let productId: string | null = null;
             try {
-              const rawPack = (validated.packId || '').toUpperCase().trim();
-              const validPack = (['PACK1', 'PACK2', 'PACK3'].includes(rawPack))
-                ? (rawPack as 'PACK1' | 'PACK2' | 'PACK3')
-                : null;
-              const orderItemsTable = (supabase as any).from?.('order_items');
-              if (typeof orderItemsTable?.insert === 'function') {
-                await orderItemsTable.insert({
-                  order_id: orderNumber,
-                  product_id: null,
-                  variant_id: null,
-                  pack_id: validPack,
-                  product_name: validated.productName,
-                  product_name_snapshot: validated.productName,
-                  variant_label_snapshot: validated.packId,
-                  unit_price: validated.productPrice,
-                  quantity: 1,
-                  line_total: validated.productPrice,
-                });
+              const { data: productRow } = await (supabase as any)
+                .from("products")
+                .select("id")
+                .eq("slug", validated.packId.toLowerCase())
+                .maybeSingle();
+              if (productRow?.id) {
+                productId = productRow.id;
               }
-            } catch {}
-            // Record in fallback store with idempotencyKey and payloadHash for consistent pre-migration replay
-            saveFallbackOrder({
-              id: legacyData.id,
-              orderNumber,
-              customerName: validated.customerName,
-              customerPhone: normalizedPhone,
-              customerPhone2: normalizedPhone2,
-              wilayaCode: validated.wilayaCode,
-              wilayaName: validated.wilayaName,
-              communeName: validated.communeName,
-              deliveryType: validated.deliveryType,
-              deliveryAddress: address,
-              packId: validated.packId,
-              productName: validated.productName,
-              productPrice: validated.productPrice,
-              shippingFee: validated.shippingFee,
-              totalPayable: validated.totalPayable,
-              status: 'PENDING',
-              originHub: 'BISKRA_07',
-              createdAt: new Date().toISOString(),
-              idempotencyKey: validated.idempotencyKey,
-              payloadHash,
-              fbCampaignId: validated.fbCampaignId?.trim() || undefined,
-              fbAdsetId: validated.fbAdsetId?.trim() || undefined,
-              fbAdId: validated.fbAdId?.trim() || undefined,
-              fbclid: validated.fbclid?.trim() || undefined,
-              utmCampaign: validated.utmCampaign?.trim() || undefined,
-              attributionSource: validated.attributionSource?.trim() || 'direct',
-              redexTrackingId: null,
-            });
-          } else if (legacyErr) {
-            persistenceErrorMessage = legacyErr.message;
-            console.error('[Supabase Legacy Order Insert Error]:', legacyErr.message);
+            } catch {
+              // Non-fatal if product lookup fails
+            }
+
+            const rawPack = (validated.packId || "").toUpperCase().trim();
+            const validPack = ["PACK1", "PACK2", "PACK3"].includes(rawPack)
+              ? (rawPack as "PACK1" | "PACK2" | "PACK3")
+              : null;
+
+            const orderItemsTable = (supabase as any).from?.("order_items");
+            if (typeof orderItemsTable?.insert === "function") {
+              const { error: itemErr } = await orderItemsTable.insert({
+                order_id: finalOrderNumber,
+                product_id: productId,
+                variant_id: null,
+                pack_id: validPack,
+                product_name: validated.productName,
+                product_name_snapshot: validated.productName,
+                variant_label_snapshot: validated.packId,
+                unit_price: validated.productPrice,
+                quantity: 1,
+                line_total: validated.productPrice,
+              });
+
+              if (itemErr) {
+                console.warn("[Checkout Order Item Insert Warning]:", itemErr.message || itemErr);
+              }
+            }
+          } catch (itemCatchErr: any) {
+            console.warn("[Checkout Order Item Insert Exception]:", itemCatchErr?.message || itemCatchErr);
           }
-        } else {
+          break;
+        }
+
+        if (orderErr) {
+          // Pre-migration schema fallback: if idempotency_key or payload_hash column does not exist yet in DB
+          const isPreMigrationMissingColumn =
+            orderErr.code === "PGRST204" ||
+            orderErr.code === "42703" ||
+            orderErr.code === "ER_BAD_FIELD_ERROR" ||
+            orderErr.message?.includes("'idempotency_key' column") ||
+            orderErr.message?.includes("'payload_hash' column") ||
+            orderErr.message?.includes("Unknown column 'idempotency_key'") ||
+            orderErr.message?.includes("Unknown column 'payload_hash'") ||
+            orderErr.message?.includes("column orders.idempotency_key") ||
+            orderErr.message?.includes("column orders.payload_hash");
+
+          if (isPreMigrationMissingColumn) {
+            console.warn(
+              "[Pre-Migration Notice]: idempotency_key/payload_hash column not in DB yet. Retrying insert without them.",
+            );
+            const { data: legacyData, error: legacyErr } = await supabase
+              .from("orders")
+              .insert({
+                order_id: orderNumber,
+                store_id: "orvastore",
+                full_name: validated.customerName,
+                phone: normalizedPhone,
+                wilaya: wilayaFull,
+                commune: validated.communeName,
+                delivery_type: deliveryLabel,
+                delivery_time: "24 - 48 H",
+                quantity: 1,
+                product_name: validated.productName,
+                product_total: `${validated.productPrice.toLocaleString()} د.ج`,
+                shipping_fee: `${validated.shippingFee.toLocaleString()} د.ج`,
+                price_num: validated.totalPayable,
+                grand_total: `${validated.totalPayable.toLocaleString()} د.ج`,
+                status: "pending",
+                in_redex: false,
+                notes: address,
+                risk_score: wilayaRisk.riskScore,
+                risk_level: wilayaRisk.riskLevel,
+                risk_decision: wilayaRisk.riskDecision,
+                courier: "REDEX",
+              })
+              .select("id, order_id")
+              .single();
+
+            if (!legacyErr && legacyData?.id) {
+              persistedToDatabase = true;
+              finalOrderNumber = legacyData.order_id || orderNumber;
+              try {
+                const rawPack = (validated.packId || "").toUpperCase().trim();
+                const validPack = ["PACK1", "PACK2", "PACK3"].includes(rawPack)
+                  ? (rawPack as "PACK1" | "PACK2" | "PACK3")
+                  : null;
+                const orderItemsTable = (supabase as any).from?.("order_items");
+                if (typeof orderItemsTable?.insert === "function") {
+                  await orderItemsTable.insert({
+                    order_id: finalOrderNumber,
+                    product_id: null,
+                    variant_id: null,
+                    pack_id: validPack,
+                    product_name: validated.productName,
+                    product_name_snapshot: validated.productName,
+                    variant_label_snapshot: validated.packId,
+                    unit_price: validated.productPrice,
+                    quantity: 1,
+                    line_total: validated.productPrice,
+                  });
+                }
+              } catch {
+                // Non-fatal item snapshot failure
+              }
+              // Record in fallback store with idempotencyKey and payloadHash for consistent pre-migration replay
+              saveFallbackOrder({
+                id: legacyData.id,
+                orderNumber: finalOrderNumber,
+                customerName: validated.customerName,
+                customerPhone: normalizedPhone,
+                customerPhone2: normalizedPhone2,
+                wilayaCode: validated.wilayaCode,
+                wilayaName: validated.wilayaName,
+                communeName: validated.communeName,
+                deliveryType: validated.deliveryType,
+                deliveryAddress: address,
+                packId: validated.packId,
+                productName: validated.productName,
+                productPrice: validated.productPrice,
+                shippingFee: validated.shippingFee,
+                totalPayable: validated.totalPayable,
+                status: "PENDING",
+                originHub: "BISKRA_07",
+                createdAt: new Date().toISOString(),
+                idempotencyKey: validated.idempotencyKey,
+                payloadHash,
+                fbCampaignId: validated.fbCampaignId?.trim() || undefined,
+                fbAdsetId: validated.fbAdsetId?.trim() || undefined,
+                fbAdId: validated.fbAdId?.trim() || undefined,
+                fbclid: validated.fbclid?.trim() || undefined,
+                utmCampaign: validated.utmCampaign?.trim() || undefined,
+                attributionSource: validated.attributionSource?.trim() || "direct",
+                redexTrackingId: null,
+                isSpam: riskAssessment.isSpam,
+                riskDecision: riskAssessment.decision,
+              });
+            } else if (legacyErr) {
+              persistenceErrorMessage = legacyErr.message;
+              console.error("[Supabase Legacy Order Insert Error]:", legacyErr.message);
+            }
+            break;
+          }
+
           // Atomic race resolution: if concurrent requests with same key bypassed preflight select
           const isUniqueViolation =
-            orderErr.code === '23505' ||
-            orderErr.code === 'SQLITE_CONSTRAINT_UNIQUE' ||
-            orderErr.message?.includes('duplicate key') ||
-            orderErr.message?.includes('unique constraint') ||
-            orderErr.message?.includes('UNIQUE constraint failed') ||
-            orderErr.message?.includes('orders_idempotency_key_key');
+            orderErr.code === "23505" ||
+            orderErr.code === "ER_DUP_ENTRY" ||
+            orderErr.code === "SQLITE_CONSTRAINT_UNIQUE" ||
+            orderErr.message?.includes("ER_DUP_ENTRY") ||
+            orderErr.message?.includes("Duplicate entry") ||
+            orderErr.message?.includes("duplicate key") ||
+            orderErr.message?.includes("unique constraint") ||
+            orderErr.message?.includes("UNIQUE constraint failed") ||
+            orderErr.message?.includes("orders_idempotency_key_key");
 
           if (isUniqueViolation && validated.idempotencyKey) {
             console.info(
-              `[Checkout Concurrent Race]: Unique constraint caught concurrent insert for key "${validated.idempotencyKey}". Fetching persisted order.`
+              `[Checkout Concurrent Race]: Unique constraint caught concurrent insert for key "${validated.idempotencyKey}". Fetching persisted order.`,
             );
-            const { data: racedOrder } = await supabase
-              .from('orders')
-              .select('id, order_id, payload_hash')
-              .eq('idempotency_key', validated.idempotencyKey)
+            let { data: racedOrder, error: racedErr } = await supabase
+              .from("orders")
+              .select("id, order_id, payload_hash, is_spam, risk_decision")
+              .eq("idempotency_key", validated.idempotencyKey)
               .maybeSingle();
+
+            if (
+              racedErr &&
+              (racedErr.code === "PGRST204" ||
+                racedErr.code === "42703" ||
+                racedErr.code === "ER_BAD_FIELD_ERROR" ||
+                racedErr.message?.includes("Unknown column") ||
+                racedErr.message?.includes("column"))
+            ) {
+              const fallbackRaced = await supabase
+                .from("orders")
+                .select("id, order_id, payload_hash")
+                .eq("idempotency_key", validated.idempotencyKey)
+                .maybeSingle();
+              racedOrder = fallbackRaced.data;
+            }
 
             if (racedOrder?.order_id) {
               if (racedOrder.payload_hash && racedOrder.payload_hash !== payloadHash) {
                 console.warn(
-                  `[Checkout Concurrent Collision]: Raced key "${validated.idempotencyKey}" has different payload hash. Rejecting with PayloadMismatch.`
+                  `[Checkout Concurrent Collision]: Raced key "${validated.idempotencyKey}" has different payload hash. Rejecting with PayloadMismatch.`,
                 );
                 return {
                   success: false,
-                  error: "Conflit de requête d'idempotence (PayloadMismatch): cette clé a déjà été utilisée pour une commande différente.",
+                  error:
+                    "Conflit de requête d'idempotence (PayloadMismatch): cette clé a déjà été utilisée pour une commande différente.",
                 };
               }
               return {
@@ -979,28 +1021,47 @@ async function executeCodOrderSubmission(
                   productPrice: validated.productPrice,
                   shippingFee: validated.shippingFee,
                   deliveryType: validated.deliveryType,
+                  quarantined: Boolean(
+                    racedOrder.is_spam ||
+                      racedOrder.risk_decision === "QUARANTINE" ||
+                      racedOrder.risk_decision === "SPAM",
+                  ),
                 }),
               };
-            } else {
-              persistenceErrorMessage = orderErr.message;
-              console.error('[Supabase Order Insert Error]:', orderErr.message);
             }
-          } else {
-            persistenceErrorMessage = orderErr.message;
-            console.error('[Supabase Order Insert Error]:', orderErr.message);
+
+            if (insertAttempt < 3) {
+              orderNumber = generatePackOrderNumber(cleanPack);
+              finalOrderNumber = orderNumber;
+              continue;
+            }
           }
+
+          if (isUniqueViolation && !validated.idempotencyKey && insertAttempt < 3) {
+            orderNumber = generatePackOrderNumber(cleanPack);
+            finalOrderNumber = orderNumber;
+            continue;
+          }
+
+          persistenceErrorMessage = orderErr.message;
+          console.error("[Supabase Order Insert Error]:", orderErr.message);
+          break;
         }
       }
     } catch (dbErr: any) {
-      persistenceErrorMessage = dbErr?.message || 'Database exception';
-      console.error('[Supabase Order Exception]:', dbErr?.message);
+      persistenceErrorMessage = dbErr?.message || "Database exception";
+      console.error("[Supabase Order Exception]:", dbErr?.message);
     }
 
     // 4. Fallback Handling and False-Success Elimination
     if (!persistedToDatabase) {
+      const isDevRemoteDbUnreachable =
+        process.env.NODE_ENV === "development" &&
+        /Access denied for user|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EHOSTUNREACH|PROTOCOL_CONNECTION_LOST|Database connection is not configured/i.test(
+          persistenceErrorMessage || "",
+        );
       const isLocalDevNoDb =
-        process.env.NODE_ENV !== 'production' &&
-        !isDatabaseConfigured();
+        (process.env.NODE_ENV !== "production" && !isDatabaseConfigured()) || isDevRemoteDbUnreachable;
 
       if (isLocalDevNoDb) {
         saveFallbackOrder({
@@ -1019,8 +1080,8 @@ async function executeCodOrderSubmission(
           productPrice: validated.productPrice,
           shippingFee: validated.shippingFee,
           totalPayable: validated.totalPayable,
-          status: 'PENDING',
-          originHub: 'BISKRA_07',
+          status: "PENDING",
+          originHub: "BISKRA_07",
           createdAt: orderCreatedAt,
           idempotencyKey: validated.idempotencyKey,
           payloadHash,
@@ -1029,29 +1090,46 @@ async function executeCodOrderSubmission(
           fbAdId: validated.fbAdId?.trim() || undefined,
           fbclid: telemetry.fbclid,
           utmCampaign: validated.utmCampaign?.trim() || undefined,
-          attributionSource: validated.attributionSource?.trim() || 'direct',
+          attributionSource: validated.attributionSource?.trim() || "direct",
           redexTrackingId: null,
+          isSpam: riskAssessment.isSpam,
+          riskScore: riskAssessment.score,
+          riskLevel: riskAssessment.level,
+          riskDecision: riskAssessment.decision,
+          riskReasons: riskAssessment.reasons,
+          wilayaWarning: wilayaRisk?.warningTriggered ?? false,
+          wilayaDeliveryRate: wilayaRisk?.deliveryRatePct ?? null,
+          metadata: {
+            productName: validated.productName,
+            packId: validated.packId,
+            risk: riskAssessment,
+          },
         });
       } else {
         console.error(
-          `[CRITICAL CHECKOUT PERSISTENCE FAILURE]: Order #${orderNumber} for ${validated.customerName} (${normalizedPhone}) could not be saved to Supabase: ${persistenceErrorMessage}`
+          `[CRITICAL CHECKOUT PERSISTENCE FAILURE]: Order #${orderNumber} for ${validated.customerName} (${normalizedPhone}) could not be saved to Supabase: ${persistenceErrorMessage}`,
         );
         return {
           success: false,
-          error: 'تعذر تأكيد طلبكم في النظام حالياً بسبب خطأ في حفظ البيانات. يرجى المحاولة مرة أخرى أو التواصل مع خدمة العملاء.',
+          error:
+            "تعذر تأكيد طلبكم في النظام حالياً بسبب خطأ في حفظ البيانات. يرجى المحاولة مرة أخرى أو التواصل مع خدمة العملاء.",
         };
       }
     }
 
     // 4. Shadow Quarantine Gate vs Reliable External Alerts (Telegram & Meta CAPI)
     if (riskAssessment.isSpam) {
-      await updateCustomerRiskReputation({
-        phone: normalizedPhone,
-        deviceId: riskAssessment.deviceId,
-        clientIpHash: riskAssessment.clientIpHash,
-        event: 'SPAM_QUARANTINED',
-        notes: riskAssessment.reasons[0] || 'Auto-quarantined at checkout',
-      });
+      try {
+        await updateCustomerRiskReputation({
+          phone: normalizedPhone,
+          deviceId: riskAssessment.deviceId,
+          clientIpHash: riskAssessment.clientIpHash,
+          event: "SPAM_QUARANTINED",
+          notes: riskAssessment.reasons[0] ?? "Auto-quarantined at checkout",
+        });
+      } catch (repErr) {
+        console.warn("[Checkout Risk Reputation Update Warning]:", repErr);
+      }
     } else {
       const alertResults = await Promise.allSettled([
         triggerTelegramAlert({
@@ -1061,10 +1139,7 @@ async function executeCodOrderSubmission(
           customerPhone2: normalizedPhone2,
           wilaya: `${validated.wilayaCode} - ${validated.wilayaName}`,
           commune: validated.communeName,
-          deliveryType:
-            validated.deliveryType === 'DOMICILE'
-              ? 'توصيل للمنزل'
-              : 'توصيل للمكتب (Stop Desk)',
+          deliveryType: validated.deliveryType === "DOMICILE" ? "توصيل للمنزل" : "توصيل للمكتب (Stop Desk)",
           deliveryAddress: address,
           productName: validated.productName,
           packId: validated.packId,
@@ -1072,7 +1147,7 @@ async function executeCodOrderSubmission(
           shippingFee: validated.shippingFee,
           quantity: 1,
           total: validated.totalPayable,
-          attributionSource: validated.attributionSource?.trim() || 'direct',
+          attributionSource: validated.attributionSource?.trim() || "direct",
           utmCampaign: validated.utmCampaign?.trim() || undefined,
           wilayaWarningLine: riskAssessment.telegramWarningLine,
         }),
@@ -1095,17 +1170,17 @@ async function executeCodOrderSubmission(
           clientUserAgent: telemetry.clientUserAgent,
           eventSourceUrl: telemetry.eventSourceUrl,
           createdAt: orderCreatedAt,
-          attributionSource: validated.attributionSource?.trim() || 'direct',
+          attributionSource: validated.attributionSource?.trim() || "direct",
           idempotencyKey: validated.idempotencyKey,
-          source: 'storefront',
+          source: "storefront",
         }),
       ]);
 
-      if (alertResults[0].status === 'rejected') {
-        console.warn('[Telegram Alert Failed Non-Blocking]:', alertResults[0].reason);
+      if (alertResults[0].status === "rejected") {
+        console.warn("[Telegram Alert Failed Non-Blocking]:", alertResults[0].reason);
       }
-      if (alertResults[1].status === 'rejected') {
-        console.warn('[Meta CAPI Dispatch Failed Non-Blocking]:', alertResults[1].reason);
+      if (alertResults[1].status === "rejected") {
+        console.warn("[Meta CAPI Dispatch Failed Non-Blocking]:", alertResults[1].reason);
       }
     }
 
@@ -1124,10 +1199,10 @@ async function executeCodOrderSubmission(
       }),
     };
   } catch (err: any) {
-    console.error('[submitCodOrderAction Global Catch]:', err);
+    console.error("[submitCodOrderAction Global Catch]:", err);
     return {
       success: false,
-      error: err?.message || 'Une erreur inattendue est survenue.',
+      error: safePublicErrorMessage(err, "Une erreur inattendue est survenue."),
     };
   }
 }

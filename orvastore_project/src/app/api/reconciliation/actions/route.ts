@@ -2,13 +2,13 @@ import { type NextRequest, NextResponse } from "next/server";
 
 import { getVerifiedAdminSession } from "@/lib/auth/admin-auth";
 import { getCourierProviderManager } from "@/lib/couriers";
+import { applyOrEquals, getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
 import { computeCourierStatusBridgeUpdate } from "@/lib/delivery/status-bridge";
 import { getWilayaNameAr69 } from "@/lib/geo/algeria-69";
 import { getReturnFeesByWilayaMap } from "@/lib/geo/coverage";
 import { notifyOrderLifecycleStatusChange } from "@/lib/integrations/order-lifecycle-signals";
 import { getStoredFallbackOrders, saveAllFallbackOrders } from "@/lib/orders-store";
 import { persistAuthoritativeOrderPatch } from "@/lib/reconciliation/reconciliation-engine";
-import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -25,9 +25,13 @@ type ActionKind =
   | "live_refresh_via_api";
 
 async function safeUpdateOrderExtra(supabase: any, orderIdOrNumber: string, extra: Record<string, unknown>) {
-  if (!supabase || Object.keys(extra).length === 0) return;
+  const cleanId = String(orderIdOrNumber || "").trim();
+  if (!supabase || !cleanId || Object.keys(extra).length === 0) return;
   try {
-    await supabase.from("orders").update(extra).or(`order_id.eq.${orderIdOrNumber},order_number.eq.${orderIdOrNumber}`);
+    await applyOrEquals(supabase.from("orders").update(extra), [
+      ["order_id", cleanId],
+      ["order_number", cleanId],
+    ]);
   } catch {
     // Ignore when new SQL columns haven't been added on live DB yet
   }
@@ -39,12 +43,13 @@ async function fetchOrderPreviousStatus(
   fallbackStatus?: unknown,
 ): Promise<string | undefined> {
   const fb = typeof fallbackStatus === "string" && fallbackStatus.trim() ? fallbackStatus.trim() : undefined;
-  if (!supabase || !orderIdOrNumber) return fb;
+  const cleanId = String(orderIdOrNumber || "").trim();
+  if (!supabase || !cleanId) return fb;
   try {
-    const { data } = await supabase
-      .from("orders")
-      .select("status")
-      .or(`order_id.eq.${orderIdOrNumber},order_number.eq.${orderIdOrNumber}`)
+    const { data } = await applyOrEquals(supabase.from("orders").select("status"), [
+      ["order_id", cleanId],
+      ["order_number", cleanId],
+    ])
       .limit(1)
       .maybeSingle();
     return (typeof data?.status === "string" && data.status.trim()) || fb;
@@ -70,7 +75,7 @@ async function notifyMetaCapiTransition(params: {
 
 export async function POST(request: NextRequest) {
   const adminSession = await getVerifiedAdminSession(request);
-  if (!adminSession || !adminSession.sid || adminSession.role !== "admin") {
+  if (!adminSession?.sid || adminSession.role !== "admin") {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
   }
 
@@ -111,10 +116,13 @@ export async function POST(request: NextRequest) {
         const nextStatusUpper = (bridgePatch.nextStoreStatus || "shipped").toUpperCase();
         if (supabase && orderId) {
           const previousStatus = await fetchOrderPreviousStatus(supabase, orderId, item.storeOrderStatus);
-          const updRes = await supabase
-            .from("orders")
-            .update({ status: nextStatusUpper, updated_at: nowIso })
-            .or(`order_id.eq.${orderId},order_number.eq.${orderId}`);
+          const updRes = await applyOrEquals(
+            supabase.from("orders").update({ status: nextStatusUpper, updated_at: nowIso }),
+            [
+              ["order_id", orderId],
+              ["order_number", orderId],
+            ],
+          );
           await safeUpdateOrderExtra(supabase, orderId, {
             courier_id: item.courierId || undefined,
             courier_status: bridgePatch.courier_status,
@@ -213,14 +221,16 @@ export async function POST(request: NextRequest) {
 
         // Idempotent DB insert/update
         if (supabase) {
-          const { data: existing } = await supabase
-            .from("orders")
-            .select("id, order_id, order_number")
-            .or(
-              tracking
-                ? `redex_tracking_code.eq.${tracking},tracking_code.eq.${tracking},order_number.eq.${cleanOrderNum}`
-                : `order_number.eq.${cleanOrderNum}`,
-            )
+          const { data: existing } = await applyOrEquals(
+            supabase.from("orders").select("id, order_id, order_number"),
+            tracking
+              ? [
+                  ["redex_tracking_code", tracking],
+                  ["tracking_code", tracking],
+                  ["order_number", cleanOrderNum],
+                ]
+              : [["order_number", cleanOrderNum]],
+          )
             .limit(1)
             .maybeSingle();
 
@@ -306,10 +316,13 @@ export async function POST(request: NextRequest) {
         const manualStatus = String(body.manualStatus || item.manualStatus || "CONFIRMED").toUpperCase();
         if (supabase && orderId) {
           const previousStatus = await fetchOrderPreviousStatus(supabase, orderId, item.storeOrderStatus);
-          const updRes = await supabase
-            .from("orders")
-            .update({ status: manualStatus, updated_at: nowIso })
-            .or(`order_id.eq.${orderId},order_number.eq.${orderId}`);
+          const updRes = await applyOrEquals(
+            supabase.from("orders").update({ status: manualStatus, updated_at: nowIso }),
+            [
+              ["order_id", orderId],
+              ["order_number", orderId],
+            ],
+          );
           await safeUpdateOrderExtra(supabase, orderId, {
             manual_status_override: true,
             status_source: "manual_override",
@@ -353,10 +366,13 @@ export async function POST(request: NextRequest) {
               item.storeOrderStatus || "shipped",
             );
             const nextStatusUpper = patch.status.toUpperCase();
-            const updRes = await supabase
-              .from("orders")
-              .update({ status: nextStatusUpper, updated_at: nowIso })
-              .or(`order_id.eq.${storeOrderId},order_number.eq.${storeOrderId}`);
+            const updRes = await applyOrEquals(
+              supabase.from("orders").update({ status: nextStatusUpper, updated_at: nowIso }),
+              [
+                ["order_id", storeOrderId],
+                ["order_number", storeOrderId],
+              ],
+            );
             if (!updRes?.error) {
               await notifyMetaCapiTransition({ orderId: storeOrderId, previousStatus, nextStatus: nextStatusUpper });
             }
@@ -399,17 +415,20 @@ export async function POST(request: NextRequest) {
         if (parcel.success && parcel.trackingCode && item.storeOrderId && supabase) {
           const storeOrderId = String(item.storeOrderId);
           const previousStatus = await fetchOrderPreviousStatus(supabase, storeOrderId, item.storeOrderStatus);
-          const updRes = await supabase
-            .from("orders")
-            .update({
+          const updRes = await applyOrEquals(
+            supabase.from("orders").update({
               in_redex: true,
               tracking_code: parcel.trackingCode,
               redex_tracking_code: parcel.trackingCode,
               courier: cid.toUpperCase(),
               status: "PUSHED",
               updated_at: nowIso,
-            })
-            .or(`order_id.eq.${storeOrderId},order_number.eq.${storeOrderId}`);
+            }),
+            [
+              ["order_id", storeOrderId],
+              ["order_number", storeOrderId],
+            ],
+          );
           if (!updRes?.error) {
             await notifyMetaCapiTransition({ orderId: storeOrderId, previousStatus, nextStatus: "PUSHED" });
           }
@@ -424,10 +443,10 @@ export async function POST(request: NextRequest) {
       } else if (action === "resolve_duplicate") {
         const orderId = String(item.storeOrderId || "").trim();
         if (supabase && orderId && body.resolution === "cancel_store_duplicate") {
-          await supabase
-            .from("orders")
-            .update({ status: "CANCELLED", updated_at: nowIso })
-            .or(`order_id.eq.${orderId},order_number.eq.${orderId}`);
+          await applyOrEquals(supabase.from("orders").update({ status: "CANCELLED", updated_at: nowIso }), [
+            ["order_id", orderId],
+            ["order_number", orderId],
+          ]);
         }
         successCount += 1;
         results.push({ id: orderId || item.id, success: true, message: "تمت معالجة التكرار" });

@@ -204,10 +204,7 @@ export default function ProductsManagementPage() {
   }, [repo]);
 
   useEffect(() => {
-    const headers: Record<string, string> = {};
-    const token = typeof window !== "undefined" ? localStorage.getItem("orva_admin_token") : null;
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-    fetch("/api/media/settings", { headers, credentials: "same-origin", cache: "no-store" })
+    fetch("/api/media/settings", { credentials: "same-origin", cache: "no-store" })
       .then((r) => r.json())
       .then((j) => {
         if (j?.success && j.settings) {
@@ -446,7 +443,7 @@ export default function ProductsManagementPage() {
       return;
     }
 
-    const status = statusOverride || formStatus;
+    const status = statusOverride ?? formStatus;
 
     try {
       if (editingId) {
@@ -666,12 +663,12 @@ export default function ProductsManagementPage() {
   const paginatedProducts = processedProducts.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   return (
-    <div className="flex flex-col gap-6" dir="ltr" ref={formTopRef}>
+    <div className="flex flex-col gap-6" dir="rtl" ref={formTopRef}>
       {/* ── Page Header ──────────────────────────────────────────────────────── */}
       <header className="space-y-1 border-b pb-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground flex items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground flex items-center gap-2">
               <Package className="h-7 w-7 text-primary" />
               إدارة المنتجات والمخزون
             </h1>
@@ -695,18 +692,26 @@ export default function ProductsManagementPage() {
               إضافة منتج جديد
             </Button>
             <PublishToStoreButton />
-            <Link href="/dashboard/products/demand/">
-              <Button size="sm" variant="outline" className="gap-2 font-semibold">
-                <MapPin className="h-4 w-4" />
-                Wilaya Demand
-              </Button>
-            </Link>
-            <Link href="/dashboard/products/designer">
-              <Button size="sm" variant="outline" className="gap-2 font-semibold">
-                <LayoutTemplate className="h-4 w-4" />
-                محرر صفحات المنتجات (Designer)
-              </Button>
-            </Link>
+            <Button
+              nativeButton={false}
+              render={<Link href="/dashboard/products/demand/" />}
+              size="sm"
+              variant="outline"
+              className="gap-2 font-semibold"
+            >
+              <MapPin className="h-4 w-4" />
+              الطلب حسب الولايات
+            </Button>
+            <Button
+              nativeButton={false}
+              render={<Link href="/dashboard/products/designer" />}
+              size="sm"
+              variant="outline"
+              className="gap-2 font-semibold"
+            >
+              <LayoutTemplate className="h-4 w-4" />
+              محرر صفحات المنتجات
+            </Button>
             <Button variant="outline" size="sm" onClick={loadData} disabled={isLoading} className="gap-2">
               <RefreshCw className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`} />
               تحديث البيانات
@@ -754,7 +759,7 @@ export default function ProductsManagementPage() {
               <span>إجمالي المنتجات في الكتالوج</span>
               <Package className="h-4 w-4 text-primary" />
             </CardDescription>
-            <CardTitle className="text-2xl font-black tabular-nums tracking-tight text-foreground">
+            <CardTitle className="text-2xl font-black tabular-nums text-foreground">
               {inventoryKpis.totalProducts} <span className="text-xs font-normal text-muted-foreground">منتج</span>
             </CardTitle>
           </CardHeader>
@@ -772,7 +777,7 @@ export default function ProductsManagementPage() {
               <span>وحدات المخزون المتوفرة والمحجوزة</span>
               <Layers className="h-4 w-4 text-emerald-500" />
             </CardDescription>
-            <CardTitle className="text-2xl font-black tabular-nums tracking-tight text-emerald-600 dark:text-emerald-400">
+            <CardTitle className="text-2xl font-black tabular-nums text-emerald-600 dark:text-emerald-400">
               {inventoryKpis.totalPhysicalUnits}{" "}
               <span className="text-xs font-normal text-muted-foreground">وحدة مادية</span>
             </CardTitle>
@@ -792,7 +797,7 @@ export default function ProductsManagementPage() {
               <AlertTriangle className="h-4 w-4 text-amber-500" />
             </CardDescription>
             <CardTitle
-              className={`text-2xl font-black tabular-nums tracking-tight ${inventoryKpis.lowStockCount > 0 ? "text-amber-600 dark:text-amber-400" : "text-foreground"}`}
+              className={`text-2xl font-black tabular-nums ${inventoryKpis.lowStockCount > 0 ? "text-amber-600 dark:text-amber-400" : "text-foreground"}`}
             >
               {inventoryKpis.lowStockCount} <span className="text-xs font-normal text-muted-foreground">تنبيه</span>
             </CardTitle>
@@ -809,7 +814,7 @@ export default function ProductsManagementPage() {
               <span>متوسط الهامش الربحي</span>
               <TrendingUp className="h-4 w-4 text-blue-500" />
             </CardDescription>
-            <CardTitle className="text-2xl font-black tabular-nums tracking-tight text-blue-600 dark:text-blue-400">
+            <CardTitle className="text-2xl font-black tabular-nums text-blue-600 dark:text-blue-400">
               {new Intl.NumberFormat("fr-DZ").format(inventoryKpis.avgMargin)}{" "}
               <span className="text-xs font-normal text-muted-foreground">د.ج / وحدة</span>
             </CardTitle>
@@ -835,12 +840,16 @@ export default function ProductsManagementPage() {
               </div>
             </div>
           </div>
-          <Link href="/dashboard/categories">
-            <Button type="button" variant="outline" size="sm" className="gap-1.5 text-xs">
-              <FolderTree className="size-3.5 text-primary" />
-              فتح صفحة التصنيفات
-            </Button>
-          </Link>
+          <Button
+            nativeButton={false}
+            render={<Link href="/dashboard/categories" />}
+            variant="outline"
+            size="sm"
+            className="gap-1.5 text-xs"
+          >
+            <FolderTree className="size-3.5 text-primary" />
+            فتح صفحة التصنيفات
+          </Button>
         </CardContent>
       </Card>
 
@@ -875,7 +884,7 @@ export default function ProductsManagementPage() {
           <CardContent className="pt-6">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
               {/* ── Column 1: Product Images ─────────────────────────────────────── */}
-              <div className="lg:col-span-5 space-y-4 border-l pl-0 lg:pl-6">
+              <div className="min-w-0 lg:col-span-5 space-y-4 lg:border-e lg:pe-6">
                 <div>
                   <Label className="text-sm font-semibold flex items-center gap-2">
                     <ImageIcon className="h-4 w-4 text-primary" />
@@ -1064,7 +1073,7 @@ export default function ProductsManagementPage() {
               </div>
 
               {/* ── Column 2: Product Information ────────────────────────────────── */}
-              <div className="lg:col-span-7 space-y-4">
+              <div className="min-w-0 lg:col-span-7 space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1.5 md:col-span-2">
                     <Label htmlFor="aiBrief" className="text-sm font-semibold">
@@ -1442,7 +1451,7 @@ export default function ProductsManagementPage() {
             {/* Quick Filters */}
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
-                <Search className="absolute right-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Search className="absolute start-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
                   placeholder="بحث بالاسم أو SKU..."
                   value={searchQuery}
@@ -1450,7 +1459,7 @@ export default function ProductsManagementPage() {
                     setSearchQuery(e.target.value);
                     setCurrentPage(1);
                   }}
-                  className="pr-8 h-9 w-44 sm:w-60 text-xs"
+                  className="ps-8 h-9 w-44 sm:w-60 text-xs"
                 />
               </div>
 
@@ -1572,12 +1581,12 @@ export default function ProductsManagementPage() {
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/30 text-xs">
-                  <TableHead className="text-right">المنتج</TableHead>
-                  <TableHead className="text-right">SKU</TableHead>
-                  <TableHead className="text-right">سعر البيع</TableHead>
-                  <TableHead className="text-right">سعر الشراء</TableHead>
-                  <TableHead className="text-right">تكلفة التسويق</TableHead>
-                  <TableHead className="text-right">هامش القطعة / ربح الطلب</TableHead>
+                  <TableHead className="text-start">المنتج</TableHead>
+                  <TableHead className="text-start">SKU</TableHead>
+                  <TableHead className="text-start">سعر البيع</TableHead>
+                  <TableHead className="text-start">سعر الشراء</TableHead>
+                  <TableHead className="text-start">تكلفة التسويق</TableHead>
+                  <TableHead className="text-start">هامش القطعة / ربح الطلب</TableHead>
                   <TableHead className="text-center">المتاح</TableHead>
                   <TableHead className="text-center">المحجوز</TableHead>
                   <TableHead className="text-center font-bold">الإجمالي الفعلي</TableHead>
@@ -1816,7 +1825,7 @@ export default function ProductsManagementPage() {
           </div>
 
           {/* Pagination Controls */}
-          <div className="flex items-center justify-between p-4 border-t text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-t text-xs text-muted-foreground">
             <div>
               عرض {Math.min(processedProducts.length, (currentPage - 1) * pageSize + 1)} إلى{" "}
               {Math.min(processedProducts.length, currentPage * pageSize)} من إجمالي {processedProducts.length} منتج
@@ -1848,7 +1857,7 @@ export default function ProductsManagementPage() {
 
       {/* ── Dialog: Quick Price Change ───────────────────────────────────────── */}
       <Dialog open={Boolean(priceDialogProduct)} onOpenChange={(open) => !open && setPriceDialogProduct(null)}>
-        <DialogContent dir="ltr">
+        <DialogContent size="md" dir="rtl">
           <DialogHeader>
             <DialogTitle>تعديل سعر البيع السريع</DialogTitle>
             <DialogDescription>تغيير سعر بيع المنتج {priceDialogProduct?.title} مباشرة في المتجر.</DialogDescription>
@@ -1877,7 +1886,7 @@ export default function ProductsManagementPage() {
 
       {/* ── Dialog: Stock Adjustment ─────────────────────────────────────────── */}
       <Dialog open={Boolean(stockDialogProduct)} onOpenChange={(open) => !open && setStockDialogProduct(null)}>
-        <DialogContent dir="ltr">
+        <DialogContent size="md" className="max-h-[90dvh] overflow-y-auto" dir="rtl">
           <DialogHeader>
             <DialogTitle>تسوية المخزون وتعديل الكمية</DialogTitle>
             <DialogDescription>

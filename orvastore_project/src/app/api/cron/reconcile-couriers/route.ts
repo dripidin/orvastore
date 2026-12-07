@@ -7,7 +7,7 @@ import { mapCourierStatusRich } from "@/lib/delivery/courier-status-mapper";
 import { parseWilayaCode69 } from "@/lib/geo/algeria-69";
 import { getReturnFeesByWilayaMap } from "@/lib/geo/coverage";
 import { claimAndFlushMetaCapiOutbox, type MetaOutboxFlushResult } from "@/lib/integrations/meta/capi-service";
-import { type ParsedCourierRow } from "@/lib/reconciliation/excel-parser";
+import type { ParsedCourierRow } from "@/lib/reconciliation/excel-parser";
 import {
   applyAuthoritativeCourierAutoHeal,
   type CourierBatchInput,
@@ -27,27 +27,20 @@ function timingSafeEqualStr(a: string, b: string): boolean {
   return crypto.timingSafeEqual(ba, bb);
 }
 
-async function authorizeCronOrAdmin(request: NextRequest): Promise<boolean> {
-  if (await verifyAdminSession(request)) return true;
-
+function authorizeCronHeader(request: NextRequest): boolean {
   const cronSecret = (process.env.CRON_SECRET || process.env.ADMIN_SESSION_SECRET || "").trim();
   if (!cronSecret) return false;
 
   const provided = (
     request.headers.get("x-cron-secret") ||
     request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ||
-    request.nextUrl.searchParams.get("secret") ||
     ""
   ).trim();
 
   return timingSafeEqualStr(cronSecret, provided);
 }
 
-async function handleCronReconciliation(request: NextRequest) {
-  if (!(await authorizeCronOrAdmin(request))) {
-    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-  }
-
+async function handleCronReconciliation() {
   const publicCouriers = await listCourierConfigsPublic();
   const activeApiCouriers = publicCouriers.filter((c) => c.isActive && !c.isExternalExcelOnly && c.hasApiToken);
   const targetIds = activeApiCouriers.length > 0 ? activeApiCouriers.map((c) => c.id) : ["redex"];
@@ -209,9 +202,21 @@ async function handleCronReconciliation(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  return handleCronReconciliation(request);
+  if (authorizeCronHeader(request)) {
+    return handleCronReconciliation();
+  }
+  if (await verifyAdminSession(request)) {
+    return NextResponse.json(
+      { success: false, error: "Use POST for cookie-authenticated reconciliation" },
+      { status: 405 },
+    );
+  }
+  return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
 }
 
 export async function POST(request: NextRequest) {
-  return handleCronReconciliation(request);
+  if (!(authorizeCronHeader(request) || (await verifyAdminSession(request)))) {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
+  return handleCronReconciliation();
 }

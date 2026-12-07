@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+
 import {
   AlertCircle,
   BarChart3,
@@ -18,7 +19,7 @@ import {
   Wallet,
   XCircle,
 } from "lucide-react";
-import { Cell, Pie, PieChart, Bar, BarChart, CartesianGrid, XAxis, YAxis, ResponsiveContainer } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, XAxis, YAxis } from "recharts";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -45,11 +46,11 @@ const productFilterOptions = [
 ];
 
 const STATUS_COLORS: Record<string, string> = {
-  pending: "#f59e0b",   // Amber
+  pending: "#f59e0b", // Amber
   confirmed: "#3b82f6", // Blue
-  shipped: "#8b5cf6",   // Purple
+  shipped: "#8b5cf6", // Purple
   delivered: "#10b981", // Emerald
-  returned: "#f97316",  // Orange
+  returned: "#f97316", // Orange
   cancelled: "#ef4444", // Red
 };
 
@@ -247,10 +248,22 @@ export function AnalyticsOverview() {
   }, [priorOrders]);
 
   // Calculated deltas
-  const ordersDelta = React.useMemo(() => calculateDelta(currentOrders.length, priorOrders.length), [currentOrders.length, priorOrders.length]);
-  const revenueDelta = React.useMemo(() => calculateDelta(currentCodRevenue, priorCodRevenue), [currentCodRevenue, priorCodRevenue]);
-  const deliveryDelta = React.useMemo(() => calculateDelta(deliveryRate, priorDeliveryRate), [deliveryRate, priorDeliveryRate]);
-  const aovDelta = React.useMemo(() => calculateDelta(averageOrderValue, priorAverageOrderValue), [averageOrderValue, priorAverageOrderValue]);
+  const ordersDelta = React.useMemo(
+    () => calculateDelta(currentOrders.length, priorOrders.length),
+    [currentOrders.length, priorOrders.length],
+  );
+  const revenueDelta = React.useMemo(
+    () => calculateDelta(currentCodRevenue, priorCodRevenue),
+    [currentCodRevenue, priorCodRevenue],
+  );
+  const deliveryDelta = React.useMemo(
+    () => calculateDelta(deliveryRate, priorDeliveryRate),
+    [deliveryRate, priorDeliveryRate],
+  );
+  const aovDelta = React.useMemo(
+    () => calculateDelta(averageOrderValue, priorAverageOrderValue),
+    [averageOrderValue, priorAverageOrderValue],
+  );
 
   // Status breakdown data for Pie Chart
   const statusChartData = React.useMemo(() => {
@@ -285,7 +298,10 @@ export function AnalyticsOverview() {
     const wilayaCounts: Record<string, number> = {};
     for (const o of currentOrders) {
       const w = o.wilaya || "غير محدد";
-      const cleanW = w.replace(/^\d+\s*-\s*/, "").split("(")[0].trim();
+      const cleanW = w
+        .replace(/^\d+\s*-\s*/, "")
+        .split("(")[0]
+        .trim();
       wilayaCounts[cleanW] = (wilayaCounts[cleanW] || 0) + 1;
     }
     return Object.entries(wilayaCounts)
@@ -300,7 +316,7 @@ export function AnalyticsOverview() {
   const count = (status: string) => currentOrders.filter((order) => order.status === status).length;
 
   return (
-    <div className="space-y-6" dir="ltr">
+    <div className="space-y-6" dir="rtl">
       {/* Header controls toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -329,7 +345,7 @@ export function AnalyticsOverview() {
               onChange={(e) => setSelectedProduct(e.target.value)}
               size="sm"
               aria-label="تصفية حسب المنتج"
-              className="w-[210px]"
+              className="w-full sm:w-[210px]"
             >
               {productFilterOptions.map((opt) => (
                 <NativeSelectOption key={opt.value} value={opt.value}>
@@ -341,7 +357,7 @@ export function AnalyticsOverview() {
         </div>
 
         {/* Comparison toggle and refresh */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             size="sm"
@@ -377,15 +393,15 @@ export function AnalyticsOverview() {
       )}
 
       {/* KPI Cards Grid (5 Cards: Total Orders, Revenue, Delivery Rate, AOV, Switched Orders) */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
         {/* 1. Total Orders */}
-        <Card className="border shadow-xs">
+        <Card className="min-w-0 border shadow-xs">
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center justify-between text-xs">
               <span>إجمالي الطلبات</span>
               <ShoppingBag className="size-4 text-primary" />
             </CardDescription>
-            <div className="flex items-baseline justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 pt-1">
               <CardTitle className="text-2xl font-bold tabular-nums">
                 {isLoading ? "…" : currentOrders.length.toLocaleString("fr-DZ")}
               </CardTitle>
@@ -394,13 +410,12 @@ export function AnalyticsOverview() {
                   variant="outline"
                   className={`text-[11px] font-semibold gap-1 px-1.5 py-0.5 tabular-nums ${getDeltaBadgeClass(ordersDelta)}`}
                 >
-                  {!ordersDelta.isNeutral && (
-                    ordersDelta.isPositive ? (
+                  {!ordersDelta.isNeutral &&
+                    (ordersDelta.isPositive ? (
                       <TrendingUp className="size-3 text-emerald-600 dark:text-emerald-400" />
                     ) : (
                       <TrendingDown className="size-3 text-rose-600 dark:text-rose-400" />
-                    )
-                  )}
+                    ))}
                   {ordersDelta.text}
                 </Badge>
               )}
@@ -416,13 +431,13 @@ export function AnalyticsOverview() {
         </Card>
 
         {/* 2. Estimated COD Revenue */}
-        <Card className="border shadow-xs">
+        <Card className="min-w-0 border shadow-xs">
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center justify-between text-xs">
               <span>إيرادات COD المحصلة والمشحونة</span>
               <Package className="size-4 text-blue-600" />
             </CardDescription>
-            <div className="flex items-baseline justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 pt-1">
               <CardTitle className="text-xl font-bold tabular-nums text-blue-600 dark:text-blue-400">
                 {isLoading ? "…" : formatDzd(currentCodRevenue)}
               </CardTitle>
@@ -431,13 +446,12 @@ export function AnalyticsOverview() {
                   variant="outline"
                   className={`text-[11px] font-semibold gap-1 px-1.5 py-0.5 tabular-nums ${getDeltaBadgeClass(revenueDelta)}`}
                 >
-                  {!revenueDelta.isNeutral && (
-                    revenueDelta.isPositive ? (
+                  {!revenueDelta.isNeutral &&
+                    (revenueDelta.isPositive ? (
                       <TrendingUp className="size-3 text-emerald-600 dark:text-emerald-400" />
                     ) : (
                       <TrendingDown className="size-3 text-rose-600 dark:text-rose-400" />
-                    )
-                  )}
+                    ))}
                   {revenueDelta.text}
                 </Badge>
               )}
@@ -453,13 +467,13 @@ export function AnalyticsOverview() {
         </Card>
 
         {/* 3. Delivery Success Rate */}
-        <Card className="border shadow-xs">
+        <Card className="min-w-0 border shadow-xs">
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center justify-between text-xs">
               <span>نسبة نجاح التسليم</span>
               <TrendingUp className="size-4 text-emerald-600" />
             </CardDescription>
-            <div className="flex items-baseline justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 pt-1">
               <CardTitle className="text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
                 {isLoading ? "…" : `${deliveryRate}%`}
               </CardTitle>
@@ -468,13 +482,12 @@ export function AnalyticsOverview() {
                   variant="outline"
                   className={`text-[11px] font-semibold gap-1 px-1.5 py-0.5 tabular-nums ${getDeltaBadgeClass(deliveryDelta)}`}
                 >
-                  {!deliveryDelta.isNeutral && (
-                    deliveryDelta.isPositive ? (
+                  {!deliveryDelta.isNeutral &&
+                    (deliveryDelta.isPositive ? (
                       <TrendingUp className="size-3 text-emerald-600 dark:text-emerald-400" />
                     ) : (
                       <TrendingDown className="size-3 text-rose-600 dark:text-rose-400" />
-                    )
-                  )}
+                    ))}
                   {deliveryDelta.text}
                 </Badge>
               )}
@@ -486,13 +499,13 @@ export function AnalyticsOverview() {
         </Card>
 
         {/* 4. Average Order Value (AOV) */}
-        <Card className="border shadow-xs">
+        <Card className="min-w-0 border shadow-xs">
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center justify-between text-xs">
               <span>متوسط قيمة الطلب (AOV)</span>
               <Wallet className="size-4 text-amber-600" />
             </CardDescription>
-            <div className="flex items-baseline justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 pt-1">
               <CardTitle className="text-xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
                 {isLoading ? "…" : formatDzd(averageOrderValue)}
               </CardTitle>
@@ -501,13 +514,12 @@ export function AnalyticsOverview() {
                   variant="outline"
                   className={`text-[11px] font-semibold gap-1 px-1.5 py-0.5 tabular-nums ${getDeltaBadgeClass(aovDelta)}`}
                 >
-                  {!aovDelta.isNeutral && (
-                    aovDelta.isPositive ? (
+                  {!aovDelta.isNeutral &&
+                    (aovDelta.isPositive ? (
                       <TrendingUp className="size-3 text-emerald-600 dark:text-emerald-400" />
                     ) : (
                       <TrendingDown className="size-3 text-rose-600 dark:text-rose-400" />
-                    )
-                  )}
+                    ))}
                   {aovDelta.text}
                 </Badge>
               )}
@@ -523,39 +535,38 @@ export function AnalyticsOverview() {
         </Card>
 
         {/* 5. Switched Orders */}
-        <Card className="border shadow-xs">
+        <Card className="min-w-0 border shadow-xs">
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center justify-between text-xs">
               <span>الطلبيات المحوّلة (Switch Order)</span>
               <RotateCcw className="size-4 text-purple-600" />
             </CardDescription>
-            <div className="flex items-baseline justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 pt-1">
               <CardTitle className="text-2xl font-bold tabular-nums text-purple-600 dark:text-purple-400">
                 {isLoading ? "…" : switchedCount.toLocaleString("fr-DZ")}
               </CardTitle>
-              <Badge variant="outline" className="text-[11px] font-medium border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300">
+              <Badge
+                variant="outline"
+                className="text-[11px] font-medium border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300"
+              >
                 {currentOrders.length > 0 ? `${Math.round((switchedCount / currentOrders.length) * 100)}% تحويل` : "0%"}
               </Badge>
             </div>
           </CardHeader>
-          <CardContent className="text-[11px] text-muted-foreground">
-            طلبيات تم تعديل العرض أو الوجهة
-          </CardContent>
+          <CardContent className="text-[11px] text-muted-foreground">طلبيات تم تعديل العرض أو الوجهة</CardContent>
         </Card>
       </div>
 
       {/* Visual Charts Grid */}
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Status Distribution Donut Chart */}
-        <Card className="lg:col-span-5 shadow-xs">
+        <Card className="min-w-0 lg:col-span-5 shadow-xs">
           <CardHeader className="pb-3">
             <CardTitle className="text-base font-bold flex items-center gap-2">
               <PieChartIcon className="size-4 text-primary" />
               توزيع حالات الطلبات
             </CardTitle>
-            <CardDescription className="text-xs">
-              نسبة كل حالة تشغيلية من إجمالي الطلبات
-            </CardDescription>
+            <CardDescription className="text-xs">نسبة كل حالة تشغيلية من إجمالي الطلبات</CardDescription>
           </CardHeader>
           <CardContent>
             {statusChartData.length === 0 ? (
@@ -600,15 +611,13 @@ export function AnalyticsOverview() {
         </Card>
 
         {/* Top Wilayas Bar Chart */}
-        <Card className="lg:col-span-7 shadow-xs">
+        <Card className="min-w-0 lg:col-span-7 shadow-xs">
           <CardHeader className="pb-3">
             <CardTitle className="text-base font-bold flex items-center gap-2">
               <BarChart3 className="size-4 text-primary" />
               أكثر الولايات نشاطاً (Top Wilayas)
             </CardTitle>
-            <CardDescription className="text-xs">
-              توزيع عدد الطلبيات حسب ولاية التسليم
-            </CardDescription>
+            <CardDescription className="text-xs">توزيع عدد الطلبيات حسب ولاية التسليم</CardDescription>
           </CardHeader>
           <CardContent>
             {topWilayasData.length === 0 ? (
@@ -618,10 +627,16 @@ export function AnalyticsOverview() {
             ) : (
               <div className="h-[260px] w-full" dir="ltr">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={topWilayasData} margin={{ top: 10, right: 10, left: -20, bottom: 20 }}>
+                  <BarChart data={topWilayasData} margin={{ top: 10, right: 16, left: -12, bottom: 32 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.2} />
-                    <XAxis dataKey="wilaya" tick={{ fontSize: 11 }} interval={0} angle={-20} textAnchor="end" />
-                    <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
+                    <XAxis
+                      dataKey="wilaya"
+                      tick={{ fontSize: 11, fontFamily: "inherit" }}
+                      interval={0}
+                      angle={-20}
+                      textAnchor="end"
+                    />
+                    <YAxis tick={{ fontSize: 11, fontFamily: "inherit" }} allowDecimals={false} />
                     <Bar dataKey="orders" fill="#0284c7" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
@@ -635,19 +650,47 @@ export function AnalyticsOverview() {
       <Card className="shadow-xs">
         <CardHeader className="pb-3">
           <CardTitle className="text-base font-bold">الحالات التشغيلية التفصيلية</CardTitle>
-          <CardDescription className="text-xs">
-            أعداد الطلبات حسب حالتها الحالية في مخزن البيانات
-          </CardDescription>
+          <CardDescription className="text-xs">أعداد الطلبات حسب حالتها الحالية في مخزن البيانات</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
             {[
-              { label: "قيد الانتظار", key: "pending", icon: Clock, color: "text-amber-600 bg-amber-500/10 border-amber-500/20" },
-              { label: "مؤكدة", key: "confirmed", icon: CheckCircle2, color: "text-blue-600 bg-blue-500/10 border-blue-500/20" },
-              { label: "مشحونة (Redex)", key: "shipped", icon: Truck, color: "text-purple-600 bg-purple-500/10 border-purple-500/20" },
-              { label: "مسلّمة", key: "delivered", icon: Package, color: "text-emerald-600 bg-emerald-500/10 border-emerald-500/20" },
-              { label: "مرتجعة", key: "returned", icon: RotateCcw, color: "text-orange-600 bg-orange-500/10 border-orange-500/20" },
-              { label: "ملغاة", key: "cancelled", icon: XCircle, color: "text-red-600 bg-red-500/10 border-red-500/20" },
+              {
+                label: "قيد الانتظار",
+                key: "pending",
+                icon: Clock,
+                color: "text-amber-600 bg-amber-500/10 border-amber-500/20",
+              },
+              {
+                label: "مؤكدة",
+                key: "confirmed",
+                icon: CheckCircle2,
+                color: "text-blue-600 bg-blue-500/10 border-blue-500/20",
+              },
+              {
+                label: "مشحونة (Redex)",
+                key: "shipped",
+                icon: Truck,
+                color: "text-purple-600 bg-purple-500/10 border-purple-500/20",
+              },
+              {
+                label: "مسلّمة",
+                key: "delivered",
+                icon: Package,
+                color: "text-emerald-600 bg-emerald-500/10 border-emerald-500/20",
+              },
+              {
+                label: "مرتجعة",
+                key: "returned",
+                icon: RotateCcw,
+                color: "text-orange-600 bg-orange-500/10 border-orange-500/20",
+              },
+              {
+                label: "ملغاة",
+                key: "cancelled",
+                icon: XCircle,
+                color: "text-red-600 bg-red-500/10 border-red-500/20",
+              },
             ].map((item) => {
               const Icon = item.icon;
               return (

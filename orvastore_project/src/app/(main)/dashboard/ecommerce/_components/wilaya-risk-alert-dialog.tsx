@@ -104,7 +104,7 @@ export function WilayaRiskAlertDialog({ order, open, onOpenChange, onMovedToSpam
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md text-right" dir="rtl">
+      <DialogContent size="sm" className="text-right" dir="rtl">
         <DialogHeader className="text-right">
           <DialogTitle className="flex items-center gap-2 text-base font-bold text-amber-700 dark:text-amber-400">
             <AlertTriangle className="size-5 shrink-0 text-amber-500" />

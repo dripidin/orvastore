@@ -1,42 +1,48 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import {
-  deleteGeminiApiKeyAction,
-  deleteMetaCapiTokenAction,
-  deleteRedexTokenAction,
-  deleteVercelTokenAction,
-  getAdminSettingsAction,
-  getRedexSettingsAction,
-  saveSettingsAction,
-  testCourierConnectionAction,
-  testTelegramNotificationAction,
-} from "@/app/actions/settings";
 import { runGeminiSettingsTestReport } from "@/lib/ai/store-ai-context";
 import { resolveVercelAnalyticsRuntimeConfig, testVercelAnalyticsConnection } from "@/lib/analytics/vercel-server";
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
 import { getServerMetaConfig, sendTestMetaEvent } from "@/lib/integrations/meta/capi-service";
 import { uploadMediaBuffer, uploadMediaDataUrl } from "@/lib/media/hostinger-media";
-import { sanitizeTikTokPixelId } from "@/lib/settings/settings-store";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
+import { assertSafeExternalHttpsUrl, validateExternalHttpsUrlSyntax } from "@/lib/security/url-guard";
+import {
+  deleteGeminiApiKeyInternal,
+  deleteMetaCapiTokenInternal,
+  deleteRedexTokenInternal,
+  deleteTelegramBotTokenInternal,
+  deleteVercelTokenInternal,
+  getAdminSettingsInternal,
+  getRedexSettingsInternal,
+  isMaskedSecret,
+  saveSettingsInternal,
+  testCourierConnectionInternal,
+  testTelegramNotificationInternal,
+} from "@/lib/settings/server";
+import { maskSecret, sanitizeSettingsForClient, sanitizeTikTokPixelId } from "@/lib/settings/settings-store";
 
 export async function GET(request: NextRequest) {
   if (!(await verifyAdminSession(request))) {
     return NextResponse.json({ success: false, error: "Unauthorized: Admin session required" }, { status: 401 });
   }
 
-  const [settings, metaConfig, redex, vercelRuntime] = await Promise.all([
-    getAdminSettingsAction(),
+  const [rawSettings, metaConfig, redex, vercelRuntime] = await Promise.all([
+    getAdminSettingsInternal(),
     getServerMetaConfig(),
-    getRedexSettingsAction(),
+    getRedexSettingsInternal(),
     resolveVercelAnalyticsRuntimeConfig(),
   ]);
 
   const isRedexConfigured = Boolean(redex.apiToken);
-  const isTgConfigured = Boolean(settings.telegram.botToken && settings.telegram.chatId);
-  const isMetaConfigured = Boolean(settings.metaPixel.pixelId);
-  const hasMetaCapi = Boolean(settings.metaPixel.hasCapiToken || metaConfig.hasCapiToken);
-  const isTikTokPixelConfigured = Boolean(sanitizeTikTokPixelId(settings.tiktokPixel?.pixelId));
-  const isGeminiConfigured = Boolean(settings.geminiAi?.apiKey);
+  const isTgConfigured = Boolean(rawSettings.telegram.botToken && rawSettings.telegram.chatId);
+  const isMetaConfigured = Boolean(rawSettings.metaPixel.pixelId);
+  const hasMetaCapi = Boolean(rawSettings.metaPixel.hasCapiToken || metaConfig.hasCapiToken);
+  const isTikTokPixelConfigured = Boolean(sanitizeTikTokPixelId(rawSettings.tiktokPixel?.pixelId));
+  const isGeminiConfigured = Boolean(rawSettings.geminiAi?.apiKey);
   const isVercelTokenConfigured = Boolean(vercelRuntime.token);
+
+  const settings = sanitizeSettingsForClient(rawSettings);
 
   const metaTokenSource =
     metaConfig.tokenSource === "encrypted_db"
@@ -64,6 +70,7 @@ export async function GET(request: NextRequest) {
       },
       tiktokPixel: {
         ...settings.tiktokPixel,
+        eventsApiToken: "",
         isConfigured: isTikTokPixelConfigured,
         status: isTikTokPixelConfigured
           ? settings.tiktokPixel.enabled
@@ -74,8 +81,9 @@ export async function GET(request: NextRequest) {
       },
       telegram: {
         ...settings.telegram,
+        botToken: "",
         isConfigured: isTgConfigured,
-        tokenSource: settings.telegram.botToken ? "Server Config / BotFather" : "Not Configured",
+        tokenSource: rawSettings.telegram.botToken ? "Server Config / BotFather" : "Not Configured",
         status: isTgConfigured ? (settings.telegram.enabled ? "operational" : "not_connected") : "not_configured",
         updatedAt: settings.updatedAt || null,
       },
@@ -86,6 +94,8 @@ export async function GET(request: NextRequest) {
         enabled: redex.enabled,
         baseUrl: redex.baseUrl,
         isConfigured: isRedexConfigured,
+        hasApiToken: isRedexConfigured,
+        apiTokenMask: maskSecret(redex.apiToken),
         tokenSource: isRedexConfigured ? "Server Encrypted / Env" : "Not Configured",
         status: isRedexConfigured
           ? redex.enabled
@@ -106,6 +116,7 @@ export async function GET(request: NextRequest) {
       },
       geminiAi: {
         ...settings.geminiAi,
+        apiKey: "",
         isConfigured: isGeminiConfigured,
         tokenSource: isGeminiConfigured ? "Server Config / Google Gemini API" : "Not Configured",
         status: isGeminiConfigured ? (settings.geminiAi.enabled ? "operational" : "not_connected") : "not_configured",
@@ -119,6 +130,8 @@ export async function GET(request: NextRequest) {
         teamSlug: vercelRuntime.project.teamSlug,
         dashboardUrl: vercelRuntime.dashboardUrl,
         isConfigured: isVercelTokenConfigured,
+        hasToken: isVercelTokenConfigured,
+        tokenMask: settings.vercelAnalytics.tokenMask,
         tokenSource: vercelRuntime.tokenSource,
         status: isVercelTokenConfigured ? (vercelRuntime.enabled ? "operational" : "not_connected") : "not_configured",
         updatedAt: settings.updatedAt || null,
@@ -146,7 +159,7 @@ export async function POST(request: NextRequest) {
           folder: "branding",
           claimedMime: file.type || null,
         });
-        await saveSettingsAction({ store: { logoUrl: uploaded.url } });
+        await saveSettingsInternal({ store: { logoUrl: uploaded.url } });
         return NextResponse.json({
           success: true,
           logoUrl: uploaded.url,
@@ -163,9 +176,57 @@ export async function POST(request: NextRequest) {
       const integration = body.integration;
 
       if (integration === "redex") {
-        const redex = await getRedexSettingsAction();
-        const tokenToTest = String(body.apiToken || redex.apiToken || "").trim();
-        const baseUrlToTest = String(body.baseUrl || redex.baseUrl || "https://redex.ecotrack.dz").trim();
+        const redex = await getRedexSettingsInternal();
+        const inputToken =
+          typeof body.apiToken === "string" && !isMaskedSecret(body.apiToken) ? body.apiToken.trim() : "";
+        const storedBaseUrl = String(redex.baseUrl || "https://redex.ecotrack.dz").trim();
+        const rawTargetBaseUrl = body.baseUrl !== undefined ? String(body.baseUrl).trim() : storedBaseUrl;
+
+        let syntaxChecked: string;
+        try {
+          syntaxChecked = validateExternalHttpsUrlSyntax(rawTargetBaseUrl);
+        } catch (urlErr: unknown) {
+          return NextResponse.json(
+            { success: false, error: urlErr instanceof Error ? urlErr.message : "عنوان الخادم (baseUrl) غير صالح." },
+            { status: 400 },
+          );
+        }
+
+        const storedOrigin = (() => {
+          try {
+            return new URL(storedBaseUrl).origin;
+          } catch {
+            return "";
+          }
+        })();
+        const incomingOrigin = new URL(syntaxChecked).origin;
+        const originChanged = Boolean(body.baseUrl !== undefined && (!storedOrigin || incomingOrigin !== storedOrigin));
+
+        if (originChanged && !inputToken) {
+          return NextResponse.json(
+            {
+              success: false,
+              error:
+                "لا يمكن إعادة استخدام رمز RedEx المحفوظ عند تغيير عنوان الخادم (baseUrl). يرجى إدخال رمز API جديد.",
+            },
+            { status: 400 },
+          );
+        }
+
+        let baseUrlToTest: string;
+        try {
+          baseUrlToTest = await assertSafeExternalHttpsUrl(syntaxChecked);
+        } catch (dnsErr: unknown) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: dnsErr instanceof Error ? dnsErr.message : "تعذر التحقق من عنوان الخادم الخارجي.",
+            },
+            { status: 400 },
+          );
+        }
+
+        const tokenToTest = originChanged ? inputToken : inputToken || String(redex.apiToken || "").trim();
         const { EcoTrackClient } = await import("@/lib/couriers/ecotrack-client");
         const client = new EcoTrackClient({ courierId: "redex", baseUrl: baseUrlToTest, token: tokenToTest });
         const check = await client.testConnection(tokenToTest, baseUrlToTest);
@@ -199,8 +260,9 @@ export async function POST(request: NextRequest) {
       }
 
       if (integration === "telegram") {
-        const settings = await getAdminSettingsAction();
-        const token = (body.token || settings.telegram.botToken || "").trim();
+        const settings = await getAdminSettingsInternal();
+        const inputToken = typeof body.token === "string" && !isMaskedSecret(body.token) ? body.token.trim() : "";
+        const token = inputToken || (settings.telegram.botToken || "").trim();
         const chatId = (body.chatId || settings.telegram.chatId || "").trim();
         const hasToken = Boolean(token);
         const authenticated = hasToken;
@@ -210,7 +272,7 @@ export async function POST(request: NextRequest) {
 
         if (hasToken) {
           const parts = token.split(":");
-          if (parts.length > 1 && !isNaN(Number(parts[0]))) {
+          if (parts.length > 1 && !Number.isNaN(Number(parts[0]))) {
             botUsername = `bot_${parts[0]}`;
           }
         }
@@ -233,7 +295,10 @@ export async function POST(request: NextRequest) {
       if (integration === "metaPixel") {
         const testResult = await sendTestMetaEvent({
           pixelId: typeof body.pixelId === "string" && body.pixelId.trim() ? body.pixelId.trim() : undefined,
-          capiToken: typeof body.capiToken === "string" && body.capiToken.trim() ? body.capiToken.trim() : undefined,
+          capiToken:
+            typeof body.capiToken === "string" && body.capiToken.trim() && !isMaskedSecret(body.capiToken)
+              ? body.capiToken.trim()
+              : undefined,
           testEventCode: typeof body.testEventCode === "string" ? body.testEventCode.trim() : undefined,
           apiVersion:
             typeof body.apiVersion === "string" && body.apiVersion.trim() ? body.apiVersion.trim() : undefined,
@@ -246,7 +311,7 @@ export async function POST(request: NextRequest) {
       }
 
       if (integration === "tiktokPixel") {
-        const settings = await getAdminSettingsAction();
+        const settings = await getAdminSettingsInternal();
         const rawId = typeof body.pixelId === "string" ? body.pixelId : settings.tiktokPixel.pixelId;
         const cleanId = sanitizeTikTokPixelId(rawId);
         const configured = Boolean(cleanId);
@@ -268,7 +333,7 @@ export async function POST(request: NextRequest) {
           name: body.name,
           projectName: body.projectName,
           projectNumber: body.projectNumber,
-          apiKey: body.apiKey,
+          apiKey: typeof body.apiKey === "string" && !isMaskedSecret(body.apiKey) ? body.apiKey : undefined,
           model: body.model,
         });
 
@@ -280,7 +345,7 @@ export async function POST(request: NextRequest) {
 
       if (integration === "vercelAnalytics") {
         const testResult = await testVercelAnalyticsConnection({
-          token: typeof body.token === "string" ? body.token : undefined,
+          token: typeof body.token === "string" && !isMaskedSecret(body.token) ? body.token : undefined,
           projectId: typeof body.projectId === "string" ? body.projectId : undefined,
           teamId: typeof body.teamId === "string" ? body.teamId : undefined,
         });
@@ -307,25 +372,25 @@ export async function POST(request: NextRequest) {
     if (body.action === "delete") {
       const { integration, field } = body;
       if (integration === "redex") {
-        await deleteRedexTokenAction();
+        await deleteRedexTokenInternal();
       } else if (integration === "telegram") {
         if (field === "botToken" || !field) {
-          await saveSettingsAction({ telegram: { botToken: "" } });
+          await deleteTelegramBotTokenInternal();
         }
       } else if (integration === "metaPixel") {
         if (field === "pixelId") {
-          await saveSettingsAction({ metaPixel: { pixelId: "" } });
+          await saveSettingsInternal({ metaPixel: { pixelId: "" } });
         } else if (field === "capiToken") {
-          await deleteMetaCapiTokenAction();
+          await deleteMetaCapiTokenInternal();
         }
       } else if (integration === "tiktokPixel") {
         if (field === "pixelId" || !field) {
-          await saveSettingsAction({ tiktokPixel: { pixelId: "" } });
+          await saveSettingsInternal({ tiktokPixel: { pixelId: "" } });
         }
       } else if (integration === "geminiAi") {
-        await deleteGeminiApiKeyAction();
+        await deleteGeminiApiKeyInternal();
       } else if (integration === "vercelAnalytics") {
-        await deleteVercelTokenAction();
+        await deleteVercelTokenInternal();
       }
       return NextResponse.json({
         success: true,
@@ -335,12 +400,15 @@ export async function POST(request: NextRequest) {
 
     // 3. Backwards compatible test actions
     if (body.action === "test_telegram") {
-      const result = await testTelegramNotificationAction(body.token, body.chatId);
+      const result = await testTelegramNotificationInternal(body.token, body.chatId);
       return NextResponse.json(result);
     }
 
     if (body.action === "test_courier") {
-      const result = await testCourierConnectionAction(body.providerId, body.credentials);
+      const result = await testCourierConnectionInternal(body.providerId, body.credentials);
+      if (result.statusCode === 400) {
+        return NextResponse.json({ ...result, error: result.message }, { status: 400 });
+      }
       return NextResponse.json(result);
     }
 
@@ -350,7 +418,7 @@ export async function POST(request: NextRequest) {
         name: String(body.name || "store-logo"),
         folder: "branding",
       });
-      await saveSettingsAction({ store: { logoUrl: uploaded.url } });
+      await saveSettingsInternal({ store: { logoUrl: uploaded.url } });
       return NextResponse.json({
         success: true,
         logoUrl: uploaded.url,
@@ -359,10 +427,24 @@ export async function POST(request: NextRequest) {
     }
 
     // 4. Default / save action
-    const saveResult = await saveSettingsAction(body);
-    return NextResponse.json(saveResult);
+    const saveResult = await saveSettingsInternal(body);
+    if (!saveResult.success) {
+      return NextResponse.json(
+        {
+          ...saveResult,
+          error: saveResult.message,
+          settings: sanitizeSettingsForClient(saveResult.settings),
+        },
+        { status: 400 },
+      );
+    }
+    return NextResponse.json({
+      ...saveResult,
+      settings: sanitizeSettingsForClient(saveResult.settings),
+    });
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Failed to process admin settings request";
+    console.error("[API /api/admin-settings] POST error:", err);
+    const msg = safePublicErrorMessage(err, "Failed to process admin settings request");
     return NextResponse.json({ success: false, error: msg }, { status: 500 });
   }
 }

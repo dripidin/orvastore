@@ -366,7 +366,7 @@ export function CampaignProfitabilitySection({
 
         {/* Dynamic URL Parameters Helper + Default Cost Inputs */}
         <div className="grid gap-3 pt-1 md:grid-cols-4">
-          <div className="rounded-lg border bg-muted/30 p-2.5 text-xs">
+          <div className="min-w-0 rounded-lg border bg-muted/30 p-2.5 text-xs">
             <div className="mb-1 flex items-center justify-between gap-1.5 font-semibold text-foreground">
               <span className="flex items-center gap-1.5">
                 <Link2 className="size-3.5 text-blue-500" />

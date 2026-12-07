@@ -57,7 +57,7 @@ export default function CustomersDeliveryPage() {
   };
 
   return (
-    <div className="flex flex-col gap-5 p-4 md:p-6" dir="ltr">
+    <div className="flex flex-col gap-5" dir="rtl">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b pb-4">
         <div>
@@ -65,7 +65,7 @@ export default function CustomersDeliveryPage() {
             <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
               <Truck className="size-5" />
             </div>
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground">Customers & Delivery</h1>
+            <h1 className="text-xl md:text-2xl font-bold text-foreground">العملاء والتوصيل (Customers & Delivery)</h1>
           </div>
           <p className="text-xs text-muted-foreground mt-1 max-w-2xl">
             نظام موحد لمتابعة استلام العملاء، مزامنة شحنات ريديكس وإيكوتراك (Redex & Ecotrack)، والتحقق من حالة التسليم
@@ -74,7 +74,7 @@ export default function CustomersDeliveryPage() {
         </div>
 
         {/* Global Synchronization Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"

@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { Analytics } from "@vercel/analytics/next";
 import type { Metadata } from "next";
 
-import { getAdminSettingsAction } from "@/app/actions/settings";
 import { AttributionCapture } from "@/components/analytics/attribution-capture";
 import { TikTokPixelHeadScript } from "@/components/storefront/analytics/tiktok-pixel-head-script";
 import { Toaster } from "@/components/ui/toast";
@@ -11,6 +10,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { APP_CONFIG } from "@/config/app-config";
 import { fontVars } from "@/lib/fonts/registry";
 import { PREFERENCE_DEFAULTS } from "@/lib/preferences/preferences-config";
+import { getAdminSettingsInternal } from "@/lib/settings/server";
 import { fallbackSettingsStore } from "@/lib/settings/settings-store";
 import { ThemeBootScript } from "@/scripts/theme-boot";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
@@ -37,7 +37,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
 
   let tiktokPixel = fallbackSettingsStore.tiktokPixel;
   try {
-    const settings = await getAdminSettingsAction();
+    const settings = await getAdminSettingsInternal();
     if (settings.tiktokPixel) {
       tiktokPixel = settings.tiktokPixel;
     }
@@ -47,7 +47,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
 
   return (
     <html
-      lang="en"
+      lang="ar"
+      className={fontVars}
       data-theme-mode={theme_mode}
       data-theme-preset={theme_preset}
       data-content-layout={content_layout}
@@ -69,7 +70,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           pages={tiktokPixel.pages}
         />
       </head>
-      <body className={`${fontVars} min-h-screen antialiased`}>
+      <body className="min-h-screen font-sans antialiased">
         <TooltipProvider>
           <PreferencesStoreProvider initialValues={PREFERENCE_DEFAULTS}>
             {children}

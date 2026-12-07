@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+
 import { Check, Loader2, Pencil, UserCheck } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -59,8 +60,7 @@ export function CustomerNameEditDialog({
   const isChanged = normalizedDraft !== null && normalizedDraft !== currentName;
 
   const raw = order.rawOrder as Record<string, unknown> | undefined;
-  const metadata =
-    raw?.metadata && typeof raw.metadata === "object" ? (raw.metadata as Record<string, unknown>) : {};
+  const metadata = raw?.metadata && typeof raw.metadata === "object" ? (raw.metadata as Record<string, unknown>) : {};
   const history = Array.isArray(metadata.customerNameHistory)
     ? (metadata.customerNameHistory as Array<{
         previousName?: string;
@@ -122,7 +122,7 @@ export function CustomerNameEditDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md text-right" dir="rtl">
+      <DialogContent size="sm" className="text-right" dir="rtl">
         <DialogHeader className="text-right">
           <DialogTitle className="flex items-center gap-2 text-base font-bold">
             <span className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary">
@@ -193,22 +193,11 @@ export function CustomerNameEditDialog({
           )}
 
           <DialogFooter className="flex-row-reverse sm:justify-start gap-2 pt-2">
-            <Button
-              type="submit"
-              size="sm"
-              disabled={isSaving || !normalizedDraft || !isChanged}
-              className="gap-1.5"
-            >
+            <Button type="submit" size="sm" disabled={isSaving || !normalizedDraft || !isChanged} className="gap-1.5">
               {isSaving ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
               <span>{isSaving ? "جارٍ الحفظ..." : "حفظ الاسم الجديد"}</span>
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={isSaving}
-            >
+            <Button type="button" size="sm" variant="outline" onClick={() => onOpenChange(false)} disabled={isSaving}>
               إلغاء
             </Button>
           </DialogFooter>

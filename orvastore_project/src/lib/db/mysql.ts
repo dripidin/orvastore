@@ -119,7 +119,7 @@ export function getMysqlPool(): Pool {
     bigNumberStrings: false,
     enableKeepAlive: true,
     keepAliveInitialDelay: 10000,
-    ...(cfg.ssl ? { ssl: { rejectUnauthorized: false } } : {}),
+    ...(cfg.ssl ? { ssl: { rejectUnauthorized: process.env.MYSQL_SSL_REJECT_UNAUTHORIZED !== "false" } } : {}),
   });
 
   return poolInstance;
@@ -386,9 +386,52 @@ function parseListLiteral(raw: unknown): unknown[] {
   return splitTopLevelCommas(inner).map((item) => parseOrToken(item));
 }
 
-function parseOrExpression(table: string, expr: string): WhereClause {
+export function sanitizeOrIdentifier(raw: string): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > 128) return null;
+  if (/[,()'"\s;]/.test(trimmed)) return null;
+  for (let i = 0; i < trimmed.length; i++) {
+    const code = trimmed.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return null;
+  }
+  return trimmed;
+}
+
+export function applyOrEquals<
+  T extends {
+    orEquals?: (pairs: Array<[string, string | number | null | undefined]>) => T;
+    or?: (expr: string) => T;
+  },
+>(builder: T, pairs: Array<[string, string | number | null | undefined]>): T {
+  if (typeof builder.orEquals === "function") {
+    return builder.orEquals(pairs);
+  }
+  if (typeof builder.or === "function") {
+    const clauses: string[] = [];
+    for (const [col, val] of pairs) {
+      const cleanCol = assertIdent(col);
+      if (val === null || val === undefined) continue;
+      if (typeof val === "string" && val.trim() === "") continue;
+      const cleanVal = sanitizeOrIdentifier(String(val));
+      if (!cleanVal) {
+        throw new Error(`[MySQL Query Error]: Unsafe .or() fallback value for column "${cleanCol}"`);
+      }
+      clauses.push(`${cleanCol}.eq.${cleanVal}`);
+    }
+    if (clauses.length === 0) {
+      throw new Error("[MySQL Query Error]: Empty .orEquals() predicate is forbidden");
+    }
+    return builder.or(clauses.join(","));
+  }
+  throw new Error("[MySQL Query Error]: Query builder does not support .orEquals() or .or()");
+}
+
+export function parseOrExpression(table: string, expr: string): WhereClause {
   const clauses = splitTopLevelCommas(expr);
-  if (clauses.length === 0) return { sql: "1=1", params: [] };
+  if (clauses.length === 0) {
+    throw new Error("[MySQL Query Error]: Empty .or() filter expression is forbidden");
+  }
 
   const parts: string[] = [];
   const params: unknown[] = [];
@@ -492,7 +535,7 @@ class MysqlTableQueryBuilder implements PromiseLike<DbResponse<any>> {
     } else {
       this.op = "select";
     }
-    this.selectCols = columns && columns.trim() ? columns.trim() : "*";
+    this.selectCols = columns?.trim() ? columns.trim() : "*";
     if (options?.count === "exact") this.wantCountExact = true;
     if (options?.head) this.headOnly = true;
     return this;
@@ -642,6 +685,29 @@ class MysqlTableQueryBuilder implements PromiseLike<DbResponse<any>> {
 
   or(expr: string): this {
     this.whereClauses.push(parseOrExpression(this.table, expr));
+    return this;
+  }
+
+  orEquals(pairs: Array<[string, string | number | null | undefined]>): this {
+    const parts: string[] = [];
+    const params: unknown[] = [];
+
+    for (const [col, val] of pairs) {
+      const cleanCol = assertIdent(col);
+      if (val === null || val === undefined) continue;
+      if (typeof val === "string" && val.trim() === "") continue;
+      parts.push(`\`${cleanCol}\` = ?`);
+      params.push(serializeValue(this.table, cleanCol, val));
+    }
+
+    if (parts.length === 0) {
+      throw new Error("[MySQL Query Error]: Empty .orEquals() predicate is forbidden");
+    }
+
+    this.whereClauses.push({
+      sql: `(${parts.join(" OR ")})`,
+      params,
+    });
     return this;
   }
 
@@ -851,7 +917,7 @@ class MysqlTableQueryBuilder implements PromiseLike<DbResponse<any>> {
     const lookupCols =
       isUpsert && this.onConflictCols.length > 0
         ? this.onConflictCols
-        : meta?.pkCols && meta.pkCols.every((k) => normalizedRows.every((r) => r[k] !== undefined))
+        : meta?.pkCols?.every((k) => normalizedRows.every((r) => r[k] !== undefined))
           ? [...meta.pkCols]
           : [];
 

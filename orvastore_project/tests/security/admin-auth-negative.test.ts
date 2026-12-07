@@ -14,10 +14,19 @@ import {
   REVOCATION_TABLE,
   __testResetLocalRevocationCache,
   __testInjectLocalRevocation,
+  __testResetAdminLoginRateLimit,
 } from "../../src/lib/auth/admin-auth";
 import { GET as getAdminSettings, POST as postAdminSettings } from "../../src/app/api/admin-settings/route";
 import { GET as getDelivery, POST as postDelivery, DELETE as deleteDelivery } from "../../src/app/api/delivery/route";
 import { POST as postAuth } from "../../src/app/api/auth/route";
+import { POST as postCourierWebhook } from "../../src/app/api/couriers/webhook/route";
+import { GET as getReconcileCron } from "../../src/app/api/cron/reconcile-couriers/route";
+import { GET as getTiktokAccounts } from "../../src/app/api/integrations/tiktok/accounts/route";
+import { GET as getTiktokForms } from "../../src/app/api/integrations/tiktok/forms/route";
+import { GET as getTiktokWebhook } from "../../src/app/api/integrations/tiktok/webhook/route";
+import { encryptSecret } from "../../src/lib/couriers/credentials-store";
+import { resolveOrderRow } from "../../src/lib/integrations/order-lifecycle-signals";
+import { findOrderInDb } from "../../src/lib/risk/spams-service";
 import { __testSetDatabaseClient } from "../../src/lib/db";
 
 async function runSecurityTests() {
@@ -340,6 +349,252 @@ async function runSecurityTests() {
     method: "DELETE",
   }));
   assert(resDeliveryDelete.status === 401, "DELETE /api/delivery returns 401 when unauthorized");
+
+  // ── GROUP 7: TASK 4 HARDENING (REVOCATION, LOGIN RATE LIMIT, NO TOKEN LEAK, CSRF, SECRETS, .OR()) ─
+  console.log("\n── GROUP 7: Task 4 Hardening Checks");
+
+  // 7.1 Forged/unsigned token passed to invalidateSession returns false and does NOT touch cache/DB
+  mockRevokedDb.clear();
+  __testResetLocalRevocationCache();
+  const forgedPayloadB64 = Buffer.from(JSON.stringify({ sub: "admin", role: "admin", sid: "forged-sid-flood", exp: Date.now() + 999999 })).toString("base64url");
+  const forgedRevoke = await invalidateSession(`${forgedPayloadB64}.bad_signature`);
+  assert(forgedRevoke === false, "Forged token passed to invalidateSession returns false");
+  assert(mockRevokedDb.size === 0, "Forged token MUST NOT enter durable revocation DB table");
+  assert(!(await isSessionRevokedDurable("forged-sid-flood")), "Forged sid MUST NOT enter local revocation cache");
+  assert((await invalidateSession("forged.token")) === false, "Malformed forged.token passed to invalidateSession returns false");
+
+  // 7.2 POST /api/auth login omits raw token in JSON & rate-limits 6th bad attempt with 429 + Retry-After
+  const savedPass72 = process.env.ADMIN_PASSWORD;
+  try {
+    process.env.ADMIN_PASSWORD = "SuperSecureAdminPassword2026!";
+    __testResetAdminLoginRateLimit();
+
+    const okLoginRes = await postAuth(
+      new NextRequest("http://localhost:3000/api/auth", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-real-ip": "203.0.113.10" },
+        body: JSON.stringify({ action: "login", password: "SuperSecureAdminPassword2026!" }),
+      }),
+    );
+    const okLoginJson = await okLoginRes.json();
+    assert(okLoginRes.status === 200 && okLoginJson.success === true, "Valid admin login returns 200");
+    assert(!("token" in okLoginJson), "POST /api/auth login JSON MUST NOT expose raw token");
+    assert(
+      (okLoginRes.headers.get("set-cookie") || "").includes(`${SESSION_COOKIE_NAME}=`),
+      "POST /api/auth login sets HttpOnly session cookie",
+    );
+
+    // 5 failed attempts rotating leftmost XFF while rightmost hop stays 203.0.113.55
+    for (let i = 1; i <= 5; i++) {
+      const badRes = await postAuth(
+        new NextRequest("http://localhost:3000/api/auth", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-forwarded-for": `198.51.100.${i}, 203.0.113.55` },
+          body: JSON.stringify({ action: "login", password: "WrongPassword!" }),
+        }),
+      );
+      assert(badRes.status === 401, `Bad admin login attempt #${i} returns 401`);
+    }
+    const throttledRes = await postAuth(
+      new NextRequest("http://localhost:3000/api/auth", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.99, 203.0.113.55" },
+        body: JSON.stringify({ action: "login", password: "SuperSecureAdminPassword2026!" }),
+      }),
+    );
+    assert(throttledRes.status === 429, "6th admin login attempt after 5 failures returns 429");
+    assert(Number(throttledRes.headers.get("retry-after")) >= 1, "429 admin login response includes Retry-After header");
+
+    // Successful login resets IP failure count
+    for (let i = 1; i <= 4; i++) {
+      await postAuth(
+        new NextRequest("http://localhost:3000/api/auth", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-real-ip": "203.0.113.77" },
+          body: JSON.stringify({ action: "login", password: "WrongPassword!" }),
+        }),
+      );
+    }
+    const resetOkRes = await postAuth(
+      new NextRequest("http://localhost:3000/api/auth", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-real-ip": "203.0.113.77" },
+        body: JSON.stringify({ action: "login", password: "SuperSecureAdminPassword2026!" }),
+      }),
+    );
+    assert(resetOkRes.status === 200, "Admin login succeeds before limit");
+    const postResetFail = await postAuth(
+      new NextRequest("http://localhost:3000/api/auth", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-real-ip": "203.0.113.77" },
+        body: JSON.stringify({ action: "login", password: "WrongPassword!" }),
+      }),
+    );
+    assert(postResetFail.status === 401, "Admin failure counter reset after successful login (returns 401, not 429)");
+  } finally {
+    __testResetAdminLoginRateLimit();
+    process.env.ADMIN_PASSWORD = savedPass72;
+  }
+
+  // 7.3 Query-string ?secret= rejected on courier webhook & cron reconcile
+  const savedWhSecret = process.env.COURIER_WEBHOOK_SECRET;
+  const savedCronSecret = process.env.CRON_SECRET;
+  try {
+    process.env.COURIER_WEBHOOK_SECRET = "test-courier-webhook-secret-32chars!";
+    process.env.CRON_SECRET = "test-cron-reconcile-secret-32chars!!";
+
+    const whQuerySecretRes = await postCourierWebhook(
+      new NextRequest("http://localhost:3000/api/couriers/webhook?secret=test-courier-webhook-secret-32chars!", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ tracking: "EC-123", status: "livré" }),
+      }),
+    );
+    assert(whQuerySecretRes.status === 401, "POST /api/couriers/webhook?secret=... without header secret returns 401");
+
+    const cronQuerySecretRes = await getReconcileCron(
+      new NextRequest("http://localhost:3000/api/cron/reconcile-couriers?secret=test-cron-reconcile-secret-32chars!!"),
+    );
+    assert(cronQuerySecretRes.status === 401, "GET /api/cron/reconcile-couriers?secret=... without header secret returns 401");
+  } finally {
+    process.env.COURIER_WEBHOOK_SECRET = savedWhSecret;
+    process.env.CRON_SECRET = savedCronSecret;
+  }
+
+  // 7.4 Cookie-authenticated mutating GET endpoints return 405
+  const adminToken74 = generateSessionToken();
+  const adminCookieHeader = `${SESSION_COOKIE_NAME}=${adminToken74}`;
+  const cronCookieGetRes = await getReconcileCron(
+    new NextRequest("http://localhost:3000/api/cron/reconcile-couriers", {
+      headers: { cookie: adminCookieHeader },
+    }),
+  );
+  assert(cronCookieGetRes.status === 405, "GET /api/cron/reconcile-couriers with admin cookie returns 405");
+
+  const deliverySyncGetRes = await getDelivery(
+    new NextRequest("http://localhost:3000/api/delivery?action=sync_all_active", {
+      headers: { cookie: adminCookieHeader },
+    }),
+  );
+  assert(deliverySyncGetRes.status === 405, "GET /api/delivery?action=sync_all_active with admin cookie returns 405");
+
+  const tiktokAccRefreshGet = await getTiktokAccounts(
+    new NextRequest("http://localhost:3000/api/integrations/tiktok/accounts?refresh=1", {
+      headers: { cookie: adminCookieHeader },
+    }),
+  );
+  assert(tiktokAccRefreshGet.status === 405, "GET /api/integrations/tiktok/accounts?refresh=1 returns 405");
+
+  const tiktokFormsRefreshGet = await getTiktokForms(
+    new NextRequest("http://localhost:3000/api/integrations/tiktok/forms?refresh=1", {
+      headers: { cookie: adminCookieHeader },
+    }),
+  );
+  assert(tiktokFormsRefreshGet.status === 405, "GET /api/integrations/tiktok/forms?refresh=1 returns 405");
+
+  // 7.5 Unauthenticated GET /api/integrations/tiktok/webhook does NOT expose internal config metadata
+  const tiktokWhMetaRes = await getTiktokWebhook(new NextRequest("http://localhost:3000/api/integrations/tiktok/webhook"));
+  const tiktokWhMetaJson = await tiktokWhMetaRes.json();
+  assert(tiktokWhMetaRes.status === 200 && tiktokWhMetaJson.status === "ready", "Unauthenticated TikTok webhook GET returns ready");
+  assert(!("environmentMode" in tiktokWhMetaJson), "Unauthenticated TikTok webhook GET omits environmentMode");
+  assert(!("configurationStatus" in tiktokWhMetaJson), "Unauthenticated TikTok webhook GET omits configurationStatus");
+  assert(!("configured" in tiktokWhMetaJson), "Unauthenticated TikTok webhook GET omits configured flag");
+
+  // 7.6 COURIER_ENCRYPTION_KEY unset with ADMIN_* unset in production throws on encryptSecret()
+  const savedCourierKey = process.env.COURIER_ENCRYPTION_KEY;
+  const savedAdminSessionSecret = process.env.ADMIN_SESSION_SECRET;
+  const savedAdminJwt = process.env.ADMIN_JWT_SECRET;
+  const savedAdminPw = process.env.ADMIN_PASSWORD;
+  try {
+    (process.env as any).NODE_ENV = "production";
+    delete process.env.COURIER_ENCRYPTION_KEY;
+    delete process.env.ADMIN_SESSION_SECRET;
+    delete process.env.ADMIN_JWT_SECRET;
+    delete process.env.ADMIN_PASSWORD;
+    let threwCourier = false;
+    try {
+      encryptSecret("my-courier-secret");
+    } catch {
+      threwCourier = true;
+    }
+    assert(threwCourier, "encryptSecret() throws in production when COURIER_ENCRYPTION_KEY and ADMIN_* are unset");
+  } finally {
+    (process.env as any).NODE_ENV = originalNodeEnv;
+    if (savedCourierKey !== undefined) process.env.COURIER_ENCRYPTION_KEY = savedCourierKey;
+    if (savedAdminSessionSecret !== undefined) process.env.ADMIN_SESSION_SECRET = savedAdminSessionSecret;
+    if (savedAdminJwt !== undefined) process.env.ADMIN_JWT_SECRET = savedAdminJwt;
+    if (savedAdminPw !== undefined) process.env.ADMIN_PASSWORD = savedAdminPw;
+  }
+
+  // 7.7 findOrderInDb & resolveOrderRow reject comma-injected order IDs cleanly without querying .or()
+  let orMethodInvocations = 0;
+  const spyDb = {
+    from: (_table: string) => ({
+      select: (_cols: string) => ({
+        eq: (_field: string, val: string) => ({
+          maybeSingle: async () => ({
+            data: val === "ORV-MOCK-ROW" ? { id: "1", order_id: "ORV-MOCK-ROW", courier: "mock" } : null,
+            error: null,
+          }),
+        }),
+        or: (_expr: string) => {
+          orMethodInvocations++;
+          return { limit: () => ({ maybeSingle: async () => ({ data: null, error: null }) }), maybeSingle: async () => ({ data: null, error: null }) };
+        },
+        orEquals: (_pairs: unknown) => {
+          orMethodInvocations++;
+          return { limit: () => ({ maybeSingle: async () => ({ data: null, error: null }) }), maybeSingle: async () => ({ data: null, error: null }) };
+        },
+      }),
+      upsert: async () => ({ data: null, error: null }),
+    }),
+  };
+  __testSetDatabaseClient(spyDb);
+  const injectedOrderFind = await findOrderInDb("ORV-1,id.not.is.null");
+  assert(injectedOrderFind === null, "findOrderInDb rejects comma-injected orderId cleanly");
+  const injectedOrderResolve = await resolveOrderRow("ORV-1,id.not.is.null");
+  assert(injectedOrderResolve.dbId === null, "resolveOrderRow rejects comma-injected orderId cleanly");
+  assert(orMethodInvocations === 0, "Comma-injected order IDs never trigger DB .or()/.orEquals() query");
+
+  // 7.8 Production DB-inferred courierId === "mock" on GET /api/delivery?action=track returns 400
+  const savedJwt78 = process.env.ADMIN_JWT_SECRET;
+  try {
+    (process.env as any).NODE_ENV = "production";
+    process.env.ADMIN_JWT_SECRET = "task4-prod-test-jwt-secret-min-32c!!";
+    const prodToken = generateSessionToken();
+    __testSetDatabaseClient({
+      from: (table: string) => ({
+        select: () => ({
+          eq: (_f: string, _v: string) => ({
+            maybeSingle: async () => ({ data: null, error: null }),
+          }),
+          or: () => ({
+            limit: () => ({
+              maybeSingle: async () => ({
+                data: table === "orders" ? { id: "1", order_id: "ORV-MOCK-ROW", courier: "mock" } : null,
+                error: null,
+              }),
+            }),
+            maybeSingle: async () => ({
+              data: table === "orders" ? { id: "1", order_id: "ORV-MOCK-ROW", courier: "mock" } : null,
+              error: null,
+            }),
+          }),
+        }),
+      }),
+    });
+    const prodMockDbRes = await getDelivery(
+      new NextRequest("http://localhost:3000/api/delivery?action=track&tracking=ORV-MOCK-ROW", {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${prodToken}` },
+      }),
+    );
+    assert(prodMockDbRes.status === 400, "Production GET /api/delivery?action=track rejects DB-inferred mock courier with 400");
+  } finally {
+    (process.env as any).NODE_ENV = originalNodeEnv;
+    if (savedJwt78 !== undefined) process.env.ADMIN_JWT_SECRET = savedJwt78;
+    else delete process.env.ADMIN_JWT_SECRET;
+    __testSetDatabaseClient(mockSupabaseClient);
+  }
 
   console.log("\n================================================================================");
   console.log(`   SECURITY AUDIT COMPLETED: ${passedTests} / ${totalTests} CHECKS PASSED (100%)`);

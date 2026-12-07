@@ -3,7 +3,6 @@
 import * as React from "react";
 
 import {
-  Activity,
   CheckCircle2,
   DownloadCloud,
   Globe,
@@ -16,8 +15,6 @@ import {
   RefreshCw,
   Save,
   ShieldCheck,
-  Sparkles,
-  Tag,
   Truck,
   Zap,
 } from "lucide-react";
@@ -36,7 +33,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -73,6 +69,12 @@ interface PublicCourierDTO {
   storeIdentifiers: string[];
   lastSyncedAt: string | null;
   liveRateLimit?: RateLimitInfo;
+  weightPricing?: {
+    thresholdKg: number;
+    homePerKgDzd: number;
+    deskPerKgDzd: number;
+    verified: boolean;
+  };
 }
 
 interface CatalogPreset {
@@ -140,6 +142,9 @@ export function MultiCourierManagerCard() {
     apiSecret: "",
     accountId: "",
     storeIdentifiersText: "ORVA, ORV-, PACK1-, PACK2-, PACK3-, REROUTE-, ORD-",
+    thresholdKg: "3",
+    homePerKgDzd: "100",
+    deskPerKgDzd: "100",
   });
 
   // 69-Wilaya Coverage & Return Fees Modal
@@ -195,6 +200,9 @@ export function MultiCourierManagerCard() {
         apiSecret: "",
         accountId: "",
         storeIdentifiersText: "ORVA, ORV-, PACK1-, PACK2-, PACK3-, REROUTE-, ORD-",
+        thresholdKg: "3",
+        homePerKgDzd: "100",
+        deskPerKgDzd: "100",
       });
     } else {
       setSelectedPresetId("custom");
@@ -213,6 +221,9 @@ export function MultiCourierManagerCard() {
         apiSecret: "",
         accountId: "",
         storeIdentifiersText: "ORVA, ORV-, PACK1-, PACK2-, PACK3-, REROUTE-, ORD-",
+        thresholdKg: "3",
+        homePerKgDzd: "100",
+        deskPerKgDzd: "100",
       });
     }
     setEditOpen(true);
@@ -235,6 +246,9 @@ export function MultiCourierManagerCard() {
       apiSecret: "",
       accountId: "",
       storeIdentifiersText: (c.storeIdentifiers || []).join(", "),
+      thresholdKg: String(c.weightPricing?.thresholdKg ?? 3),
+      homePerKgDzd: String(c.weightPricing?.homePerKgDzd ?? 100),
+      deskPerKgDzd: String(c.weightPricing?.deskPerKgDzd ?? 100),
     });
     setEditOpen(true);
   };
@@ -261,7 +275,7 @@ export function MultiCourierManagerCard() {
           name: formState.name.trim() || formState.id,
           nameAr: formState.nameAr.trim() || formState.name || formState.id,
           family: formState.family,
-          baseUrl: formState.baseUrl.trim(),
+          baseUrl: formState.isExternalExcelOnly ? "" : formState.baseUrl.trim(),
           isActive: formState.isActive,
           isDefault: formState.isDefault,
           supportsStopDesk: formState.supportsStopDesk,
@@ -271,6 +285,18 @@ export function MultiCourierManagerCard() {
           apiSecret: formState.apiSecret.trim() || undefined,
           accountId: formState.accountId.trim() || undefined,
           storeIdentifiers: identifiers.length > 0 ? identifiers : undefined,
+          weightPricing: (() => {
+            const parseNonNeg = (v: string, fb: number) => {
+              const n = Number(v.trim());
+              return v.trim() !== "" && Number.isFinite(n) && n >= 0 ? n : fb;
+            };
+            return {
+              thresholdKg: parseNonNeg(formState.thresholdKg, 3),
+              homePerKgDzd: parseNonNeg(formState.homePerKgDzd, 0),
+              deskPerKgDzd: parseNonNeg(formState.deskPerKgDzd, 0),
+              verified: true,
+            };
+          })(),
         }),
       });
       const data = await res.json();
@@ -476,22 +502,22 @@ export function MultiCourierManagerCard() {
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <CardTitle className="text-base font-bold flex items-center gap-2">
+            <CardTitle className="flex items-center gap-2 font-bold text-base">
               <Layers className="size-4 text-primary" />
               إدارة شركات الشحن والتوصيل المتعددة (69 ولاية)
             </CardTitle>
-            <CardDescription className="text-xs mt-1">
+            <CardDescription className="mt-1 text-xs">
               اربط أي شركة توصيل عبر API Token (ريديكس، ياليدين، زد آر إكسبريس، نويست، مايسترو، 22+ بوابة EcoTrack) أو
               شركات ملفات Excel، وزامن الولايات الـ 69 وأسعار الإرجاع الحقيقية (tarif_retour).
             </CardDescription>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => void fetchCouriers()} disabled={loading}>
-              <RefreshCw className={`size-3.5 me-1.5 ${loading ? "animate-spin" : ""}`} />
+              <RefreshCw className={`me-1.5 size-3.5 ${loading ? "animate-spin" : ""}`} />
               تحديث
             </Button>
             <Button size="sm" onClick={() => openAddDialog()}>
-              <Plus className="size-3.5 me-1.5" />
+              <Plus className="me-1.5 size-3.5" />
               إضافة شركة توصيل
             </Button>
           </div>
@@ -502,235 +528,213 @@ export function MultiCourierManagerCard() {
         {feedback && (
           <Alert variant={feedback.type === "error" ? "destructive" : "default"}>
             <CheckCircle2 className="size-4" />
-            <AlertTitle className="text-xs font-bold">{feedback.type === "error" ? "تنبيه" : "تم التنفيذ"}</AlertTitle>
+            <AlertTitle className="font-bold text-xs">{feedback.type === "error" ? "تنبيه" : "تم التنفيذ"}</AlertTitle>
             <AlertDescription className="text-xs">{feedback.message}</AlertDescription>
           </Alert>
         )}
 
-        {/* Quick-Add Presets Strip */}
-        {catalog.length > 0 && (
-          <div className="rounded-xl border bg-muted/20 p-3 space-y-2">
-            <div className="text-xs font-semibold flex items-center gap-1.5 text-muted-foreground">
-              <Sparkles className="size-3.5 text-primary" />
-              إضافة سريعة من كتالوج شركات الشحن الجزائرية ({catalog.length} شركة جاهزة):
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {catalog.slice(0, 14).map((preset) => {
-                const exists = couriers.some((c) => c.id === preset.id);
-                return (
-                  <Button
-                    key={preset.id}
-                    variant={exists ? "secondary" : "outline"}
-                    size="sm"
-                    className="h-7 text-[11px] px-2.5"
-                    onClick={() => openAddDialog(preset)}
-                  >
-                    <Plus className="size-3 me-1" />
-                    {preset.nameAr}
-                  </Button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_240px]">
+          <div className="min-w-0">
+            {loading && couriers.length === 0 ? (
+              <div className="flex items-center justify-center gap-2 py-8 text-center text-muted-foreground text-xs">
+                <Loader2 className="size-4 animate-spin" />
+                جارٍ تحميل شركات التوصيل...
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                {couriers.map((c) => {
+                  const isBusy = busyCourierId === c.id;
 
-        {loading && couriers.length === 0 ? (
-          <div className="py-8 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
-            <Loader2 className="size-4 animate-spin" />
-            جارٍ تحميل شركات التوصيل...
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            {couriers.map((c) => {
-              const isBusy = busyCourierId === c.id;
-              const rl = c.liveRateLimit;
-              const limitMin = rl?.limitMinute || 50;
-              const remMin = rl?.remainingMinute ?? Math.max(0, limitMin - (rl?.windowRequestsLastMinute ?? 0));
-              const pctMin = Math.min(100, Math.round((remMin / Math.max(1, limitMin)) * 100));
+                  return (
+                    <div key={c.id} className="flex flex-col justify-between space-y-3 rounded-xl border bg-card p-3.5">
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-bold text-sm">{c.nameAr || c.name}</span>
+                              {c.isDefault && (
+                                <Badge className="border-primary/30 bg-primary/15 text-[10px] text-primary hover:bg-primary/20">
+                                  الافتراضية
+                                </Badge>
+                              )}
+                              <Badge variant="outline" className="font-mono text-[10px]">
+                                {c.family}
+                              </Badge>
+                              {c.isExternalExcelOnly && (
+                                <Badge variant="secondary" className="text-[10px]">
+                                  Excel فقط
+                                </Badge>
+                              )}
+                            </div>
+                            <div className="mt-0.5 font-mono text-[11px] text-muted-foreground" dir="ltr">
+                              {c.baseUrl || "— (توصيل خارجي عبر Excel)"}
+                            </div>
+                          </div>
 
-              return (
-                <div key={c.id} className="rounded-xl border bg-card p-3.5 space-y-3 flex flex-col justify-between">
-                  <div className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-bold text-sm">{c.nameAr || c.name}</span>
-                          {c.isDefault && (
-                            <Badge className="text-[10px] bg-primary/15 text-primary hover:bg-primary/20 border-primary/30">
-                              الافتراضية
+                          <div className="flex items-center gap-2">
+                            <Switch
+                              checked={c.isActive}
+                              onCheckedChange={(checked) => void handleSetDefaultOrToggle(c, { isActive: checked })}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          {c.hasApiToken || c.hasApiKey ? (
+                            <Badge variant="outline" className="border-emerald-300 text-[10px] text-emerald-600">
+                              <ShieldCheck className="me-1 size-3" />
+                              مفاتيح مشفرة AES-256 ({c.maskedTokenPreview || "محفوظ"})
                             </Badge>
-                          )}
-                          <Badge variant="outline" className="text-[10px] font-mono">
-                            {c.family}
-                          </Badge>
-                          {c.isExternalExcelOnly && (
-                            <Badge variant="secondary" className="text-[10px]">
-                              Excel فقط
+                          ) : !c.isExternalExcelOnly ? (
+                            <Badge variant="outline" className="border-amber-300 text-[10px] text-amber-600">
+                              <Key className="me-1 size-3" />
+                              بحاجة إلى API Token
                             </Badge>
+                          ) : null}
+
+                          {c.lastSyncedAt && (
+                            <span className="text-[10px] text-muted-foreground">
+                              آخر مزامنة: {new Date(c.lastSyncedAt).toLocaleString("ar-DZ")}
+                            </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-muted-foreground font-mono mt-0.5" dir="ltr">
-                          {c.baseUrl || "— (توصيل خارجي عبر Excel)"}
+
+                        <div className="text-[11px] text-muted-foreground">
+                          {c.weightPricing?.verified || c.hasApiToken || c.hasApiKey ? "مهيأة" : "بانتظار التحقق"}
+                          {" · "}
+                          الوزن من {c.weightPricing?.thresholdKg ?? 3} كلغ، منزل {c.weightPricing?.homePerKgDzd ?? 100}{" "}
+                          / مكتب {c.weightPricing?.deskPerKgDzd ?? 100} د.ج
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <Switch
-                          checked={c.isActive}
-                          onCheckedChange={(checked) => void handleSetDefaultOrToggle(c, { isActive: checked })}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                      {c.hasApiToken || c.hasApiKey ? (
-                        <Badge variant="outline" className="text-[10px] text-emerald-600 border-emerald-300">
-                          <ShieldCheck className="size-3 me-1" />
-                          مفاتيح مشفرة AES-256 ({c.maskedTokenPreview || "محفوظ"})
-                        </Badge>
-                      ) : !c.isExternalExcelOnly ? (
-                        <Badge variant="outline" className="text-[10px] text-amber-600 border-amber-300">
-                          <Key className="size-3 me-1" />
-                          بحاجة إلى API Token
-                        </Badge>
-                      ) : null}
-
-                      {c.lastSyncedAt && (
-                        <span className="text-[10px] text-muted-foreground">
-                          آخر مزامنة: {new Date(c.lastSyncedAt).toLocaleString("ar-DZ")}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Store identifiers */}
-                    <div className="flex flex-wrap items-center gap-1 text-[10px]">
-                      <Tag className="size-3 text-muted-foreground" />
-                      <span className="text-muted-foreground">معرفات المتجر للمرتجعات:</span>
-                      {(c.storeIdentifiers || []).slice(0, 5).map((tag) => (
-                        <Badge key={tag} variant="secondary" className="text-[10px] font-mono px-1.5 py-0">
-                          {tag}
-                        </Badge>
-                      ))}
-                    </div>
-
-                    {/* Taux limite meter for API couriers */}
-                    {!c.isExternalExcelOnly && (
-                      <div className="rounded-lg bg-muted/30 p-2 space-y-1">
-                        <div className="flex items-center justify-between text-[10px]">
-                          <span className="flex items-center gap-1 font-medium">
-                            <Activity className="size-3 text-primary" />
-                            معدل الحصة (Taux limite): {remMin} / {limitMin} طلب/دقيقة
-                          </span>
-                          <span className="font-mono text-muted-foreground">
-                            {rl?.remainingHour != null ? `ساعة: ${rl.remainingHour}/1500` : "50/د · 1500/س · 15000/ي"}
-                          </span>
-                        </div>
-                        <Progress value={pctMin} className="h-1.5" />
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t">
-                    <Button variant="outline" size="sm" className="h-7 text-[11px]" onClick={() => openEditCourier(c)}>
-                      <Key className="size-3 me-1" />
-                      المفاتيح والإعدادات
-                    </Button>
-
-                    {!c.isExternalExcelOnly && (
-                      <>
+                      <div className="flex flex-wrap items-center gap-1.5 border-t pt-2">
                         <Button
                           variant="outline"
                           size="sm"
                           className="h-7 text-[11px]"
-                          disabled={isBusy}
-                          onClick={() => void handleTestConnection(c)}
+                          onClick={() => openEditCourier(c)}
                         >
-                          {isBusy && busyAction === "test" ? (
-                            <Loader2 className="size-3 me-1 animate-spin" />
-                          ) : (
-                            <Zap className="size-3 me-1" />
-                          )}
-                          فحص الاتصال
+                          <Key className="me-1 size-3" />
+                          المفاتيح والإعدادات
                         </Button>
 
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-7 text-[11px]"
-                          disabled={isBusy}
-                          onClick={() => void handleSyncConfig(c)}
-                        >
-                          {isBusy && busyAction === "config" ? (
-                            <Loader2 className="size-3 me-1 animate-spin" />
-                          ) : (
-                            <Globe className="size-3 me-1" />
-                          )}
-                          مزامنة الولايات ورسوم الإرجاع
-                        </Button>
+                        {!c.isExternalExcelOnly && (
+                          <>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-7 text-[11px]"
+                              disabled={isBusy}
+                              onClick={() => void handleTestConnection(c)}
+                            >
+                              {isBusy && busyAction === "test" ? (
+                                <Loader2 className="me-1 size-3 animate-spin" />
+                              ) : (
+                                <Zap className="me-1 size-3" />
+                              )}
+                              فحص الاتصال
+                            </Button>
+
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-7 text-[11px]"
+                              disabled={isBusy}
+                              onClick={() => void handleSyncConfig(c)}
+                            >
+                              {isBusy && busyAction === "config" ? (
+                                <Loader2 className="me-1 size-3 animate-spin" />
+                              ) : (
+                                <Globe className="me-1 size-3" />
+                              )}
+                              مزامنة الولايات ورسوم الإرجاع
+                            </Button>
+
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-7 text-[11px]"
+                              disabled={isBusy}
+                              onClick={() => void handleSyncLiveOrders(c)}
+                            >
+                              {isBusy && busyAction === "sync" ? (
+                                <Loader2 className="me-1 size-3 animate-spin" />
+                              ) : (
+                                <DownloadCloud className="me-1 size-3" />
+                              )}
+                              مزامنة الطلبيات الحيّة
+                            </Button>
+
+                            {(c.family === "ecotrack" || c.id === "redex") && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-7 text-[11px]"
+                                onClick={() => void openProductsModal(c)}
+                              >
+                                <Package className="me-1 size-3" />
+                                مستودع المنتجات
+                              </Button>
+                            )}
+                          </>
+                        )}
 
                         <Button
                           variant="outline"
                           size="sm"
                           className="h-7 text-[11px]"
-                          disabled={isBusy}
-                          onClick={() => void handleSyncLiveOrders(c)}
+                          onClick={() => void openCoverageMatrix(c)}
                         >
-                          {isBusy && busyAction === "sync" ? (
-                            <Loader2 className="size-3 me-1 animate-spin" />
-                          ) : (
-                            <DownloadCloud className="size-3 me-1" />
-                          )}
-                          مزامنة الطلبيات الحيّة
+                          <MapPin className="me-1 size-3" />
+                          جدول الـ 69 ولاية
                         </Button>
 
-                        {(c.family === "ecotrack" || c.id === "redex") && (
+                        {!c.isDefault && c.isActive && (
                           <Button
-                            variant="outline"
+                            variant="ghost"
                             size="sm"
-                            className="h-7 text-[11px]"
-                            onClick={() => void openProductsModal(c)}
+                            className="h-7 text-[11px] text-primary"
+                            disabled={isBusy}
+                            onClick={() => void handleSetDefaultOrToggle(c, { isDefault: true })}
                           >
-                            <Package className="size-3 me-1" />
-                            مستودع المنتجات
+                            تعيين كافتراضية
                           </Button>
                         )}
-                      </>
-                    )}
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-7 text-[11px]"
-                      onClick={() => void openCoverageMatrix(c)}
-                    >
-                      <MapPin className="size-3 me-1" />
-                      جدول الـ 69 ولاية
-                    </Button>
-
-                    {!c.isDefault && c.isActive && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 text-[11px] text-primary"
-                        disabled={isBusy}
-                        onClick={() => void handleSetDefaultOrToggle(c, { isDefault: true })}
-                      >
-                        تعيين كافتراضية
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        )}
+
+          <aside className="space-y-2 self-start rounded-xl border bg-muted/20 p-3">
+            <div className="font-semibold text-muted-foreground text-xs">إضافات سريعة</div>
+            {catalog
+              .filter((preset) => !couriers.some((c) => c.id === preset.id))
+              .map((preset) => (
+                <div
+                  key={preset.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border bg-card px-2.5 py-1.5"
+                >
+                  <span className="font-medium text-xs">{preset.nameAr}</span>
+                  <Switch
+                    checked={false}
+                    onCheckedChange={(on) => {
+                      if (on) openAddDialog(preset);
+                    }}
+                  />
+                </div>
+              ))}
+          </aside>
+        </div>
       </CardContent>
 
       {/* Add / Edit Courier Dialog */}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogContent size="lg" className="max-h-[90dvh] overflow-y-auto" dir="rtl">
           <DialogHeader>
-            <DialogTitle className="text-sm font-bold flex items-center gap-2">
+            <DialogTitle className="flex items-center gap-2 font-bold text-sm">
               <Truck className="size-4 text-primary" />
               إعداد بوابة شركة التوصيل
             </DialogTitle>
@@ -741,7 +745,7 @@ export function MultiCourierManagerCard() {
           </DialogHeader>
 
           <div className="space-y-3 text-xs">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label className="text-xs">اختيار من القائمة (اختياري)</Label>
                 <Select
@@ -776,6 +780,7 @@ export function MultiCourierManagerCard() {
                       ...s,
                       family: val,
                       isExternalExcelOnly: val === "excel_only",
+                      baseUrl: val === "excel_only" ? "" : s.baseUrl,
                     }));
                   }}
                 >
@@ -794,7 +799,7 @@ export function MultiCourierManagerCard() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <div className="space-y-1">
                 <Label className="text-xs">المعرّف (ID)</Label>
                 <Input
@@ -837,7 +842,33 @@ export function MultiCourierManagerCard() {
                     dir="ltr"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs">بداية الوزن (كلغ)</Label>
+                    <Input
+                      value={formState.thresholdKg}
+                      onChange={(e) => setFormState((s) => ({ ...s, thresholdKg: e.target.value }))}
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">منزل / كلغ</Label>
+                    <Input
+                      value={formState.homePerKgDzd}
+                      onChange={(e) => setFormState((s) => ({ ...s, homePerKgDzd: e.target.value }))}
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">مكتب / كلغ</Label>
+                    <Input
+                      value={formState.deskPerKgDzd}
+                      onChange={(e) => setFormState((s) => ({ ...s, deskPerKgDzd: e.target.value }))}
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div className="space-y-1">
                     <Label className="text-xs">API Token</Label>
                     <Input
@@ -875,22 +906,22 @@ export function MultiCourierManagerCard() {
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-2 pt-1">
-              <label className="flex items-center gap-2 border rounded-lg p-2 cursor-pointer">
+            <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-3">
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border p-2">
                 <Switch
                   checked={formState.isActive}
                   onCheckedChange={(v) => setFormState((s) => ({ ...s, isActive: v }))}
                 />
                 <span>مفعّلة</span>
               </label>
-              <label className="flex items-center gap-2 border rounded-lg p-2 cursor-pointer">
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border p-2">
                 <Switch
                   checked={formState.supportsStopDesk}
                   onCheckedChange={(v) => setFormState((s) => ({ ...s, supportsStopDesk: v }))}
                 />
                 <span>توفّر مكتب (StopDesk)</span>
               </label>
-              <label className="flex items-center gap-2 border rounded-lg p-2 cursor-pointer">
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border p-2">
                 <Switch
                   checked={formState.isDefault}
                   onCheckedChange={(v) => setFormState((s) => ({ ...s, isDefault: v }))}
@@ -906,9 +937,9 @@ export function MultiCourierManagerCard() {
             </Button>
             <Button size="sm" disabled={busyCourierId === formState.id} onClick={() => void handleSaveCourier()}>
               {busyCourierId === formState.id && busyAction === "save" ? (
-                <Loader2 className="size-3.5 me-1.5 animate-spin" />
+                <Loader2 className="me-1.5 size-3.5 animate-spin" />
               ) : (
-                <Save className="size-3.5 me-1.5" />
+                <Save className="me-1.5 size-3.5" />
               )}
               حفظ الشركة
             </Button>
@@ -918,9 +949,9 @@ export function MultiCourierManagerCard() {
 
       {/* 69-Wilaya Coverage & Return Fees Modal */}
       <Dialog open={coverageOpen} onOpenChange={setCoverageOpen}>
-        <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
+        <DialogContent size="3xl" className="max-h-[90dvh] overflow-y-auto" dir="rtl">
           <DialogHeader>
-            <DialogTitle className="text-sm font-bold">
+            <DialogTitle className="font-bold text-sm">
               تغطية 69 ولاية وأسعار التوصيل والإرجاع — {coverageCourier?.nameAr || coverageCourier?.name}
             </DialogTitle>
             <DialogDescription className="text-xs">
@@ -930,12 +961,12 @@ export function MultiCourierManagerCard() {
           </DialogHeader>
 
           {coverageLoading ? (
-            <div className="py-10 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
+            <div className="flex items-center justify-center gap-2 py-10 text-center text-muted-foreground text-xs">
               <Loader2 className="size-4 animate-spin" />
               جارٍ تحميل مصفوفة الـ 69 ولاية...
             </div>
           ) : (
-            <div className="border rounded-lg overflow-hidden">
+            <div className="overflow-hidden rounded-lg border">
               <Table>
                 <TableHeader>
                   <TableRow className="text-[11px]">
@@ -1028,7 +1059,7 @@ export function MultiCourierManagerCard() {
                               prev.map((w) => (w.wilayaCode === row.wilayaCode ? { ...w, tarifRetour: val } : w)),
                             );
                           }}
-                          className="h-7 w-20 text-xs font-semibold text-rose-600"
+                          className="h-7 w-20 font-semibold text-rose-600 text-xs"
                         />
                       </TableCell>
                       <TableCell>
@@ -1057,9 +1088,9 @@ export function MultiCourierManagerCard() {
 
       {/* Carrier Warehouse Stock Modal */}
       <Dialog open={productsOpen} onOpenChange={setProductsOpen}>
-        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+        <DialogContent size="xl" className="max-h-[88dvh] overflow-y-auto" dir="rtl">
           <DialogHeader>
-            <DialogTitle className="text-sm font-bold">
+            <DialogTitle className="font-bold text-sm">
               مستودع منتجات شركة التوصيل (Stock API) — {productsCourierName}
             </DialogTitle>
             <DialogDescription className="text-xs">
@@ -1067,12 +1098,12 @@ export function MultiCourierManagerCard() {
             </DialogDescription>
           </DialogHeader>
           {productsLoading ? (
-            <div className="py-10 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
+            <div className="flex items-center justify-center gap-2 py-10 text-center text-muted-foreground text-xs">
               <Loader2 className="size-4 animate-spin" />
               جارٍ سحب المنتجات...
             </div>
           ) : carrierProducts.length === 0 ? (
-            <div className="py-8 text-center text-xs text-muted-foreground">
+            <div className="py-8 text-center text-muted-foreground text-xs">
               لا توجد منتجات مسجلة في مستودع شركة التوصيل حالياً.
             </div>
           ) : (
@@ -1099,7 +1130,7 @@ export function MultiCourierManagerCard() {
                           {p.matchedLocalProductTitle}
                         </Badge>
                       ) : (
-                        <span className="text-muted-foreground text-[11px]">غير مطابق</span>
+                        <span className="text-[11px] text-muted-foreground">غير مطابق</span>
                       )}
                     </TableCell>
                   </TableRow>

@@ -1,7 +1,9 @@
 "use client";
 
 import * as React from "react";
+
 import { OrderRerouteDialog } from "@/components/dashboard/orders/order-reroute-dialog";
+
 import type { OrderRow } from "./recent-orders-table/schema";
 
 export interface OrderSwitchDialogProps {
@@ -12,13 +14,7 @@ export interface OrderSwitchDialogProps {
   allOrders?: OrderRow[];
 }
 
-export function OrderSwitchDialog({
-  order,
-  open,
-  onOpenChange,
-  onOrderSwitched,
-  allOrders,
-}: OrderSwitchDialogProps) {
+export function OrderSwitchDialog({ order, open, onOpenChange, onOrderSwitched, allOrders }: OrderSwitchDialogProps) {
   return (
     <OrderRerouteDialog
       order={order}
@@ -27,8 +23,7 @@ export function OrderSwitchDialog({
       onOpenChange={onOpenChange}
       onSuccess={(result) => {
         if (onOrderSwitched && order) {
-          const target =
-            allOrders?.find((o) => o.id === (result as any).sourceOrderId) || order;
+          const target = allOrders?.find((o) => o.id === (result as any).sourceOrderId) || order;
           const updated: OrderRow = {
             ...target,
             isSwitched: true,

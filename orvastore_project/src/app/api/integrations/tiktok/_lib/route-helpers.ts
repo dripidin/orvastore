@@ -10,21 +10,24 @@
  * - Vercel-compatible Next.js `after()` non-blocking task scheduling (e.g., opt-in Telegram alerts)
  */
 
-import crypto from "node:crypto";
-import { NextRequest, NextResponse, after } from "next/server";
+import { after, type NextRequest, NextResponse } from "next/server";
+
 import type { ZodType } from "zod";
+
 import {
   type AdminSessionPayload,
-  SESSION_COOKIE_NAME,
   extractSessionToken,
   getVerifiedAdminSession,
   resolveAdminCookieDomain,
+  SESSION_COOKIE_NAME,
   verifyCsrfOrigin,
   verifySessionToken,
 } from "@/lib/auth/admin-auth";
 import { TIKTOK_OAUTH_STATE_COOKIE_NAME } from "@/lib/integrations/tiktok/oauth";
 import type { SyncMetricsSummary } from "@/lib/integrations/tiktok/sync";
-import { TikTokApiError, redactSensitiveForLog } from "@/lib/integrations/tiktok/types";
+import { redactSensitiveForLog, TikTokApiError } from "@/lib/integrations/tiktok/types";
+
+import crypto from "node:crypto";
 
 export const NO_STORE_HEADERS: Record<string, string> = {
   "Cache-Control": "no-store, no-cache, must-revalidate, private",
@@ -49,9 +52,7 @@ export function jsonNoStore(
   });
 }
 
-export type AdminRouteAuthResult =
-  | { ok: true; session: AdminSessionPayload }
-  | { ok: false; response: NextResponse };
+export type AdminRouteAuthResult = { ok: true; session: AdminSessionPayload } | { ok: false; response: NextResponse };
 
 /**
  * Master Admin Route Auth & CSRF Gate:
@@ -59,9 +60,7 @@ export type AdminRouteAuthResult =
  * - Differentiates 403 Forbidden (CSRF origin failure on an authenticated mutating request)
  *   from 401 Unauthorized (missing, malformed, expired, or revoked admin session).
  */
-export async function requireAdminRouteSession(
-  request: NextRequest,
-): Promise<AdminRouteAuthResult> {
+export async function requireAdminRouteSession(request: NextRequest): Promise<AdminRouteAuthResult> {
   const session = await getVerifiedAdminSession(request);
   if (session) {
     return { ok: true, session };
@@ -184,27 +183,16 @@ export function mapTikTokErrorToResponse(err: unknown, routeContext: string): Ne
 
     switch (err.category) {
       case "INVALID_PARAMETERS":
-        return jsonNoStore(
-          { success: false, error: err.message, code: err.category },
-          400,
-        );
+        return jsonNoStore({ success: false, error: err.message, code: err.category }, 400);
       case "AUTH_TOKEN_EXPIRED":
-        return jsonNoStore(
-          { success: false, error: err.message, code: err.category },
-          401,
-        );
+        return jsonNoStore({ success: false, error: err.message, code: err.category }, 401);
       case "AUTH_PERMISSION_DENIED":
-        return jsonNoStore(
-          { success: false, error: err.message, code: err.category },
-          403,
-        );
+        return jsonNoStore({ success: false, error: err.message, code: err.category }, 403);
       case "RATE_LIMITED": {
         const retrySec = err.retryAfterMs ? Math.max(1, Math.ceil(err.retryAfterMs / 1000)) : 5;
-        return jsonNoStore(
-          { success: false, error: err.message, code: err.category },
-          429,
-          { "Retry-After": String(retrySec) },
-        );
+        return jsonNoStore({ success: false, error: err.message, code: err.category }, 429, {
+          "Retry-After": String(retrySec),
+        });
       }
       case "ENCRYPTION_CONFIG_ERROR":
         return jsonNoStore(
@@ -227,10 +215,7 @@ export function mapTikTokErrorToResponse(err: unknown, routeContext: string): Ne
       case "UPSTREAM_SERVER_ERROR":
       case "NETWORK_ERROR":
       case "RESPONSE_VALIDATION_ERROR":
-        return jsonNoStore(
-          { success: false, error: err.message, code: err.category },
-          502,
-        );
+        return jsonNoStore({ success: false, error: err.message, code: err.category }, 502);
       default:
         return jsonNoStore(
           { success: false, error: err.message || "TikTok API request failed.", code: err.category },
@@ -239,10 +224,7 @@ export function mapTikTokErrorToResponse(err: unknown, routeContext: string): Ne
     }
   }
 
-  console.error(
-    `[${routeContext}] Unexpected error:`,
-    err instanceof Error ? err.message : "unknown_error",
-  );
+  console.error(`[${routeContext}] Unexpected error:`, err instanceof Error ? err.message : "unknown_error");
   return jsonNoStore(
     {
       success: false,
@@ -314,9 +296,7 @@ export function resolveCanonicalAppOrigin(request: NextRequest): string {
 /**
  * Strips non-serializable `backgroundTasks` promises from SyncMetricsSummary before JSON output.
  */
-export function sanitizeSyncSummaryForJson(
-  summary: SyncMetricsSummary,
-): Omit<SyncMetricsSummary, "backgroundTasks"> {
+export function sanitizeSyncSummaryForJson(summary: SyncMetricsSummary): Omit<SyncMetricsSummary, "backgroundTasks"> {
   const { backgroundTasks: _omit, ...publicSummary } = summary;
   return publicSummary;
 }
@@ -329,8 +309,7 @@ export function sanitizeSyncSummaryForJson(
 export function scheduleNonBlockingTasks(tasks?: Array<Promise<unknown>>): void {
   if (!tasks || tasks.length === 0) return;
 
-  const settledWork = () =>
-    Promise.allSettled(tasks).then(() => undefined);
+  const settledWork = () => Promise.allSettled(tasks).then(() => undefined);
 
   try {
     after(settledWork);

@@ -1,17 +1,19 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { verifyAdminSession } from "@/lib/auth/admin-auth";
+import { isLocalDevDemoAdminRequest, verifyAdminSession } from "@/lib/auth/admin-auth";
 import {
   COURIER_DZ_PROVIDERS,
   getRateLimitSnapshot,
   listCourierConfigsPublic,
   upsertCourierConfig,
 } from "@/lib/couriers";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
+import { assertSafeExternalHttpsUrl, validateExternalHttpsUrlSyntax } from "@/lib/security/url-guard";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  if (!(await verifyAdminSession(request))) {
+  if (!(await verifyAdminSession(request)) && !isLocalDevDemoAdminRequest(request)) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
   }
 
@@ -42,12 +44,34 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: "معرّف شركة التوصيل مطلوب" }, { status: 400 });
     }
 
+    let validatedBaseUrl: string | undefined;
+    if (body.baseUrl !== undefined) {
+      const rawBaseUrl = String(body.baseUrl).trim();
+      const isExcelOnly = Boolean(body.isExternalExcelOnly) || body.family === "excel_only";
+      if (isExcelOnly && rawBaseUrl === "") {
+        validatedBaseUrl = "";
+      } else {
+        try {
+          const syntaxChecked = validateExternalHttpsUrlSyntax(rawBaseUrl);
+          validatedBaseUrl = await assertSafeExternalHttpsUrl(syntaxChecked);
+        } catch (urlErr: unknown) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: urlErr instanceof Error ? urlErr.message : "عنوان الخادم (baseUrl) غير صالح",
+            },
+            { status: 400 },
+          );
+        }
+      }
+    }
+
     const saved = await upsertCourierConfig({
       id,
       name: body.name,
       nameAr: body.nameAr,
       family: body.family,
-      baseUrl: body.baseUrl,
+      baseUrl: validatedBaseUrl,
       isActive: body.isActive,
       isDefault: body.isDefault,
       supportsStopDesk: body.supportsStopDesk,
@@ -61,10 +85,15 @@ export async function POST(request: NextRequest) {
       accountId: body.accountId,
       webhookSecret: body.webhookSecret,
       storeIdentifiers: Array.isArray(body.storeIdentifiers) ? body.storeIdentifiers : undefined,
+      weightPricing: body.weightPricing,
     });
 
     return NextResponse.json({ success: true, courier: saved });
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err?.message || "تعذر حفظ شركة التوصيل" }, { status: 500 });
+    console.error("[API /api/couriers] POST error:", err);
+    return NextResponse.json(
+      { success: false, error: safePublicErrorMessage(err, "تعذر حفظ شركة التوصيل") },
+      { status: 400 },
+    );
   }
 }

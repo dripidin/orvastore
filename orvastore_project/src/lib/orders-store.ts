@@ -39,6 +39,19 @@ export interface FallbackOrderRecord {
   utmCampaign?: string;
   attributionSource?: string;
   redexTrackingId?: string | null;
+  trackingCode?: string | null;
+  courierId?: string | null;
+  courierName?: string | null;
+  carrierStatus?: string | null;
+  carrierStatusAr?: string | null;
+  isSpam?: boolean;
+  riskScore?: number;
+  riskLevel?: string;
+  riskDecision?: string;
+  riskReasons?: string[];
+  wilayaWarning?: boolean;
+  wilayaDeliveryRate?: number | null;
+  metadata?: Record<string, unknown>;
 }
 
 interface GlobalOrdersStorage {
@@ -48,25 +61,22 @@ interface GlobalOrdersStorage {
 const globalForOrders = globalThis as unknown as GlobalOrdersStorage;
 
 function getFallbackFilePath(): string {
+  const envOverride = process.env.ORVA_FALLBACK_ORDERS_PATH?.trim();
+  if (envOverride) {
+    return path.resolve(envOverride);
+  }
   const cwd = process.cwd();
-  // Check if running in orvastore_project
-  const candidate1 = path.join(cwd, 'src', 'data', 'fallback-orders.json');
-  if (fs.existsSync(candidate1)) {
-    return candidate1;
+  const projectRoot = fs.existsSync(path.join(cwd, 'src', 'data'))
+    ? cwd
+    : fs.existsSync(path.join(cwd, 'orvastore_project', 'src', 'data'))
+      ? path.join(cwd, 'orvastore_project')
+      : cwd;
+
+  if (process.env.NODE_ENV === 'development') {
+    return path.join(projectRoot, '.next-dev', 'dev-orders.json');
   }
-  // Check if running from workspace root
-  const candidate2 = path.join(cwd, 'orvastore_project', 'src', 'data', 'fallback-orders.json');
-  if (fs.existsSync(candidate2)) {
-    return candidate2;
-  }
-  // Fallback to directory existence
-  if (fs.existsSync(path.join(cwd, 'src', 'data'))) {
-    return candidate1;
-  }
-  if (fs.existsSync(path.join(cwd, 'orvastore_project', 'src', 'data'))) {
-    return candidate2;
-  }
-  return candidate1;
+
+  return path.join(projectRoot, 'src', 'data', 'fallback-orders.json');
 }
 
 export function getStoredFallbackOrders(): FallbackOrderRecord[] {

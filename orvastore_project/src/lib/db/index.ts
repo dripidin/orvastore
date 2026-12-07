@@ -2,6 +2,7 @@ export type { MysqlCompatClient as DbClient } from "./mysql";
 export {
   __testResetDatabaseInstance,
   __testSetDatabaseClient,
+  applyOrEquals,
   type DbError,
   type DbResponse,
   dbServer,
@@ -15,6 +16,7 @@ export {
   pingDatabase,
   queryRows,
   resolveMysqlConfig,
+  sanitizeOrIdentifier,
   withTransaction,
 } from "./mysql";
 export type {

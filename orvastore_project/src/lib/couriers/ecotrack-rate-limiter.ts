@@ -8,6 +8,7 @@
  */
 
 import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
+import { assertSafeExternalHttpsUrl, validateExternalHttpsUrlSyntax } from "@/lib/security/url-guard";
 
 export interface RateLimitSnapshot {
   courierId: string;
@@ -215,7 +216,14 @@ export async function throttledCourierFetch(params: {
     list.push(reqStart);
     requestTimestampsByCourier.set(courierId, list);
 
-    const res = await fetch(url, init);
+    const parsedUrl = new URL(url);
+    if (parsedUrl.protocol !== "https:" || parsedUrl.username || parsedUrl.password || parsedUrl.hash) {
+      throw new Error("عنوان الطلب الخارجي غير مسموح به.");
+    }
+    validateExternalHttpsUrlSyntax(parsedUrl.origin);
+    await assertSafeExternalHttpsUrl(parsedUrl.origin);
+
+    const res = await fetch(url, { ...init, redirect: "error" });
     const latencyMs = Date.now() - reqStart;
     const snap = updateSnapshotFromHeaders(
       courierId,

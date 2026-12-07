@@ -8,9 +8,14 @@ import {
   listCourierConfigsPublic,
   loadCourierConfig,
 } from "@/lib/couriers";
+import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
 import { mapCourierStatusRich } from "@/lib/delivery/courier-status-mapper";
 import { parseWilayaCode69 } from "@/lib/geo/algeria-69";
-import { type ParsedCourierRow, parseCourierExcelBuffer } from "@/lib/reconciliation/excel-parser";
+import {
+  MAX_RECONCILIATION_FILE_BYTES,
+  type ParsedCourierRow,
+  parseCourierExcelBuffer,
+} from "@/lib/reconciliation/excel-parser";
 import {
   applyAuthoritativeCourierAutoHeal,
   type CourierBatchInput,
@@ -18,9 +23,10 @@ import {
   loadAllStoreOrdersForReconciliation,
   runMultiCourierReconciliation,
 } from "@/lib/reconciliation/reconciliation-engine";
-import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
+
+const MAX_UPLOAD_FILES = 20;
 
 export async function GET(request: NextRequest) {
   if (!(await verifyAdminSession(request))) {
@@ -75,6 +81,26 @@ export async function POST(request: NextRequest) {
           { success: false, error: "يرجى إرفاق ملف Excel أو CSV واحد على الأقل" },
           { status: 400 },
         );
+      }
+      if (files.length > MAX_UPLOAD_FILES) {
+        return NextResponse.json(
+          { success: false, error: `الحد الأقصى لعدد الملفات في الدفعة الواحدة هو ${MAX_UPLOAD_FILES} ملفاً.` },
+          { status: 400 },
+        );
+      }
+      for (const file of files) {
+        if (file.size <= 0) {
+          return NextResponse.json({ success: false, error: `الملف "${file.name}" فارغ.` }, { status: 400 });
+        }
+        if (file.size > MAX_RECONCILIATION_FILE_BYTES) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: `حجم الملف "${file.name}" يتجاوز الحد الأقصى المسموح (${Math.round(MAX_RECONCILIATION_FILE_BYTES / (1024 * 1024))} MB).`,
+            },
+            { status: 413 },
+          );
+        }
       }
 
       const metaRaw = String(formData.get("metadata") || "[]");
@@ -251,7 +277,9 @@ export async function POST(request: NextRequest) {
                 boutique: "ORVA Store",
                 customerName: ord.customer || "زبون",
                 customerPhone: ord.phone || "",
-                customerPhoneTail9: String(ord.phone || "").replace(/[^\d]/g, "").slice(-9),
+                customerPhoneTail9: String(ord.phone || "")
+                  .replace(/[^\d]/g, "")
+                  .slice(-9),
                 customerPhone2: "",
                 wilayaRaw: ord.wilaya || "",
                 wilayaCode: parseWilayaCode69(ord.wilaya),

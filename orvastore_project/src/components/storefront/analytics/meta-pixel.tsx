@@ -98,7 +98,7 @@ export function MetaPixel({ pixelId, enabled = true, scope = "all", pages = [], 
           height="1"
           width="1"
           style={{ display: "none" }}
-          src={`https://www.facebook.com/tr?id=${activePixelId}&ev=PageView&noscript=1`}
+          src={`https://www.facebook.com/tr?id=${encodeURIComponent(activePixelId)}&ev=PageView&noscript=1`}
           alt=""
         />
       </noscript>

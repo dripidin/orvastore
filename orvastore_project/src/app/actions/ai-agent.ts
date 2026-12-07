@@ -1,24 +1,27 @@
 "use server";
 
 import {
-  type AdminSettingsPayload,
-  deleteGeminiApiKeyAction,
-  deleteMetaCapiTokenAction,
-  deleteRedexTokenAction,
-  deleteVercelTokenAction,
-  getAdminSettingsAction,
-  getRedexSettingsAction,
-  saveSettingsAction,
-} from "@/app/actions/settings";
-import {
   formatGeminiUserErrorMessage,
   probeOrvaGeminiConnection,
   runGeminiSettingsTestReport,
   runOrvaGeminiAgentQuery,
 } from "@/lib/ai/store-ai-context";
 import { resolveVercelAnalyticsRuntimeConfig, testVercelAnalyticsConnection } from "@/lib/analytics/vercel-server";
+import { assertAdminOnDirectServerAction } from "@/lib/auth/admin-auth";
 import { getServerMetaConfig, sendTestMetaEvent } from "@/lib/integrations/meta/capi-service";
-import { sanitizeTikTokPixelId } from "@/lib/settings/settings-store";
+import {
+  type AdminSettingsPayload,
+  deleteGeminiApiKeyInternal,
+  deleteMetaCapiTokenInternal,
+  deleteRedexTokenInternal,
+  deleteTelegramBotTokenInternal,
+  deleteVercelTokenInternal,
+  getAdminSettingsInternal,
+  getRedexSettingsInternal,
+  isMaskedSecret,
+  saveSettingsInternal,
+} from "@/lib/settings/server";
+import { maskSecret, sanitizeSettingsForClient, sanitizeTikTokPixelId } from "@/lib/settings/settings-store";
 
 function resolveStatus(isConfigured: boolean, enabled: boolean, fallbackWhenUnconfigured = "not_configured"): string {
   if (isConfigured) {
@@ -28,20 +31,24 @@ function resolveStatus(isConfigured: boolean, enabled: boolean, fallbackWhenUnco
 }
 
 export async function getDashboardSettingsFallbackAction() {
-  const [settings, metaConfig, redex, vercelRuntime] = await Promise.all([
-    getAdminSettingsAction(),
+  await assertAdminOnDirectServerAction();
+
+  const [rawSettings, metaConfig, redex, vercelRuntime] = await Promise.all([
+    getAdminSettingsInternal(),
     getServerMetaConfig(),
-    getRedexSettingsAction(),
+    getRedexSettingsInternal(),
     resolveVercelAnalyticsRuntimeConfig(),
   ]);
 
   const isRedexConfigured = Boolean(redex.apiToken);
-  const isTgConfigured = Boolean(settings.telegram.botToken && settings.telegram.chatId);
-  const isMetaConfigured = Boolean(settings.metaPixel.pixelId || metaConfig.pixelId);
-  const hasMetaCapi = Boolean(settings.metaPixel.hasCapiToken || metaConfig.hasCapiToken);
-  const isTikTokPixelConfigured = Boolean(sanitizeTikTokPixelId(settings.tiktokPixel?.pixelId));
-  const isGeminiConfigured = Boolean(settings.geminiAi.apiKey);
+  const isTgConfigured = Boolean(rawSettings.telegram.botToken && rawSettings.telegram.chatId);
+  const isMetaConfigured = Boolean(rawSettings.metaPixel.pixelId || metaConfig.pixelId);
+  const hasMetaCapi = Boolean(rawSettings.metaPixel.hasCapiToken || metaConfig.hasCapiToken);
+  const isTikTokPixelConfigured = Boolean(sanitizeTikTokPixelId(rawSettings.tiktokPixel?.pixelId));
+  const isGeminiConfigured = Boolean(rawSettings.geminiAi.apiKey);
   const isVercelConfigured = Boolean(vercelRuntime.token);
+
+  const settings = sanitizeSettingsForClient(rawSettings);
 
   let metaTokenSource = "Not Configured";
   if (hasMetaCapi) {
@@ -71,8 +78,9 @@ export async function getDashboardSettingsFallbackAction() {
       },
       telegram: {
         ...settings.telegram,
+        botToken: "",
         isConfigured: isTgConfigured,
-        tokenSource: settings.telegram.botToken ? "Server Config / BotFather" : "Not Configured",
+        tokenSource: rawSettings.telegram.botToken ? "Server Config / BotFather" : "Not Configured",
         status: resolveStatus(isTgConfigured, settings.telegram.enabled),
         updatedAt: settings.updatedAt || null,
       },
@@ -82,6 +90,8 @@ export async function getDashboardSettingsFallbackAction() {
         enabled: redex.enabled,
         baseUrl: redex.baseUrl,
         isConfigured: isRedexConfigured,
+        hasApiToken: isRedexConfigured,
+        apiTokenMask: maskSecret(redex.apiToken),
         tokenSource: isRedexConfigured ? "Server Encrypted / Env" : "Not Configured",
         status: resolveStatus(isRedexConfigured, redex.enabled, redex.enabled ? "reachable" : "not_configured"),
         updatedAt: redex.updatedAt,
@@ -96,6 +106,7 @@ export async function getDashboardSettingsFallbackAction() {
       },
       geminiAi: {
         ...settings.geminiAi,
+        apiKey: "",
         isConfigured: isGeminiConfigured,
         tokenSource: isGeminiConfigured ? "Server Config / Google Gemini API" : "Not Configured",
         status: resolveStatus(isGeminiConfigured, settings.geminiAi.enabled),
@@ -109,6 +120,8 @@ export async function getDashboardSettingsFallbackAction() {
         teamSlug: vercelRuntime.project.teamSlug,
         dashboardUrl: vercelRuntime.dashboardUrl,
         isConfigured: isVercelConfigured,
+        hasToken: isVercelConfigured,
+        tokenMask: settings.vercelAnalytics.tokenMask,
         tokenSource: vercelRuntime.tokenSource,
         status: resolveStatus(isVercelConfigured, vercelRuntime.enabled),
         updatedAt: settings.updatedAt || null,
@@ -118,6 +131,8 @@ export async function getDashboardSettingsFallbackAction() {
 }
 
 export async function mutateDashboardSettingsFallbackAction(body: Record<string, unknown>) {
+  await assertAdminOnDirectServerAction();
+
   if (body.action === "test") {
     const integration = String(body.integration ?? "");
     if (integration === "geminiAi") {
@@ -125,7 +140,7 @@ export async function mutateDashboardSettingsFallbackAction(body: Record<string,
         name: typeof body.name === "string" ? body.name : undefined,
         projectName: typeof body.projectName === "string" ? body.projectName : undefined,
         projectNumber: typeof body.projectNumber === "string" ? body.projectNumber : undefined,
-        apiKey: typeof body.apiKey === "string" ? body.apiKey : undefined,
+        apiKey: typeof body.apiKey === "string" && !isMaskedSecret(body.apiKey) ? body.apiKey : undefined,
         model: typeof body.model === "string" ? body.model : undefined,
       });
 
@@ -136,8 +151,10 @@ export async function mutateDashboardSettingsFallbackAction(body: Record<string,
     }
 
     if (integration === "redex") {
-      const redex = await getRedexSettingsAction();
-      const hasToken = Boolean(redex.apiToken || body.apiToken);
+      const redex = await getRedexSettingsInternal();
+      const inputToken =
+        typeof body.apiToken === "string" && !isMaskedSecret(body.apiToken) ? body.apiToken.trim() : "";
+      const hasToken = Boolean(redex.apiToken || inputToken);
       let redexStatus = "reachable";
       if (hasToken) {
         redexStatus = redex.enabled ? "operational" : "authenticated";
@@ -161,8 +178,9 @@ export async function mutateDashboardSettingsFallbackAction(body: Record<string,
     }
 
     if (integration === "telegram") {
-      const settings = await getAdminSettingsAction();
-      const token = String(body.token || settings.telegram.botToken || "").trim();
+      const settings = await getAdminSettingsInternal();
+      const inputToken = typeof body.token === "string" && !isMaskedSecret(body.token) ? body.token.trim() : "";
+      const token = inputToken || (settings.telegram.botToken || "").trim();
       const chatId = String(body.chatId || settings.telegram.chatId || "").trim();
       const hasToken = Boolean(token);
       return {
@@ -181,7 +199,10 @@ export async function mutateDashboardSettingsFallbackAction(body: Record<string,
     if (integration === "metaPixel") {
       const testResult = await sendTestMetaEvent({
         pixelId: typeof body.pixelId === "string" && body.pixelId.trim() ? body.pixelId.trim() : undefined,
-        capiToken: typeof body.capiToken === "string" && body.capiToken.trim() ? body.capiToken.trim() : undefined,
+        capiToken:
+          typeof body.capiToken === "string" && body.capiToken.trim() && !isMaskedSecret(body.capiToken)
+            ? body.capiToken.trim()
+            : undefined,
         testEventCode: typeof body.testEventCode === "string" ? body.testEventCode.trim() : undefined,
         apiVersion: typeof body.apiVersion === "string" && body.apiVersion.trim() ? body.apiVersion.trim() : undefined,
       });
@@ -192,7 +213,7 @@ export async function mutateDashboardSettingsFallbackAction(body: Record<string,
     }
 
     if (integration === "tiktokPixel") {
-      const settings = await getAdminSettingsAction();
+      const settings = await getAdminSettingsInternal();
       const rawId = typeof body.pixelId === "string" ? body.pixelId : settings.tiktokPixel.pixelId;
       const cleanId = sanitizeTikTokPixelId(rawId);
       const configured = Boolean(cleanId);
@@ -210,7 +231,7 @@ export async function mutateDashboardSettingsFallbackAction(body: Record<string,
 
     if (integration === "vercelAnalytics") {
       const testResult = await testVercelAnalyticsConnection({
-        token: typeof body.token === "string" ? body.token : undefined,
+        token: typeof body.token === "string" && !isMaskedSecret(body.token) ? body.token : undefined,
         projectId: typeof body.projectId === "string" ? body.projectId : undefined,
         teamId: typeof body.teamId === "string" ? body.teamId : undefined,
       });
@@ -225,18 +246,20 @@ export async function mutateDashboardSettingsFallbackAction(body: Record<string,
     const integration = String(body.integration ?? "");
     const field = String(body.field ?? "");
     if (integration === "redex") {
-      await deleteRedexTokenAction();
+      await deleteRedexTokenInternal();
     } else if (integration === "geminiAi") {
-      await deleteGeminiApiKeyAction();
+      await deleteGeminiApiKeyInternal();
     } else if (integration === "vercelAnalytics") {
-      await deleteVercelTokenAction();
+      await deleteVercelTokenInternal();
     } else if (integration === "telegram") {
-      await saveSettingsAction({ telegram: { botToken: "" } });
+      if (field === "botToken" || !field) {
+        await deleteTelegramBotTokenInternal();
+      }
     } else if (integration === "metaPixel") {
-      if (field === "pixelId") await saveSettingsAction({ metaPixel: { pixelId: "" } });
-      if (field === "capiToken") await deleteMetaCapiTokenAction();
+      if (field === "pixelId") await saveSettingsInternal({ metaPixel: { pixelId: "" } });
+      if (field === "capiToken") await deleteMetaCapiTokenInternal();
     } else if (integration === "tiktokPixel") {
-      if (field === "pixelId" || !field) await saveSettingsAction({ tiktokPixel: { pixelId: "" } });
+      if (field === "pixelId" || !field) await saveSettingsInternal({ tiktokPixel: { pixelId: "" } });
     }
     return {
       success: true,
@@ -244,10 +267,11 @@ export async function mutateDashboardSettingsFallbackAction(body: Record<string,
     };
   }
 
-  return saveSettingsAction(body as AdminSettingsPayload);
+  return saveSettingsInternal(body as AdminSettingsPayload);
 }
 
 export async function probeAiChatConnectionFallbackAction(forceLiveCheck = true) {
+  await assertAdminOnDirectServerAction();
   const probe = await probeOrvaGeminiConnection({ forceLiveCheck });
   return {
     success: true,
@@ -261,12 +285,13 @@ export async function sendAiChatMessageFallbackAction(input: {
   message: string;
   history?: Array<{ role: "user" | "assistant"; content: string }>;
 }) {
+  await assertAdminOnDirectServerAction();
   const userMessage = input.message.trim();
   if (!userMessage) {
     return { success: false, error: "يرجى كتابة رسالة أو سؤال للوكيل." };
   }
 
-  const settings = await getAdminSettingsAction();
+  const settings = await getAdminSettingsInternal();
   if (!settings.geminiAi.enabled) {
     return {
       success: false,

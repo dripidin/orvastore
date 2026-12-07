@@ -311,6 +311,7 @@ export function computeCampaignProfitability(
   const buckets = new Map<string, Bucket>();
 
   for (const order of orders) {
+    if (order.isSpam || order.conversionArchived) continue;
     const group = getOrderCampaignGroup(order);
     let bucket = buckets.get(group.campaignKey);
     if (!bucket) {

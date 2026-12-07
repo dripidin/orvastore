@@ -107,23 +107,20 @@ export function FloatingAIChat() {
     };
   }, [isOpen, clampOffset]);
 
-  const startDrag = useCallback(
-    (event: ReactPointerEvent<HTMLElement>) => {
-      if (event.button !== 0 && event.pointerType === "mouse") return;
-      const target = event.target as HTMLElement | null;
-      if (target?.closest("[data-no-drag='true']")) return;
+  const startDrag = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    if (event.button !== 0 && event.pointerType === "mouse") return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("[data-no-drag='true']")) return;
 
-      dragSessionRef.current = {
-        startX: event.clientX,
-        startY: event.clientY,
-        startRight: offsetRef.current.right,
-        startBottom: offsetRef.current.bottom,
-        moved: false,
-      };
-      setIsDragging(true);
-    },
-    [],
-  );
+    dragSessionRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      startRight: offsetRef.current.right,
+      startBottom: offsetRef.current.bottom,
+      moved: false,
+    };
+    setIsDragging(true);
+  }, []);
 
   useEffect(() => {
     if (!isDragging) return;

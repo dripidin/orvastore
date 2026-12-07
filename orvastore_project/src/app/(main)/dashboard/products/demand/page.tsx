@@ -334,7 +334,7 @@ export default function ProductDemandByWilayaPage() {
   }, [orders]);
 
   return (
-    <div className="flex flex-col gap-6" dir="ltr">
+    <div className="flex flex-col gap-6" dir="rtl">
       {/* ── Page Header ────────────────────────────────────────────────────── */}
       <header className="flex flex-col gap-1 border-b pb-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -355,7 +355,7 @@ export default function ProductDemandByWilayaPage() {
                 التحليلات العامة
               </Link>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground flex items-center gap-2.5 mt-1">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground flex items-center gap-2.5 mt-1">
               <Globe2 className="size-7 text-primary" />
               <span>طلب المنتجات حسب الولايات</span>
             </h1>
@@ -364,7 +364,7 @@ export default function ProductDemandByWilayaPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -532,9 +532,7 @@ export default function ProductDemandByWilayaPage() {
               <span>إجمالي الطلبيات وحالة التنفيذ</span>
               <Package className="size-3.5 text-primary" />
             </CardDescription>
-            <CardTitle className="text-2xl font-black tabular-nums tracking-tight text-foreground">
-              {geoSummary.totalOrders}
-            </CardTitle>
+            <CardTitle className="text-2xl font-black tabular-nums text-foreground">{geoSummary.totalOrders}</CardTitle>
           </CardHeader>
           <CardContent className="p-3 pt-0 text-[10px] text-muted-foreground">
             <span>
@@ -550,7 +548,7 @@ export default function ProductDemandByWilayaPage() {
               <span>التغطية الجغرافية للولايات</span>
               <MapPin className="size-3.5 text-emerald-500" />
             </CardDescription>
-            <CardTitle className="text-2xl font-black tabular-nums tracking-tight text-emerald-600 dark:text-emerald-400">
+            <CardTitle className="text-2xl font-black tabular-nums text-emerald-600 dark:text-emerald-400">
               {geoSummary.activeWilayasCount}{" "}
               <span className="text-xs font-normal text-muted-foreground">/ 69 ولاية</span>
             </CardTitle>
@@ -590,7 +588,7 @@ export default function ProductDemandByWilayaPage() {
               <span>مؤشرات التسليم والإرجاع</span>
               <CheckCircle2 className="size-3.5 text-emerald-600" />
             </CardDescription>
-            <CardTitle className="text-2xl font-black tabular-nums tracking-tight text-emerald-700 dark:text-emerald-400">
+            <CardTitle className="text-2xl font-black tabular-nums text-emerald-700 dark:text-emerald-400">
               {geoSummary.totalOrders > 0 ? Math.round((geoSummary.deliveredOrders / geoSummary.totalOrders) * 100) : 0}
               % <span className="text-xs font-normal text-muted-foreground">تسليم</span>
             </CardTitle>
@@ -621,7 +619,7 @@ export default function ProductDemandByWilayaPage() {
             </div>
 
             {/* Map Legend */}
-            <div className="flex items-center gap-2 text-[10px] bg-background border px-2.5 py-1 rounded-lg">
+            <div className="flex flex-wrap items-center gap-2 text-[10px] bg-background border px-2.5 py-1 rounded-lg">
               <span className="text-muted-foreground">تدرج الكثافة:</span>
               <div className="flex items-center gap-1">
                 <span className="size-2.5 rounded-sm bg-slate-200 dark:bg-slate-700 inline-block" title="بدون بيانات" />
@@ -666,7 +664,7 @@ export default function ProductDemandByWilayaPage() {
             </div>
 
             <div className="relative w-full sm:w-64">
-              <Search className="absolute right-2.5 top-2.5 size-3.5 text-muted-foreground" />
+              <Search className="absolute start-2.5 top-2.5 size-3.5 text-muted-foreground" />
               <Input
                 type="text"
                 placeholder="ابحث بالاسم أو رمز الولاية..."
@@ -675,7 +673,7 @@ export default function ProductDemandByWilayaPage() {
                   setFilter((prev) => ({ ...prev, searchQuery: e.target.value }));
                   setTablePage(1);
                 }}
-                className="pr-8 h-8 text-xs bg-background"
+                className="ps-8 h-8 text-xs bg-background"
               />
             </div>
           </div>
@@ -812,7 +810,7 @@ export default function ProductDemandByWilayaPage() {
           </div>
 
           {/* Table Pagination */}
-          <div className="flex items-center justify-between p-3 border-t text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3 border-t text-xs text-muted-foreground">
             <div>
               عرض {Math.min(filteredWilayas.length, (tablePage - 1) * PAGE_SIZE + 1)} إلى{" "}
               {Math.min(filteredWilayas.length, tablePage * PAGE_SIZE)} من أصل {filteredWilayas.length} ولاية
@@ -962,11 +960,11 @@ export default function ProductDemandByWilayaPage() {
 
       {/* ── Section 6: Wilaya Details Drawer (Sheet) ────────────────────────── */}
       <Sheet open={isDrawerOpen} onOpenChange={setIsDrawerOpen}>
-        <SheetContent side="left" className="w-full sm:max-w-md p-0 flex flex-col" dir="ltr">
+        <SheetContent side="left" className="w-full sm:max-w-md p-0 flex flex-col" dir="rtl">
           {selectedWilayaRecord ? (
             <div className="flex flex-col h-full">
               {/* Header */}
-              <div className="p-4 border-b bg-muted/20">
+              <div className="p-4 pe-10 border-b bg-muted/20">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <MapPin className="size-5 text-primary" />

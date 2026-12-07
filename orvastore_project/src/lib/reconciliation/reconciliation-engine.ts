@@ -5,6 +5,7 @@
 import type { CodAccountingReport } from "@/lib/analytics/accounting-report";
 import { computeCodAccountingReport } from "@/lib/analytics/accounting-report";
 import { autoRegisterExternalCourier, loadCourierConfig } from "@/lib/couriers/credentials-store";
+import { applyOrEquals, getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
 import {
   classifyParcelLocationStage,
   mapCourierStatusRich,
@@ -17,7 +18,6 @@ import { getReturnFeesByWilayaMap } from "@/lib/geo/coverage";
 import { notifyOrderLifecycleStatusChange } from "@/lib/integrations/order-lifecycle-signals";
 import { getStoredFallbackOrders, saveAllFallbackOrders } from "@/lib/orders-store";
 import { normalizeOrvaOrder, type OrvaOrder } from "@/lib/orva-api";
-import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
 
 import type { ParsedCourierFileResult, ParsedCourierRow } from "./excel-parser";
 
@@ -318,8 +318,14 @@ export function diagnoseOrderDiscrepancy(params: {
       for (let n = storeQty + 1; n <= 10; n += 1) {
         const expectedWithCourierShip = unitPrice * n + (courierShipping > 0 ? courierShipping : storeShipping);
         const expectedWithStoreShip = unitPrice * n + storeShipping;
-        if (Math.abs(courierCod - expectedWithCourierShip) <= 50 || Math.abs(courierCod - expectedWithStoreShip) <= 50) {
-          const effFee = Math.abs(courierCod - expectedWithCourierShip) <= 50 && courierShipping > 0 ? courierShipping : storeShipping;
+        if (
+          Math.abs(courierCod - expectedWithCourierShip) <= 50 ||
+          Math.abs(courierCod - expectedWithStoreShip) <= 50
+        ) {
+          const effFee =
+            Math.abs(courierCod - expectedWithCourierShip) <= 50 && courierShipping > 0
+              ? courierShipping
+              : storeShipping;
           priceCategory = "quantity_upsell";
           newQuantity = n;
           newDeliveryFee = effFee;
@@ -338,7 +344,8 @@ export function diagnoseOrderDiscrepancy(params: {
       if (ext.stopDesk || matchesFeeDelta || remarkIndicatesStopDesk) {
         priceCategory = "stop_desk_tariff_shift";
         const resolvedFee = courierShipping > 0 ? courierShipping : Math.max(0, storeShipping + codDiffDzd);
-        deliveryType = ext.stopDesk || resolvedFee < storeShipping || remarkIndicatesStopDesk ? "STOP_DESK" : "DOMICILE";
+        deliveryType =
+          ext.stopDesk || resolvedFee < storeShipping || remarkIndicatesStopDesk ? "STOP_DESK" : "DOMICILE";
         newDeliveryFee = resolvedFee;
         newSubtotal = Math.max(0, courierCod - resolvedFee);
         adjustmentReasonAr = `تحويل التوصيل إلى المكتب Stop Desk (${codDiffDzd >= 0 ? `+${codDiffDzd}` : codDiffDzd} د.ج)`;
@@ -758,9 +765,7 @@ export async function runMultiCourierReconciliation(params: {
   const storeByRefSuffix = new Map<string, OrvaOrder[]>();
   const storeByPhone9 = new Map<string, OrvaOrder[]>();
   const matchedStoreIds = new Set<string>();
-  const syncedCourierIds = new Set(
-    params.batches.map((b) => (b.courierId || "").trim().toLowerCase() || "external"),
-  );
+  const syncedCourierIds = new Set(params.batches.map((b) => (b.courierId || "").trim().toLowerCase() || "external"));
 
   for (const ord of storeOrders) {
     const trk = (ord.redexTrackingCode || ord.redexTrackingId || "").trim().toUpperCase();
@@ -782,7 +787,10 @@ export async function runMultiCourierReconciliation(params: {
       }
     }
     const rawAny = (ord.raw ?? {}) as Record<string, unknown>;
-    const phones = [ord.phone, String(rawAny.phone2 ?? rawAny.phone_2 ?? rawAny.telephone_2 ?? rawAny.customer_phone_2 ?? "")];
+    const phones = [
+      ord.phone,
+      String(rawAny.phone2 ?? rawAny.phone_2 ?? rawAny.telephone_2 ?? rawAny.customer_phone_2 ?? ""),
+    ];
     for (const phRaw of phones) {
       const p9 = normalizePhoneTail(phRaw);
       if (p9) {
@@ -933,9 +941,7 @@ export async function runMultiCourierReconciliation(params: {
         ];
         if (phoneCandidates.length > 0) {
           const deduped = phoneCandidates.filter((c, i, arr) => arr.findIndex((x) => x.id === c.id) === i);
-          const wilayaMatched = deduped.filter((c) =>
-            wilayasCompatible(ext.wilayaCode, parseWilayaCode69(c.wilaya)),
-          );
+          const wilayaMatched = deduped.filter((c) => wilayasCompatible(ext.wilayaCode, parseWilayaCode69(c.wilaya)));
           const pool = wilayaMatched.length > 0 ? wilayaMatched : deduped;
           if (pool.length === 1) {
             storeMatches = pool;
@@ -1371,13 +1377,13 @@ export async function persistAuthoritativeOrderPatch(params: {
   if (isDatabaseConfigured()) {
     try {
       const supabase = getDatabaseClient() as any;
-      const safeKey = orderId.replace(/[,()]/g, "");
+      const safeKey = orderId.trim();
       if (patch.storeStatus && !previousStatus) {
         try {
-          const { data: prevRow } = await supabase
-            .from("orders")
-            .select("status")
-            .or(`order_id.eq.${safeKey},order_number.eq.${safeKey}`)
+          const { data: prevRow } = await applyOrEquals(supabase.from("orders").select("status"), [
+            ["order_id", safeKey],
+            ["order_number", safeKey],
+          ])
             .limit(1)
             .maybeSingle();
           if (typeof prevRow?.status === "string" && prevRow.status.trim()) {
@@ -1387,18 +1393,18 @@ export async function persistAuthoritativeOrderPatch(params: {
           // Optional pre-update status read
         }
       }
-      const coreRes = await supabase
-        .from("orders")
-        .update(coreUpdate)
-        .or(`order_id.eq.${safeKey},order_number.eq.${safeKey}`);
+      const coreRes = await applyOrEquals(supabase.from("orders").update(coreUpdate), [
+        ["order_id", safeKey],
+        ["order_number", safeKey],
+      ]);
       if (coreRes?.error) {
         throw coreRes.error;
       }
       try {
-        await supabase
-          .from("orders")
-          .update(extraUpdate)
-          .or(`order_id.eq.${safeKey},order_number.eq.${safeKey}`);
+        await applyOrEquals(supabase.from("orders").update(extraUpdate), [
+          ["order_id", safeKey],
+          ["order_number", safeKey],
+        ]);
       } catch {
         // Optional post-migration columns
       }
@@ -1458,9 +1464,7 @@ export async function persistAuthoritativeOrderPatch(params: {
  * Authoritatively heals Store orders (COD total, quantity upsells, Stop Desk fees, detailed status)
  * using Courier truth as the final reference, and promotes healed rows into `matched_synced`.
  */
-export async function applyAuthoritativeCourierAutoHeal(
-  summary: ReconciliationRunSummary,
-): Promise<{
+export async function applyAuthoritativeCourierAutoHeal(summary: ReconciliationRunSummary): Promise<{
   summary: ReconciliationRunSummary;
   healedCount: number;
   priceHealedCount: number;

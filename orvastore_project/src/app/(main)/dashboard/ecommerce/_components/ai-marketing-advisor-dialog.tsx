@@ -3,7 +3,6 @@
 import * as React from "react";
 
 import {
-  BarChart3,
   Bot,
   CheckCircle2,
   Loader2,
@@ -17,7 +16,6 @@ import {
   TrendingUp,
 } from "lucide-react";
 
-import { sendAiChatMessageFallbackAction } from "@/app/actions/ai-agent";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -184,13 +182,7 @@ export function AiMarketingAdvisorDialog({
         let replyText = "";
         let modelUsed = "Orva AI Advisor";
 
-        if (res.status === 401 || res.status === 403) {
-          const fb = await sendAiChatMessageFallbackAction({ message: trimmed, history: [] });
-          if (fb.success && fb.reply) {
-            replyText = fb.reply;
-            modelUsed = fb.model || "Gemini Auto";
-          }
-        } else {
+        if (res.ok) {
           const data = await res.json().catch(() => null);
           if (data?.success && data.reply) {
             replyText = String(data.reply);
@@ -246,10 +238,7 @@ export function AiMarketingAdvisorDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="flex max-h-[90vh] w-[96vw] flex-col gap-0 overflow-hidden p-0 text-right sm:max-w-4xl"
-        dir="rtl"
-      >
+      <DialogContent size="3xl" className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 text-right" dir="rtl">
         <DialogHeader className="border-b bg-gradient-to-l from-emerald-500/10 via-primary/5 to-transparent px-6 py-4 text-right">
           <div className="flex flex-wrap items-center justify-between gap-3 pl-8">
             <div className="flex items-center gap-2.5">
@@ -359,7 +348,7 @@ export function AiMarketingAdvisorDialog({
                       type="button"
                       disabled={isConsulting}
                       onClick={() => void runConsultation(item.prompt)}
-                      className="flex items-center justify-between gap-2 rounded-xl border bg-muted/30 px-3 py-2.5 text-right font-medium text-xs transition-colors hover:border-emerald-500/40 hover:bg-emerald-500/10 disabled:opacity-50 cursor-pointer"
+                      className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border bg-muted/30 px-3 py-2.5 text-right font-medium text-xs transition-colors hover:border-emerald-500/40 hover:bg-emerald-500/10 disabled:opacity-50"
                     >
                       <span>{item.label}</span>
                       <Target className="size-3.5 shrink-0 text-emerald-600" />
@@ -426,7 +415,7 @@ export function AiMarketingAdvisorDialog({
                         <span>{item.timestamp}</span>
                       </div>
                     </div>
-                    <div className="whitespace-pre-wrap leading-relaxed text-foreground text-xs">{item.answer}</div>
+                    <div className="whitespace-pre-wrap text-foreground text-xs leading-relaxed">{item.answer}</div>
                   </div>
                 ))}
               </div>
@@ -479,11 +468,11 @@ export function AiMarketingAdvisorDialog({
                             )}
                           </TableCell>
                           <TableCell className="font-mono text-xs">{formatDzd(prod.sellingPrice)}</TableCell>
-                          <TableCell className="font-mono text-xs text-amber-600">
+                          <TableCell className="font-mono text-amber-600 text-xs">
                             {formatDzd(prod.purchaseCost)}
                           </TableCell>
                           <TableCell className="font-mono font-semibold text-xs">{formatDzd(unitMargin)}</TableCell>
-                          <TableCell className="font-mono font-bold text-blue-600 text-xs">{formatDzd(cpa)}</TableCell>
+                          <TableCell className="font-bold font-mono text-blue-600 text-xs">{formatDzd(cpa)}</TableCell>
                           <TableCell className="font-mono text-xs">{formatDzd(breakEvenCpa)}</TableCell>
                           <TableCell
                             className={`font-bold font-mono text-xs ${

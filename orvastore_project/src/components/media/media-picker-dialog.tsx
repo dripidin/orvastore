@@ -77,13 +77,8 @@ export function MediaPickerDialog({
     setLoading(true);
     setError(null);
     try {
-      const headers: Record<string, string> = {};
-      const token = typeof window !== "undefined" ? localStorage.getItem("orva_admin_token") : null;
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-
       const res = await fetch("/api/media", {
         method: "GET",
-        headers,
         credentials: "same-origin",
         cache: "no-store",
       });
@@ -141,13 +136,8 @@ export function MediaPickerDialog({
         form.append("files", prepared.file, prepared.file.name);
       }
 
-      const headers: Record<string, string> = {};
-      const token = typeof window !== "undefined" ? localStorage.getItem("orva_admin_token") : null;
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-
       const res = await fetch("/api/media", {
         method: "POST",
-        headers,
         credentials: "same-origin",
         body: form,
       });
@@ -180,7 +170,7 @@ export function MediaPickerDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[88vh] w-[95vw] max-w-4xl flex-col gap-0 overflow-hidden p-0 text-right" dir="rtl">
+      <DialogContent size="3xl" className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 text-right" dir="rtl">
         <DialogHeader className="border-b bg-muted/30 px-5 py-4 text-right">
           <div className="flex flex-wrap items-center justify-between gap-2 pl-6">
             <div>
@@ -308,7 +298,7 @@ export function MediaPickerDialog({
           )}
         </div>
 
-        <DialogFooter className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted/20 px-5 py-3">
+        <DialogFooter className="mx-0 mb-0 flex flex-wrap items-center justify-between gap-2 rounded-none border-t bg-muted/20 px-5 py-3">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <span>المحدد: {selectedUrls.length}</span>
             <a

@@ -241,7 +241,9 @@ export function AiDiscrepancySummaryPanel({ couriers, accounting, runResult }: A
       setInput("");
       setAttachments([]);
       setLoadingLabel(
-        encodedAttachments.length > 0 ? "الوكيل يحلّل الصور والأرقام ويكتب الرد..." : "الوكيل يراجع الأرقام ويكتب الرد...",
+        encodedAttachments.length > 0
+          ? "الوكيل يحلّل الصور والأرقام ويكتب الرد..."
+          : "الوكيل يراجع الأرقام ويكتب الرد...",
       );
     } else {
       isNearBottomRef.current = true;
@@ -340,8 +342,8 @@ export function AiDiscrepancySummaryPanel({ couriers, accounting, runResult }: A
               ملخص الوكيل الذكي للمفارقات والتقرير المحاسبي (COD Accounting)
             </CardTitle>
             <CardDescription className="mt-1 text-xs">
-              يحلّل الفوارق والمرتجعات ولقطات شاشة شركات التوصيل ويحسب المبالغ العالقة والمحصلة وخسائر الارتجاع مع
-              دردشة تفاعلية مدعومة بالصور عبر PromptBox.
+              يحلّل الفوارق والمرتجعات ولقطات شاشة شركات التوصيل ويحسب المبالغ العالقة والمحصلة وخسائر الارتجاع مع دردشة
+              تفاعلية مدعومة بالصور عبر PromptBox.
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -363,7 +365,7 @@ export function AiDiscrepancySummaryPanel({ couriers, accounting, runResult }: A
                 ))}
               </SelectContent>
             </Select>
-            <Button size="sm" onClick={() => void callReconAi({ mode: "summary" })} disabled={loading}>
+            <Button onClick={() => void callReconAi({ mode: "summary" })} disabled={loading}>
               {loading ? (
                 <Loader2 className="me-1.5 size-3.5 animate-spin" />
               ) : (
@@ -377,7 +379,7 @@ export function AiDiscrepancySummaryPanel({ couriers, accounting, runResult }: A
 
       <CardContent className="space-y-4 text-xs">
         {liveAccounting && (
-          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5">
             <div className="rounded-lg border bg-background p-2.5">
               <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
                 <Wallet className="size-3" /> إجمالي المسلّم COD
@@ -438,7 +440,7 @@ export function AiDiscrepancySummaryPanel({ couriers, accounting, runResult }: A
         <div
           className={cn(
             "relative flex flex-col overflow-hidden rounded-2xl border border-emerald-500/25 bg-background shadow-xs transition-[height] duration-200",
-            isExpanded ? "h-[700px]" : "h-[520px]",
+            isExpanded ? "h-[min(700px,85dvh)]" : "h-[min(520px,72dvh)]",
           )}
         >
           {/* Chat Header Bar */}
@@ -499,8 +501,8 @@ export function AiDiscrepancySummaryPanel({ couriers, accounting, runResult }: A
                   الوكيل المحاسبي جاهز للرد على أسئلتك وتوليد التقرير الكامل
                 </div>
                 <p className="max-w-md text-[11px] leading-relaxed">
-                  اضغط على «توليد ملخص الوكيل»، أو اكتب سؤالك، أو ألصق/اسحب لقطة شاشة من ريديكس أو Excel مباشرة في
-                  صندوق PromptBox بالأسفل لتحليلها فوراً.
+                  اضغط على «توليد ملخص الوكيل»، أو اكتب سؤالك، أو ألصق/اسحب لقطة شاشة من ريديكس أو Excel مباشرة في صندوق
+                  PromptBox بالأسفل لتحليلها فوراً.
                 </p>
               </div>
             )}

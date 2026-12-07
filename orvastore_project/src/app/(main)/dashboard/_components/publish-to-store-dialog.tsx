@@ -1,12 +1,13 @@
 "use client";
 
-import { orvaFetch } from "@/lib/orva-api";
 import * as React from "react";
+
 import { CheckCircle2, ExternalLink, Globe, Loader2, Rocket, XCircle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
+import { orvaFetch } from "@/lib/orva-api";
 
 const STORE_PAGES: { path: string; label: string }[] = [
   { path: "/", label: "الصفحة الرئيسية للمتجر" },
@@ -78,7 +79,7 @@ export function PublishToStoreButton({ size = "sm" }: { size?: "sm" | "default" 
       </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="flex w-[95vw] flex-col gap-0 overflow-hidden p-0 text-right sm:max-w-xl" dir="rtl">
+        <DialogContent size="lg" className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 text-right" dir="rtl">
           <DialogHeader className="space-y-1 border-b bg-muted/40 px-6 py-4 text-right">
             <div className="flex items-center gap-3 pl-8">
               <span className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary">
@@ -144,7 +145,9 @@ export function PublishToStoreButton({ size = "sm" }: { size?: "sm" | "default" 
                           </a>
                         )}
                       </div>
-                      <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${STATUS_LABEL[p.status].cls}`}>
+                      <span
+                        className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${STATUS_LABEL[p.status].cls}`}
+                      >
                         {STATUS_LABEL[p.status].text}
                       </span>
                     </li>

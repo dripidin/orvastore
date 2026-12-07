@@ -1,7 +1,8 @@
 "use client";
 
-import * as React from "react";
 import type { FormEvent, ReactNode } from "react";
+import * as React from "react";
+
 import { LockKeyhole, RefreshCw, Sparkles } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -62,7 +63,7 @@ export function classifyAuthFailure(status: number, hasJsonPayload: boolean): Au
 async function fetchAdminAuth(
   body: Record<string, unknown>,
   extraHeaders?: Record<string, string>,
-  retryOnTransient = true
+  retryOnTransient = true,
 ): Promise<Response> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -130,12 +131,7 @@ export function AdminSessionGate({ children }: { children: ReactNode }) {
     }
 
     try {
-      const headers: Record<string, string> = {};
-      if (typeof window !== "undefined") {
-        const token = localStorage.getItem("orva_admin_token");
-        if (token) headers["Authorization"] = `Bearer ${token}`;
-      }
-      const response = await fetchAdminAuth({ action: "session" }, headers, true);
+      const response = await fetchAdminAuth({ action: "session" }, undefined, true);
       const result = (await response.json().catch(() => null)) as { success?: boolean } | null;
 
       if (response.ok && result?.success) {
@@ -146,9 +142,6 @@ export function AdminSessionGate({ children }: { children: ReactNode }) {
       }
 
       if (response.status === 401 || response.status === 403) {
-        if (typeof window !== "undefined") {
-          localStorage.removeItem("orva_admin_token");
-        }
         setState("signed-out");
         return;
       }
@@ -186,24 +179,17 @@ export function AdminSessionGate({ children }: { children: ReactNode }) {
     setIsSubmitting(true);
     setError(null);
     try {
-      const response = await fetchAdminAuth(
-        { action: "login", password: password.trim() },
-        undefined,
-        true
-      );
+      const response = await fetchAdminAuth({ action: "login", password: password.trim() }, undefined, true);
       const result = (await response.json().catch(() => null)) as {
         success?: boolean;
         error?: string;
-        token?: string;
       } | null;
 
       if (response.ok && result?.success) {
         setPassword("");
         if (typeof window !== "undefined") {
           localStorage.removeItem("orva_demo_session_active");
-          if (result.token) {
-            localStorage.setItem("orva_admin_token", result.token);
-          }
+          localStorage.removeItem("orva_admin_token");
         }
         setState("signed-in");
         setServiceUnavailable(false);
@@ -268,8 +254,7 @@ export function AdminSessionGate({ children }: { children: ReactNode }) {
                 <AlertTitle>خدمة الإدارة غير متاحة مؤقتاً</AlertTitle>
                 <AlertDescription className="space-y-2">
                   <p>
-                    {serviceUnavailableDetail ||
-                      "تأكد أن الواجهة وواجهة API تعملان على النطاق نفسه، ثم أعد المحاولة."}
+                    {serviceUnavailableDetail || "تأكد أن الواجهة وواجهة API تعملان على النطاق نفسه، ثم أعد المحاولة."}
                   </p>
                   <Button
                     type="button"

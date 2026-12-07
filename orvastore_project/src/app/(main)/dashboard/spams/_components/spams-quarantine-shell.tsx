@@ -44,7 +44,7 @@ function formatSpamDate(dateStr: string): string {
 function RiskScoreBadge({ score, level }: { score: number; level: string }) {
   if (score >= 80 || level === "CRITICAL") {
     return (
-      <Badge className="bg-rose-600 text-white font-mono text-xs gap-1">
+      <Badge className="gap-1 bg-rose-600 font-mono text-white text-xs">
         <ShieldOff className="size-3" />
         <span>{score}/100 (حرج)</span>
       </Badge>
@@ -52,14 +52,14 @@ function RiskScoreBadge({ score, level }: { score: number; level: string }) {
   }
   if (score >= 60 || level === "HIGH") {
     return (
-      <Badge className="bg-orange-600 text-white font-mono text-xs gap-1">
+      <Badge className="gap-1 bg-orange-600 font-mono text-white text-xs">
         <ShieldAlert className="size-3" />
         <span>{score}/100 (عالي)</span>
       </Badge>
     );
   }
   return (
-    <Badge className="bg-amber-500 text-white font-mono text-xs gap-1">
+    <Badge className="gap-1 bg-amber-500 font-mono text-white text-xs">
       <AlertTriangle className="size-3" />
       <span>{score}/100 (متوسط)</span>
     </Badge>
@@ -103,7 +103,7 @@ export function SpamsQuarantineShell() {
         | { success: false; error?: { message?: string } }
         | null;
 
-      if (!res.ok || !json || !json.success) {
+      if (!res.ok || !json?.success) {
         setLoadError((json && "error" in json && json.error?.message) || "تعذر تحميل قائمة الطلبيات المعزولة (Spams).");
         setItems([]);
         return;
@@ -161,7 +161,7 @@ export function SpamsQuarantineShell() {
       if (!res.ok || !json?.success || !json.data) {
         toast.add({
           title: "تعذر تنفيذ الإجراء",
-          description: json?.error?.message || "يرجى المحاولة مرة أخرى.",
+          description: json?.error?.message ?? "يرجى المحاولة مرة أخرى.",
           type: "error",
         });
         return;
@@ -253,7 +253,7 @@ export function SpamsQuarantineShell() {
       if (!res.ok || !json?.success || !json.data?.verdict) {
         toast.add({
           title: "تعذر استخراج تحليل الوكيل",
-          description: json?.error?.message || "يرجى المحاولة لاحقاً.",
+          description: json?.error?.message ?? "يرجى المحاولة لاحقاً.",
           type: "error",
         });
         return;
@@ -311,13 +311,13 @@ export function SpamsQuarantineShell() {
   return (
     <div className="space-y-6" dir="rtl">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <ShieldAlert className="size-6 text-rose-600" />
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">عزل الطلبيات الوهمية والمشبوهة (Spams)</h1>
+            <h1 className="font-bold text-xl sm:text-2xl">عزل الطلبيات الوهمية والمشبوهة (Spams)</h1>
           </div>
-          <p className="text-xs sm:text-sm text-muted-foreground">
+          <p className="text-muted-foreground text-xs sm:text-sm">
             الطلبيات المتوسطة والعالية الخطورة تُعزل هنا تلقائياً لحماية جدول إدارة الطلبيات ومنع تسميم خوارزميات Meta
             CAPI وTikTok.
           </p>
@@ -353,7 +353,7 @@ export function SpamsQuarantineShell() {
         <Card className="border-rose-500/25 bg-rose-500/[0.03]">
           <CardHeader className="pb-2">
             <CardDescription className="text-xs">إجمالي المعزول في Spams</CardDescription>
-            <CardTitle className="text-2xl font-bold tabular-nums">{summary.totalSpams}</CardTitle>
+            <CardTitle className="font-bold text-2xl tabular-nums">{summary.totalSpams}</CardTitle>
           </CardHeader>
           <CardContent className="pt-0 text-[11px] text-muted-foreground">
             مخفية تماماً من جدول Orders Management وإحصائيات المبيعات
@@ -363,7 +363,7 @@ export function SpamsQuarantineShell() {
         <Card className="border-emerald-500/25 bg-emerald-500/[0.03]">
           <CardHeader className="pb-2">
             <CardDescription className="text-xs">إشارات الإعلانات المحمية</CardDescription>
-            <CardTitle className="text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+            <CardTitle className="font-bold text-2xl text-emerald-700 tabular-nums dark:text-emerald-400">
               {summary.blockedSignalsCount}
             </CardTitle>
           </CardHeader>
@@ -375,7 +375,7 @@ export function SpamsQuarantineShell() {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="text-xs">خطورة حرجة / حظر تلقائي (80+)</CardDescription>
-            <CardTitle className="text-2xl font-bold tabular-nums text-rose-600">{summary.criticalCount}</CardTitle>
+            <CardTitle className="font-bold text-2xl text-rose-600 tabular-nums">{summary.criticalCount}</CardTitle>
           </CardHeader>
           <CardContent className="pt-0 text-[11px] text-muted-foreground">
             سلوك بوت، أرقام وهمية، أو بصمات أجهزة مكررة
@@ -385,7 +385,7 @@ export function SpamsQuarantineShell() {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="text-xs">معزول خلال اليوم</CardDescription>
-            <CardTitle className="text-2xl font-bold tabular-nums">{summary.todaySpamsCount}</CardTitle>
+            <CardTitle className="font-bold text-2xl tabular-nums">{summary.todaySpamsCount}</CardTitle>
           </CardHeader>
           <CardContent className="pt-0 text-[11px] text-muted-foreground">
             يمكن استعادة أي طلبية سليمة بضغطة زر واحدة
@@ -413,7 +413,7 @@ export function SpamsQuarantineShell() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative w-full sm:w-64">
-                <Search className="pointer-events-none absolute right-2.5 top-2.5 size-4 text-muted-foreground" />
+                <Search className="pointer-events-none absolute top-2.5 start-2.5 size-4 text-muted-foreground" />
                 <Input
                   value={searchQuery}
                   onChange={(e) => {
@@ -421,7 +421,7 @@ export function SpamsQuarantineShell() {
                     setPage(1);
                   }}
                   placeholder="بحث بالرقم، الاسم، الهاتف، الولاية..."
-                  className="pr-8 text-xs h-9"
+                  className="h-9 ps-8 text-xs"
                 />
               </div>
               <Select
@@ -431,7 +431,7 @@ export function SpamsQuarantineShell() {
                   setPage(1);
                 }}
               >
-                <SelectTrigger className="w-40 h-9 text-xs">
+                <SelectTrigger className="h-9 w-40 text-xs">
                   <SelectValue placeholder="مستوى الخطورة" />
                 </SelectTrigger>
                 <SelectContent>
@@ -447,7 +447,7 @@ export function SpamsQuarantineShell() {
 
         <CardContent className="p-0">
           <div className="overflow-x-auto">
-            <Table className="text-right">
+            <Table className="w-full table-auto text-right">
               <TableHeader className="bg-muted/40 text-xs">
                 <TableRow>
                   <TableHead className="text-right font-bold">الطلبية والمنتج</TableHead>
@@ -490,28 +490,28 @@ export function SpamsQuarantineShell() {
 
                     return (
                       <TableRow key={item.orderId} className="align-top hover:bg-muted/25">
-                        <TableCell className="py-3 px-3 min-w-[165px]">
-                          <div className="font-mono font-bold text-foreground">{item.orderId}</div>
-                          <div className="text-[11px] text-muted-foreground truncate max-w-[180px]">
+                        <TableCell className="min-w-[165px] px-3 py-3">
+                          <div className="font-bold font-mono text-foreground">{item.orderId}</div>
+                          <div className="max-w-[180px] truncate text-[11px] text-muted-foreground">
                             {item.productName}
                           </div>
                           <div className="mt-1 font-bold text-primary tabular-nums">{formatDzd(item.totalDzd)}</div>
-                          <div className="text-[10px] text-muted-foreground mt-0.5">
+                          <div className="mt-0.5 text-[10px] text-muted-foreground">
                             {formatSpamDate(item.createdAt)}
                           </div>
                         </TableCell>
 
-                        <TableCell className="py-3 px-3 min-w-[175px]">
+                        <TableCell className="min-w-[175px] px-3 py-3">
                           <div className="font-semibold text-foreground">{item.customerName}</div>
                           <a
                             href={item.phone ? `tel:${item.phone}` : undefined}
                             dir="ltr"
-                            className="inline-flex items-center gap-1 font-mono font-semibold text-primary hover:underline mt-0.5"
+                            className="mt-0.5 inline-flex items-center gap-1 font-mono font-semibold text-primary hover:underline"
                           >
                             <Phone className="size-3" />
                             <span>{item.phone || "—"}</span>
                           </a>
-                          <div className="flex items-center gap-1 text-[11px] text-muted-foreground mt-1">
+                          <div className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">
                             <MapPin className="size-3 shrink-0" />
                             <span>
                               {item.wilaya} {item.commune ? `— ${item.commune}` : ""}
@@ -519,8 +519,8 @@ export function SpamsQuarantineShell() {
                           </div>
                         </TableCell>
 
-                        <TableCell className="py-3 px-3 min-w-[260px] max-w-[340px]">
-                          <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                        <TableCell className="min-w-[220px] max-w-[300px] whitespace-normal break-words px-3 py-3 align-top">
+                          <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
                             <RiskScoreBadge score={item.riskScore} level={item.riskLevel} />
                             {fillSec !== null && (
                               <Badge variant="outline" className="font-mono text-[10px]">
@@ -528,31 +528,31 @@ export function SpamsQuarantineShell() {
                               </Badge>
                             )}
                             {item.wilayaWarning && item.wilayaDeliveryRate !== null && (
-                              <Badge variant="outline" className="border-amber-500/50 text-amber-700 text-[10px]">
+                              <Badge variant="outline" className="border-amber-500/50 text-[10px] text-amber-700">
                                 تسليم الولاية: {item.wilayaDeliveryRate}%
                               </Badge>
                             )}
                           </div>
                           <ul className="space-y-1 text-[11px] text-muted-foreground">
                             {item.riskReasons.map((reason) => (
-                              <li key={reason} className="leading-snug">
+                              <li key={reason} className="break-words leading-snug">
                                 • {reason}
                               </li>
                             ))}
                           </ul>
                         </TableCell>
 
-                        <TableCell className="py-3 px-3 min-w-[240px] max-w-[310px]">
+                        <TableCell className="min-w-[230px] max-w-[320px] whitespace-normal break-words px-3 py-3 align-top">
                           {item.aiRiskVerdict ? (
-                            <div className="space-y-1.5">
-                              <div className="rounded-lg border border-primary/25 bg-primary/5 p-2.5 text-[11px] font-medium leading-relaxed text-foreground">
+                            <div className="w-full min-w-0 space-y-1.5">
+                              <div className="w-full whitespace-normal break-words rounded-lg border border-primary/25 bg-primary/5 p-2.5 font-medium text-foreground text-xs leading-relaxed">
                                 {item.aiRiskVerdict}
                               </div>
                               <Button
                                 type="button"
                                 variant="ghost"
                                 size="xs"
-                                className="h-6 text-[10px] gap-1 text-muted-foreground"
+                                className="h-6 gap-1 text-[11px] text-muted-foreground"
                                 disabled={aiBusy}
                                 onClick={() => void handleRequestAiVerdict(item.orderId)}
                               >
@@ -565,7 +565,7 @@ export function SpamsQuarantineShell() {
                               type="button"
                               variant="outline"
                               size="xs"
-                              className="gap-1.5 h-8 text-xs border-primary/30 hover:bg-primary/10"
+                              className="h-8 gap-1.5 border-primary/30 text-xs hover:bg-primary/10"
                               disabled={aiBusy}
                               onClick={() => void handleRequestAiVerdict(item.orderId)}
                             >
@@ -579,13 +579,13 @@ export function SpamsQuarantineShell() {
                           )}
                         </TableCell>
 
-                        <TableCell className="py-3 px-3 text-left min-w-[210px]">
-                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        <TableCell className="w-[180px] min-w-[175px] whitespace-normal px-3 py-3 text-left align-top">
+                          <div className="flex flex-col items-stretch gap-1.5">
                             <Button
                               type="button"
                               size="xs"
                               variant="outline"
-                              className="h-7 gap-1 px-2.5 text-[11px] font-semibold border-emerald-500/40 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+                              className="h-7 w-full justify-center gap-1 border-emerald-500/40 px-2.5 font-semibold text-[11px] text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
                               disabled={Boolean(rowBusy)}
                               onClick={() => void handleAction(item, "MOVE_TO_ORDERS")}
                               title="إخراج من السبام ونقلها إلى جدول إدارة الطلبيات"
@@ -598,41 +598,43 @@ export function SpamsQuarantineShell() {
                               <span>إخراج للطلبيات</span>
                             </Button>
 
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="outline"
-                              className="h-7 gap-1 px-2 text-[11px] border-blue-500/40 text-blue-700 hover:bg-blue-500/10 dark:text-blue-300"
-                              disabled={Boolean(rowBusy)}
-                              onClick={() => void handleAction(item, "TRUST_SENDER")}
-                              title="توثيق الزبون ونقل الطلبية إلى إدارة الطلبيات"
-                            >
-                              {rowBusy === "TRUST_SENDER" ? (
-                                <Loader2 className="size-3 animate-spin" />
-                              ) : (
-                                <ShieldCheck className="size-3" />
-                              )}
-                              <span>توثيق</span>
-                            </Button>
-
-                            {item.riskDecision !== "BLOCK" && (
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <Button
                                 type="button"
                                 size="xs"
-                                variant="destructive"
-                                className="h-7 gap-1 px-2 text-[11px]"
+                                variant="outline"
+                                className="h-7 min-w-[74px] flex-1 justify-center gap-1 border-blue-500/40 px-2 text-[11px] text-blue-700 hover:bg-blue-500/10 dark:text-blue-300"
                                 disabled={Boolean(rowBusy)}
-                                onClick={() => void handleAction(item, "BLOCK_SENDER")}
-                                title="حظر الهاتف والجهاز نهائياً"
+                                onClick={() => void handleAction(item, "TRUST_SENDER")}
+                                title="توثيق الزبون ونقل الطلبية إلى إدارة الطلبيات"
                               >
-                                {rowBusy === "BLOCK_SENDER" ? (
+                                {rowBusy === "TRUST_SENDER" ? (
                                   <Loader2 className="size-3 animate-spin" />
                                 ) : (
-                                  <ShieldOff className="size-3" />
+                                  <ShieldCheck className="size-3" />
                                 )}
-                                <span>حظر</span>
+                                <span>توثيق</span>
                               </Button>
-                            )}
+
+                              {item.riskDecision !== "BLOCK" && (
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="destructive"
+                                  className="h-7 min-w-[74px] flex-1 justify-center gap-1 px-2 text-[11px]"
+                                  disabled={Boolean(rowBusy)}
+                                  onClick={() => void handleAction(item, "BLOCK_SENDER")}
+                                  title="حظر الهاتف والجهاز نهائياً"
+                                >
+                                  {rowBusy === "BLOCK_SENDER" ? (
+                                    <Loader2 className="size-3 animate-spin" />
+                                  ) : (
+                                    <ShieldOff className="size-3" />
+                                  )}
+                                  <span>حظر</span>
+                                </Button>
+                              )}
+                            </div>
                           </div>
                         </TableCell>
                       </TableRow>
@@ -645,7 +647,7 @@ export function SpamsQuarantineShell() {
 
           {/* Pagination */}
           {totalPages > 1 && (
-            <div className="flex items-center justify-between border-t p-3 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t p-3 text-muted-foreground text-xs">
               <span>
                 صفحة {page} من {totalPages}
               </span>

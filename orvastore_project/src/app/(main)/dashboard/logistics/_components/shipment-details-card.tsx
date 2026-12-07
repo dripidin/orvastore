@@ -1,7 +1,7 @@
-"use strict";
 "use client";
 
 import * as React from "react";
+
 import {
   ArrowLeftRight,
   Check,
@@ -55,12 +55,28 @@ export function ShipmentDetailsCard({ order, onClose, onOpenSwitch }: ShipmentDe
   }, [order]);
   const statusHistory = React.useMemo(() => {
     if (!order || !Array.isArray(order.remarks)) return [];
-    return order.remarks.flatMap((entry: unknown) => {
-      if (!entry || typeof entry !== "object") return [];
-      const event = entry as { event?: string; from?: string; to?: string; timestamp_utc?: string; timestamp?: string; actor?: string };
-      if (event.event !== "STATUS_CHANGE") return [];
-      return [{ from: event.from ?? "—", to: event.to ?? "—", at: event.timestamp_utc ?? event.timestamp, actor: event.actor }];
-    }).reverse();
+    return order.remarks
+      .flatMap((entry: unknown) => {
+        if (!entry || typeof entry !== "object") return [];
+        const event = entry as {
+          event?: string;
+          from?: string;
+          to?: string;
+          timestamp_utc?: string;
+          timestamp?: string;
+          actor?: string;
+        };
+        if (event.event !== "STATUS_CHANGE") return [];
+        return [
+          {
+            from: event.from ?? "—",
+            to: event.to ?? "—",
+            at: event.timestamp_utc ?? event.timestamp,
+            actor: event.actor,
+          },
+        ];
+      })
+      .reverse();
   }, [order]);
 
   const handleCopyTracking = React.useCallback(() => {
@@ -72,18 +88,22 @@ export function ShipmentDetailsCard({ order, onClose, onOpenSwitch }: ShipmentDe
 
   if (!order) {
     return (
-      <Card className="border-border shadow-xs h-full flex flex-col items-center justify-center p-6 text-center text-muted-foreground" dir="ltr">
+      <Card
+        className="border-border shadow-xs h-full flex flex-col items-center justify-center p-6 text-center text-muted-foreground"
+        dir="rtl"
+      >
         <Navigation className="size-10 text-muted-foreground/40 mb-2" />
         <span className="font-bold text-sm text-foreground">حدد شحنة من الجدول أو الخريطة</span>
         <p className="text-xs text-muted-foreground mt-1 max-w-xs leading-relaxed">
-          انقر على أي ولاية على الخريطة أو اختر طلبية من جدول الشحن بالأسفل لعرض مسار الشحنة من بسكرة وحساب المسافة التقديرية والتسعيرة.
+          انقر على أي ولاية على الخريطة أو اختر طلبية من جدول الشحن بالأسفل لعرض مسار الشحنة من بسكرة وحساب المسافة
+          التقديرية والتسعيرة.
         </p>
       </Card>
     );
   }
 
   return (
-    <Card className="border-border shadow-xs text-right h-full flex flex-col" dir="ltr">
+    <Card className="border-border shadow-xs h-full flex flex-col" dir="rtl">
       <CardHeader className="p-4 pb-3 border-b flex flex-row items-center justify-between">
         <div className="space-y-0.5">
           <div className="flex items-center gap-2">
@@ -95,24 +115,25 @@ export function ShipmentDetailsCard({ order, onClose, onOpenSwitch }: ShipmentDe
                 order.status === "delivered"
                   ? "default"
                   : order.status === "shipped"
-                  ? "secondary"
-                  : order.status === "returned"
-                  ? "destructive"
-                  : "outline"
+                    ? "secondary"
+                    : order.status === "returned"
+                      ? "destructive"
+                      : "outline"
               }
               className="text-[10px] capitalize"
             >
               {order.status}
             </Badge>
             {order.isSwitched && (
-              <Badge variant="outline" className="text-[10px] border-purple-500 text-purple-700 bg-purple-500/10 font-semibold">
+              <Badge
+                variant="outline"
+                className="text-[10px] border-purple-500 text-purple-700 bg-purple-500/10 font-semibold"
+              >
                 محوّلة (Switched)
               </Badge>
             )}
           </div>
-          <CardTitle className="text-sm font-bold text-foreground pt-1">
-            Shipment Route Details
-          </CardTitle>
+          <CardTitle className="text-sm font-bold text-foreground pt-1">Shipment Route Details</CardTitle>
         </div>
 
         <Button size="icon" variant="ghost" onClick={onClose} className="size-7">
@@ -162,7 +183,9 @@ export function ShipmentDetailsCard({ order, onClose, onOpenSwitch }: ShipmentDe
                     <span>{switchedRoute.previousDestination.recipientName ?? "مستلم سابق"}</span>
                     <span>
                       {switchedRoute.previousDestination.wilayaName}{" "}
-                      {switchedRoute.previousDestination.communeName ? `(${switchedRoute.previousDestination.communeName})` : ""}
+                      {switchedRoute.previousDestination.communeName
+                        ? `(${switchedRoute.previousDestination.communeName})`
+                        : ""}
                     </span>
                   </div>
                 </div>
@@ -183,7 +206,9 @@ export function ShipmentDetailsCard({ order, onClose, onOpenSwitch }: ShipmentDe
                   <span>{switchedRoute.currentDestination.recipientName}</span>
                   <span>
                     {switchedRoute.currentDestination.wilayaName}{" "}
-                    {switchedRoute.currentDestination.communeName ? `(${switchedRoute.currentDestination.communeName})` : ""}
+                    {switchedRoute.currentDestination.communeName
+                      ? `(${switchedRoute.currentDestination.communeName})`
+                      : ""}
                   </span>
                 </div>
               </div>
@@ -239,9 +264,30 @@ export function ShipmentDetailsCard({ order, onClose, onOpenSwitch }: ShipmentDe
         </div>
 
         <div className="rounded-lg border bg-muted/20 p-3 text-[11px]">
-          <h3 className="mb-2 flex items-center justify-between border-b pb-2 font-bold text-foreground"><span>تاريخ الطلب وتسجيلات الحالة</span><span className="font-normal text-muted-foreground">{statusHistory.length} تحديثات</span></h3>
-          <div className="flex items-center justify-between gap-3 py-1.5"><span className="font-medium">تسجيل الطلبية</span><time className="text-muted-foreground">{formatOrderDate(order.date)}</time></div>
-          {statusHistory.length ? statusHistory.map((event, index) => <div key={`${event.at ?? "event"}-${index}`} className="flex items-center justify-between gap-3 border-t py-1.5"><span className="min-w-0 truncate">{event.from} → {event.to}{event.actor ? ` · ${event.actor}` : ""}</span><time className="shrink-0 text-muted-foreground">{formatOrderDate(event.at)}</time></div>) : <p className="border-t pt-2 text-muted-foreground">لا توجد تواريخ تغييرات مسجلة لهذه الطلبية بعد.</p>}
+          <h3 className="mb-2 flex items-center justify-between border-b pb-2 font-bold text-foreground">
+            <span>تاريخ الطلب وتسجيلات الحالة</span>
+            <span className="font-normal text-muted-foreground">{statusHistory.length} تحديثات</span>
+          </h3>
+          <div className="flex items-center justify-between gap-3 py-1.5">
+            <span className="font-medium">تسجيل الطلبية</span>
+            <time className="text-muted-foreground">{formatOrderDate(order.date)}</time>
+          </div>
+          {statusHistory.length ? (
+            statusHistory.map((event, index) => (
+              <div
+                key={`${event.at ?? "event"}-${index}`}
+                className="flex items-center justify-between gap-3 border-t py-1.5"
+              >
+                <span className="min-w-0 truncate">
+                  {event.from} → {event.to}
+                  {event.actor ? ` · ${event.actor}` : ""}
+                </span>
+                <time className="shrink-0 text-muted-foreground">{formatOrderDate(event.at)}</time>
+              </div>
+            ))
+          ) : (
+            <p className="border-t pt-2 text-muted-foreground">لا توجد تواريخ تغييرات مسجلة لهذه الطلبية بعد.</p>
+          )}
         </div>
 
         {/* Financial & Courier Tracking */}
@@ -302,5 +348,7 @@ export function ShipmentDetailsCard({ order, onClose, onOpenSwitch }: ShipmentDe
 function formatOrderDate(value?: string) {
   if (!value) return "غير مسجل";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "غير مسجل" : date.toLocaleString("ar-DZ", { dateStyle: "medium", timeStyle: "short" });
+  return Number.isNaN(date.getTime())
+    ? "غير مسجل"
+    : date.toLocaleString("ar-DZ", { dateStyle: "medium", timeStyle: "short" });
 }

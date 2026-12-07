@@ -394,9 +394,9 @@ export function createRecentOrdersColumns(
     },
     {
       accessorKey: "total",
-      header: () => <div className="text-left w-24">المبلغ (Total)</div>,
+      header: () => <div className="text-end w-24">المبلغ (Total)</div>,
       cell: ({ row }) => (
-        <div className="w-24 text-left font-bold text-xs tabular-nums text-foreground">{row.original.total}</div>
+        <div className="w-24 text-end font-bold text-xs tabular-nums text-foreground">{row.original.total}</div>
       ),
     },
     {
@@ -419,7 +419,7 @@ export function createRecentOrdersColumns(
             {/* Outcome row: Received / Returned / Cancelled (ORVA status only, no courier call) */}
             {onUpdateStatus && (
               <div
-                className="flex items-center gap-1 border-l pl-1 ml-0.5"
+                className="flex items-center gap-1 border-s ps-1 ms-0.5"
                 role="group"
                 aria-label="تغيير حالة الطلبية"
               >
@@ -515,7 +515,7 @@ export function createRecentOrdersColumns(
               >
                 <MoreHorizontal className="size-3.5" />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56 text-right" dir="ltr">
+              <DropdownMenuContent align="end" className="w-56" dir="rtl">
                 <DropdownMenuGroup>
                   <DropdownMenuLabel className="text-xs">Order Actions</DropdownMenuLabel>
                   {onViewDetails && (

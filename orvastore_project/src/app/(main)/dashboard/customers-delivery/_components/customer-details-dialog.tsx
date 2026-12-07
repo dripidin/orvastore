@@ -1,35 +1,18 @@
 "use client";
 
 import * as React from "react";
-import {
-  User,
-  Phone,
-  MapPin,
-  Package,
-  Calendar,
-  Layers,
-  ShoppingBag,
-  ExternalLink,
-  ShieldAlert,
-} from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
+
+import { Calendar, ExternalLink, Layers, MapPin, Package, Phone, ShieldAlert, ShoppingBag, User } from "lucide-react";
+
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
-import type { OrvaOrder } from "@/lib/repository/types";
-import type { CourierTrackingResult } from "@/lib/delivery/delivery-tracking-types";
+import { getReceiptClassificationBadge, mapExternalCourierStatus } from "@/lib/delivery/courier-status-mapper";
 import { resolveOrderTrackingCode } from "@/lib/delivery/delivery-metrics-calculator";
-import {
-  mapExternalCourierStatus,
-  getReceiptClassificationBadge,
-} from "@/lib/delivery/courier-status-mapper";
+import type { CourierTrackingResult } from "@/lib/delivery/delivery-tracking-types";
 import { maskDemoPhone } from "@/lib/phone-utils";
+import type { OrvaOrder } from "@/lib/repository/types";
 
 interface CustomerDetailsDialogProps {
   customerOrders: OrvaOrder[];
@@ -58,7 +41,7 @@ export function CustomerDetailsDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto" dir="ltr">
+      <DialogContent size="xl" className="max-h-[88dvh] overflow-y-auto text-right" dir="rtl">
         <DialogHeader className="pb-3 border-b">
           <div className="flex items-center justify-between">
             <DialogTitle className="text-base font-bold flex items-center gap-2">
@@ -86,7 +69,10 @@ export function CustomerDetailsDialog({
               <div className="flex items-center gap-2">
                 <Phone className="size-3.5 text-muted-foreground" />
                 <span className="text-muted-foreground">رقم الهاتف:</span>
-                <a href={customerPhone ? `tel:${customerPhone}` : undefined} className="font-mono text-primary font-semibold hover:underline">
+                <a
+                  href={customerPhone ? `tel:${customerPhone}` : undefined}
+                  className="font-mono text-primary font-semibold hover:underline"
+                >
                   {customerPhone || "—"}
                 </a>
               </div>
@@ -96,7 +82,9 @@ export function CustomerDetailsDialog({
               <div className="flex items-center gap-2">
                 <MapPin className="size-3.5 text-muted-foreground" />
                 <span className="text-muted-foreground">العنوان:</span>
-                <span>{wilaya} • {commune}</span>
+                <span>
+                  {wilaya} • {commune}
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 <ShoppingBag className="size-3.5 text-muted-foreground" />
@@ -141,7 +129,9 @@ export function CustomerDetailsDialog({
                           {ord.deliveryType || "توصيل للمنزل"}
                         </Badge>
                       </div>
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full border font-semibold ${receiptBadge.badgeClass}`}>
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-full border font-semibold ${receiptBadge.badgeClass}`}
+                      >
                         {receiptBadge.labelAr}
                       </span>
                     </div>

@@ -5,6 +5,7 @@ import * as React from "react";
 import { CheckCircle2, Loader2, ShoppingBag } from "lucide-react";
 
 import { submitCodOrderAction } from "@/app/actions/checkout";
+import { CommuneOfficeStatusBanner } from "@/components/storefront/checkout/delivery-illustrations";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -20,7 +21,6 @@ import {
   setLiveTariffs,
 } from "@/lib/types/checkout";
 import { useDeliveryOffices } from "@/lib/use-delivery-offices";
-import { CommuneOfficeStatusBanner } from "@/components/storefront/checkout/delivery-illustrations";
 
 interface RawCommune {
   id: number;
@@ -143,10 +143,7 @@ export function QuickOrderDialog({ open, onOpenChange }: { open: boolean; onOpen
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="flex max-h-[92vh] w-[95vw] flex-col gap-0 overflow-hidden p-0 text-right sm:max-w-2xl"
-        dir="rtl"
-      >
+      <DialogContent size="xl" className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 text-right" dir="rtl">
         <DialogHeader className="space-y-1 border-b bg-muted/40 px-6 py-4 text-right">
           <div className="flex items-center gap-3 pl-8">
             <span className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary">

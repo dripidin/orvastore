@@ -50,9 +50,7 @@ function TopProductsView({ items, isLoading, showAll }: TopProductsViewProps) {
         <CardTitle className="font-normal text-muted-foreground text-sm">
           {showAll ? "All Store Products Performance" : "Top Products"}
         </CardTitle>
-        <CardDescription className="text-foreground text-xl tabular-nums leading-none tracking-tight">
-          {headlineText}
-        </CardDescription>
+        <CardDescription className="text-foreground text-xl tabular-nums leading-none">{headlineText}</CardDescription>
         <CardAction>
           {!showAll ? (
             <Link href="/dashboard/top-products" aria-label="Open Top Products">

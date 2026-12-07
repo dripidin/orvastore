@@ -1,17 +1,16 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { getMediaSettingsAction } from "@/app/actions/settings";
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
 import {
   buildMediaPublicUrl,
   deleteMediaAsset,
   listMediaAssets,
+  type MediaAssetItem,
   renameMediaAsset,
   resolveMediaBackend,
   sanitizeMediaFolder,
   uploadMediaBuffer,
   uploadMediaDataUrl,
-  type MediaAssetItem,
 } from "@/lib/media/hostinger-media";
 import {
   findMediaUsagesForUrl,
@@ -20,8 +19,12 @@ import {
   scanAllMediaUsages,
   unlinkMediaUrlReferences,
 } from "@/lib/media/usage-scanner";
+import { getMediaSettingsInternal } from "@/lib/settings/server";
+import { clampMaxUploadSizeMb } from "@/lib/settings/settings-store";
 
 export const dynamic = "force-dynamic";
+
+const MAX_UPLOAD_FILES = 20;
 
 function unauthorized() {
   return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
@@ -32,7 +35,7 @@ export async function GET(request: NextRequest) {
   try {
     const [listing, settings, usageMap] = await Promise.all([
       listMediaAssets(),
-      getMediaSettingsAction(),
+      getMediaSettingsInternal(),
       scanAllMediaUsages(),
     ]);
 
@@ -55,7 +58,7 @@ export async function GET(request: NextRequest) {
   } catch (err) {
     return NextResponse.json(
       { success: false, error: err instanceof Error ? err.message : "تعذر جلب مكتبة الوسائط." },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
@@ -70,12 +73,34 @@ export async function POST(request: NextRequest) {
       const folder = sanitizeMediaFolder(form.get("folder"), "products");
       const files = form.getAll("files");
       const singleFile = form.get("file");
-      const allEntries = [...files, ...(singleFile ? [singleFile] : [])].filter(
-        (entry): entry is File => entry instanceof File && entry.size > 0
+      const rawEntries = [...files, ...(singleFile ? [singleFile] : [])].filter(
+        (entry): entry is File => entry instanceof File,
       );
 
+      if (rawEntries.length > MAX_UPLOAD_FILES) {
+        return NextResponse.json(
+          { success: false, error: `الحد الأقصى لعدد الملفات في الدفعة الواحدة هو ${MAX_UPLOAD_FILES} ملفاً.` },
+          { status: 400 },
+        );
+      }
+
+      const allEntries = rawEntries.filter((entry) => entry.size > 0);
       if (allEntries.length === 0) {
         return NextResponse.json({ success: false, error: "يرجى اختيار صورة واحدة على الأقل." }, { status: 400 });
+      }
+
+      const mediaSettings = await getMediaSettingsInternal().catch(() => ({ maxUploadSizeMb: 10 }));
+      const maxBytes = clampMaxUploadSizeMb(mediaSettings.maxUploadSizeMb) * 1024 * 1024;
+      for (const file of allEntries) {
+        if (file.size > maxBytes) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: `حجم الملف "${file.name}" يتجاوز الحد الأقصى المسموح (${Math.round(maxBytes / (1024 * 1024))} MB).`,
+            },
+            { status: 413 },
+          );
+        }
       }
 
       const uploaded: Array<MediaAssetItem & { usages: never[]; usageCount: number }> = [];
@@ -126,7 +151,7 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     return NextResponse.json(
       { success: false, error: err instanceof Error ? err.message : "فشل رفع الصورة." },
-      { status: 400 }
+      { status: 400 },
     );
   }
 }
@@ -142,10 +167,7 @@ export async function PATCH(request: NextRequest) {
     } | null;
 
     if (!body?.filename || !body?.newName) {
-      return NextResponse.json(
-        { success: false, error: "اسم الملف الحالي والاسم الجديد مطلوبان." },
-        { status: 400 }
-      );
+      return NextResponse.json({ success: false, error: "اسم الملف الحالي والاسم الجديد مطلوبان." }, { status: 400 });
     }
 
     const folder = sanitizeMediaFolder(body.folder, "products");
@@ -208,7 +230,7 @@ export async function DELETE(request: NextRequest) {
           error: `هذه الصورة مستخدمة حالياً في ${usages.length} موضع بالموقع. قم بفك ارتباطها أو أكّد الحذف الإجباري.`,
           usages,
         },
-        { status: 409 }
+        { status: 409 },
       );
     }
 

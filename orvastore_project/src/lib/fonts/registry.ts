@@ -13,6 +13,30 @@ export const thmanyahSans = localFont({
   display: "swap",
 });
 
+export const thmanyahSerifText = localFont({
+  src: [
+    { path: "./thmanyah/serif-text/thmanyahseriftext-Light.woff2", weight: "300", style: "normal" },
+    { path: "./thmanyah/serif-text/thmanyahseriftext-Regular.woff2", weight: "400", style: "normal" },
+    { path: "./thmanyah/serif-text/thmanyahseriftext-Medium.woff2", weight: "500", style: "normal" },
+    { path: "./thmanyah/serif-text/thmanyahseriftext-Bold.woff2", weight: "700", style: "normal" },
+    { path: "./thmanyah/serif-text/thmanyahseriftext-Black.woff2", weight: "900", style: "normal" },
+  ],
+  variable: "--font-thmanyah-serif",
+  display: "swap",
+});
+
+export const thmanyahSerifDisplay = localFont({
+  src: [
+    { path: "./thmanyah/serif-display/thmanyahserifdisplay-Light.woff2", weight: "300", style: "normal" },
+    { path: "./thmanyah/serif-display/thmanyahserifdisplay-Regular.woff2", weight: "400", style: "normal" },
+    { path: "./thmanyah/serif-display/thmanyahserifdisplay-Medium.woff2", weight: "500", style: "normal" },
+    { path: "./thmanyah/serif-display/thmanyahserifdisplay-Bold.woff2", weight: "700", style: "normal" },
+    { path: "./thmanyah/serif-display/thmanyahserifdisplay-Black.woff2", weight: "900", style: "normal" },
+  ],
+  variable: "--font-thmanyah-display",
+  display: "swap",
+});
+
 export const tajawal = localFont({
   src: [
     { path: "./tajawal/Tajawal-ExtraLight.ttf", weight: "200", style: "normal" },
@@ -35,8 +59,16 @@ export const geist = Geist({
 
 export const fontRegistry = {
   thmanyah: {
-    label: "Thmanyah Sans (عربي)",
+    label: "Thmanyah Sans (الافتراضي)",
     font: thmanyahSans,
+  },
+  thmanyahSerif: {
+    label: "Thmanyah Serif Text",
+    font: thmanyahSerifText,
+  },
+  thmanyahDisplay: {
+    label: "Thmanyah Serif Display",
+    font: thmanyahSerifDisplay,
   },
   geist: {
     label: "Geist (Latin)",

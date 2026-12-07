@@ -1,8 +1,9 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { verifyAdminSession } from "@/lib/auth/admin-auth";
+import { isLocalDevDemoAdminRequest, verifyAdminSession } from "@/lib/auth/admin-auth";
 import { revalidateStore } from "@/lib/catalog/revalidate";
 import { adminCreateProduct, adminListProducts } from "@/lib/catalog/server";
+import { verifyActiveStaffSession } from "@/lib/team/confirmation-team";
 
 export const dynamic = "force-dynamic";
 
@@ -13,13 +14,30 @@ function errorResponse(err: unknown, status = 500) {
   );
 }
 
-/** Admin: every product (any status) with internal costs. */
+/** Admin or active Confirmation Staff: products catalog (internal costs stripped for staff). */
 export async function GET(request: NextRequest) {
-  if (!(await verifyAdminSession(request))) {
+  const isAdmin = (await verifyAdminSession(request)) || isLocalDevDemoAdminRequest(request);
+  const staff = isAdmin ? null : await verifyActiveStaffSession(request);
+
+  if (!isAdmin && !staff) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
   }
   try {
-    return NextResponse.json({ success: true, data: await adminListProducts() });
+    const products = await adminListProducts();
+    if (!isAdmin) {
+      return NextResponse.json({
+        success: true,
+        data: products.map((p) => ({
+          id: p.id,
+          sku: p.sku,
+          title: p.title,
+          sellingPrice: p.sellingPrice,
+          status: p.status,
+          slug: p.slug,
+        })),
+      });
+    }
+    return NextResponse.json({ success: true, data: products });
   } catch (err) {
     return errorResponse(err);
   }
@@ -27,7 +45,7 @@ export async function GET(request: NextRequest) {
 
 /** Admin: create a product. */
 export async function POST(request: NextRequest) {
-  if (!(await verifyAdminSession(request))) {
+  if (!(await verifyAdminSession(request)) && !isLocalDevDemoAdminRequest(request)) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
   }
   try {

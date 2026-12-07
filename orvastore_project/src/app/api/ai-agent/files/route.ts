@@ -3,7 +3,12 @@ import { type NextRequest, NextResponse } from "next/server";
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
 import { mapCourierStatusRich } from "@/lib/delivery/courier-status-mapper";
 import { extractWilayaCode69 } from "@/lib/geo/algeria-69";
-import { computeSha256Hex, type ParsedCourierRow, parseCourierExcelBuffer } from "@/lib/reconciliation/excel-parser";
+import {
+  computeSha256Hex,
+  MAX_RECONCILIATION_FILE_BYTES,
+  type ParsedCourierRow,
+  parseCourierExcelBuffer,
+} from "@/lib/reconciliation/excel-parser";
 import {
   compareFileWithStoredHistory,
   deleteStoredAiFile,
@@ -31,6 +36,18 @@ export async function POST(request: NextRequest) {
     const file = formData.get("file");
     if (!(file instanceof File)) {
       return NextResponse.json({ success: false, error: "يرجى تحديد ملف للرفع" }, { status: 400 });
+    }
+    if (file.size <= 0) {
+      return NextResponse.json({ success: false, error: "الملف المرفق فارغ." }, { status: 400 });
+    }
+    if (file.size > MAX_RECONCILIATION_FILE_BYTES) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `حجم الملف يتجاوز الحد الأقصى المسموح (${Math.round(MAX_RECONCILIATION_FILE_BYTES / (1024 * 1024))} MB).`,
+        },
+        { status: 413 },
+      );
     }
 
     const courierId =

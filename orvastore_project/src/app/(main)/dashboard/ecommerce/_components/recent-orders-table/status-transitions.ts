@@ -18,7 +18,9 @@ export const allowedStatusTransitions: Record<string, string[]> = {
 const SHIPPING_TRANSITIONS = ["delivered", "returned", "cancelled"];
 
 /** Transitions available for one order, taking courier hand-off (tracking code / in_redex) into account. */
-export function getAvailableTransitions(order: Pick<OrderRow, "status" | "in_redex" | "redex_tracking_code">): string[] {
+export function getAvailableTransitions(
+  order: Pick<OrderRow, "status" | "in_redex" | "redex_tracking_code">,
+): string[] {
   const status = (order.status || "").toLowerCase();
   const base = allowedStatusTransitions[status] ?? [];
   const handedToCourier = Boolean(order.in_redex || order.redex_tracking_code);

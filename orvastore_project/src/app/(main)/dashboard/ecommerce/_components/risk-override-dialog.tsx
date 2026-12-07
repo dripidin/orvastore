@@ -155,7 +155,7 @@ export function RiskOverrideDialog({ order, open, onOpenChange, onUpdated }: Ris
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg text-right" dir="rtl">
+      <DialogContent size="md" className="max-h-[90dvh] overflow-y-auto text-right" dir="rtl">
         <DialogHeader className="text-right">
           <DialogTitle className="flex items-center gap-2 text-base">
             <ShieldQuestion className="size-5 text-primary" />

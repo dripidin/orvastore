@@ -1,6 +1,5 @@
 "use client";
 
-import { orvaFetch } from "@/lib/orva-api";
 import * as React from "react";
 
 import Link from "next/link";
@@ -30,9 +29,8 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { orvaFetch } from "@/lib/orva-api";
 import { cn } from "@/lib/utils";
-
-import { QuickOrderDialog } from "../quick-order-dialog";
 import type {
   NavBadge,
   NavGroup,
@@ -40,6 +38,8 @@ import type {
   NavMainLinkItem,
   NavMainParentItem,
 } from "@/navigation/sidebar/sidebar-items";
+
+import { QuickOrderDialog } from "../quick-order-dialog";
 
 interface NavMainProps {
   readonly items: readonly NavGroup[];
@@ -340,7 +340,7 @@ function NavCollapsibleItem({ item, isActive, defaultOpen, isSubItemActive }: Na
       >
         {Icon && <Icon />}
         <span>{item.title}</span>
-        <ChevronRight className="ml-auto transition-transform duration-200 group-data-panel-open/menu-button:rotate-90" />
+        <ChevronRight className="ms-auto transition-transform duration-200 group-data-panel-open/menu-button:rotate-90" />
       </CollapsibleTrigger>
       <NavItemBadge badge={item.badge} />
 

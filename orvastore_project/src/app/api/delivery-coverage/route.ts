@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { getStorefrontDeliveryCoverage } from "@/lib/geo/coverage";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 
 export const dynamic = "force-dynamic";
 
@@ -27,10 +28,11 @@ export async function GET(request: NextRequest) {
       },
     );
   } catch (err) {
+    console.error("[API /api/delivery-coverage] GET error:", err);
     return NextResponse.json(
       {
         success: false,
-        error: err instanceof Error ? err.message : "Failed to load 69-wilaya coverage",
+        error: safePublicErrorMessage(err, "Failed to load 69-wilaya coverage"),
       },
       { status: 500 },
     );

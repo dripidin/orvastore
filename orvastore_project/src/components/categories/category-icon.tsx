@@ -266,7 +266,7 @@ export function CategoryIconPicker({
       </div>
 
       <Dialog open={open} onOpenChange={handleOpen}>
-        <DialogContent className="sm:max-w-2xl" dir="rtl">
+        <DialogContent size="xl" className="max-h-[88dvh] overflow-y-auto" dir="rtl">
           <DialogHeader className="text-right">
             <DialogTitle className="flex items-center gap-2 text-base font-bold">
               <Sparkles className="size-4 text-primary" />

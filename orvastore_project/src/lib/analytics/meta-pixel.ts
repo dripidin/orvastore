@@ -5,6 +5,7 @@
  */
 
 import { isDemoModeAllowed } from "@/lib/demo-environment";
+import { safeJsonForScript, sanitizePixelPages } from "@/lib/security/html-csv-sanitize";
 
 import { isExcludedAdminPixelPath, normalizePixelPathname } from "./tiktok-pixel";
 
@@ -108,13 +109,12 @@ export function buildMetaPixelHeadScript(config: MetaPixelConfig): string {
   const cleanId = sanitizeMetaPixelId(config.pixelId);
   if (!config.enabled || !cleanId) return "";
 
-  const scopeJson = JSON.stringify(config.scope === "selected" ? "selected" : "all");
-  const pagesJson = JSON.stringify(
-    (Array.isArray(config.pages) ? config.pages : []).map((p) => normalizePixelPathname(p)),
-  );
-  const cleanIdJson = JSON.stringify(cleanId);
-  const rateJson = JSON.stringify(resolveMetaUsdToDzdRate(config.usdToDzdRate));
-  const demoEnvAllowedJson = JSON.stringify(
+  const scopeJson = safeJsonForScript(config.scope === "selected" ? "selected" : "all");
+  const normalizedPages = Array.from(new Set(sanitizePixelPages(config.pages).map((p) => normalizePixelPathname(p))));
+  const pagesJson = safeJsonForScript(normalizedPages);
+  const cleanIdJson = safeJsonForScript(cleanId);
+  const rateJson = safeJsonForScript(resolveMetaUsdToDzdRate(config.usdToDzdRate));
+  const demoEnvAllowedJson = safeJsonForScript(
     typeof process !== "undefined" &&
       (process.env?.NEXT_PUBLIC_ALLOW_DEMO_MODE === "true" || process.env?.NODE_ENV !== "production"),
   );

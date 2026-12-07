@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 
 import { rerouteOrderAction } from "@/app/actions/reroute";
 import communesRawData from "@/data/geoalgeria/communes.json";
-import { getVerifiedAdminSession, verifyAdminSession } from "@/lib/auth/admin-auth";
+import { getVerifiedAdminSession, isLocalDevDemoAdminRequest, verifyAdminSession } from "@/lib/auth/admin-auth";
 import { getCourierProviderManager, getRateLimitSnapshot } from "@/lib/couriers";
 import {
   acquirePreCarrierReservation,
@@ -11,25 +11,21 @@ import {
   generateOperationId,
   recordCarrierAcceptedFailure,
   recordReconciliationSuccess,
-  verifyRecoveryReceipt,
 } from "@/lib/couriers/delivery-reconciliation";
-import {
-  cleanAlgerianPhone,
-  ECOTRACK_STATUS_MAP_AR,
-  extractWilayaCode,
-  getEcoTrackClient,
-} from "@/lib/couriers/ecotrack-client";
-import { getDeliveryOffices, normalizeCommuneKey } from "@/lib/delivery-offices";
+import { cleanAlgerianPhone, ECOTRACK_STATUS_MAP_AR, getEcoTrackClient } from "@/lib/couriers/ecotrack-client";
+import { applyOrEquals, getDatabaseClient } from "@/lib/db";
 import { mapCourierStatusRich } from "@/lib/delivery/courier-status-mapper";
 import { computeCourierStatusBridgeUpdate } from "@/lib/delivery/status-bridge";
+import { getDeliveryOffices, normalizeCommuneKey } from "@/lib/delivery-offices";
 import { extractWilayaCode69 } from "@/lib/geo/algeria-69";
 import { getReturnFeesByWilayaMap } from "@/lib/geo/coverage";
 import { notifyOrderLifecycleStatusChange } from "@/lib/integrations/order-lifecycle-signals";
 import { normalizeOrderItemsPayload, recalculateOrderTotalsWithItems } from "@/lib/order-items";
-import { fallbackOrdersStore, getStoredFallbackOrders, saveAllFallbackOrders } from "@/lib/orders-store";
+import { getStoredFallbackOrders, saveAllFallbackOrders } from "@/lib/orders-store";
 import { DEFAULT_MOCK_ORDERS } from "@/lib/repository/mock-orders-dataset";
-import { getDatabaseClient } from "@/lib/db";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 import type { OrderReRoutingPayload } from "@/lib/types/re-routing";
+import { parseStrictCustomerName } from "@/lib/validation/customer-name";
 
 export const dynamic = "force-dynamic";
 
@@ -87,11 +83,161 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 const ORVA_MANUAL_STATUSES = new Set(["PENDING", "CONFIRMED", "CANCELLED", "DELIVERED", "RETURNED"]);
 
-function buildOrderIdFilter(orderId: string): string {
-  const clean = String(orderId).trim().replace(/[,()]/g, "");
-  const parts = [`order_id.eq.${clean}`, `order_number.eq.${clean}`];
-  if (UUID_PATTERN.test(clean)) parts.unshift(`id.eq.${clean}`);
-  return parts.join(",");
+function getRecoveryReceiptSecret(): string {
+  const secret = (
+    process.env.ADMIN_JWT_SECRET ||
+    process.env.ADMIN_SESSION_SECRET ||
+    process.env.ADMIN_PASSWORD ||
+    ""
+  ).trim();
+  if (secret) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "[FATAL SECURITY EXCEPTION]: Production deployment requires ADMIN_JWT_SECRET, ADMIN_SESSION_SECRET, or ADMIN_PASSWORD for recovery receipts.",
+    );
+  }
+  return "orva-recovery-secret-fallback-32c";
+}
+
+async function executeSyncAllActiveOrders(requestedCourier?: string) {
+  try {
+    const cleanCourier = requestedCourier?.trim().toLowerCase();
+    const supabase = getDatabaseClient() as any;
+    let query = supabase
+      .from("orders")
+      .select(
+        "id, order_id, order_number, tracking_code, redex_tracking_code, status, courier, wilaya_code, manual_status_override",
+      )
+      .or("in_redex.eq.true,courier.not.is.null,tracking_code.not.is.null,redex_tracking_code.not.is.null")
+      .not("status", "in", '("DELIVERED","RETURNED","CANCELLED")')
+      .limit(100);
+    if (cleanCourier) {
+      query = query.eq("courier", cleanCourier.toUpperCase());
+    }
+    const { data: dbOrders, error } = await query;
+
+    if (error || !Array.isArray(dbOrders) || dbOrders.length === 0) {
+      return NextResponse.json({
+        success: true,
+        updatedCount: 0,
+        message: "لا توجد شحنات نشطة تحتاج للمزامنة حالياً.",
+      });
+    }
+
+    const byTracking = new Map<string, any>();
+    const trackingsByCourier = new Map<string, string[]>();
+    for (const row of dbOrders) {
+      const tracking = row.tracking_code || row.redex_tracking_code;
+      if (!tracking) continue;
+      byTracking.set(tracking, row);
+      const cid =
+        cleanCourier ||
+        String(row.courier || "redex")
+          .trim()
+          .toLowerCase() ||
+        "redex";
+      const list = trackingsByCourier.get(cid) ?? [];
+      if (!list.includes(tracking)) list.push(tracking);
+      trackingsByCourier.set(cid, list);
+    }
+
+    if (byTracking.size === 0) {
+      return NextResponse.json({ success: true, updatedCount: 0, message: "لم يتم العثور على أرقام تتبع صالحة." });
+    }
+
+    let updatedCount = 0;
+    const manager = getCourierProviderManager();
+    for (const [cid, list] of trackingsByCourier.entries()) {
+      const { config } = await manager.resolveConfiguredProvider(cid);
+      const ecotrack = getEcoTrackClient(
+        config ? { courierId: config.id, baseUrl: config.baseUrl, token: config.apiToken } : undefined,
+      );
+      const bulkResult = await ecotrack.getBulkOrdersStatus(list, "all");
+      const retFees = await getReturnFeesByWilayaMap(cid).catch(() => ({}) as Record<number, number>);
+
+      if (bulkResult.success && bulkResult.data) {
+        for (const [tracking, info] of Object.entries(bulkResult.data)) {
+          if (!info?.status) continue;
+          const orderRow = byTracking.get(tracking);
+          const bridgePatch = computeCourierStatusBridgeUpdate({
+            currentStoreStatus: orderRow?.status || "shipped",
+            manualStatusOverride: Boolean(orderRow?.manual_status_override),
+            courierStatusRaw: info.status,
+            driverName: (info as any).driver_name,
+            driverPhone: (info as any).driver_phone,
+            deskInfo: (info as any).desk_info,
+            checkpoints: (info as any).activity,
+            returnFeeDzd: orderRow?.wilaya_code ? retFees[Number(orderRow.wilaya_code)] : undefined,
+            statusSource: "courier_api",
+          });
+
+          if (bridgePatch.storeStatusChanged && bridgePatch.status) {
+            const nextStatusUpper = bridgePatch.status.toUpperCase();
+            const { error: statusUpdErr } = await applyOrEquals(
+              supabase.from("orders").update({ status: nextStatusUpper, updated_at: new Date().toISOString() }),
+              [
+                ["tracking_code", tracking],
+                ["redex_tracking_code", tracking],
+              ],
+            );
+            if (!statusUpdErr) {
+              updatedCount++;
+              await notifyMetaCapiStatusChange({
+                orderId: orderRow?.order_id || orderRow?.order_number || orderRow?.id || tracking,
+                previousStatus: orderRow?.status,
+                nextStatus: nextStatusUpper,
+              });
+            }
+          }
+
+          if (orderRow?.id) {
+            await bestEffortPatchOrderExtra(
+              supabase,
+              { id: orderRow.id },
+              {
+                courier_status: bridgePatch.courier_status,
+                courier_status_ar: bridgePatch.courier_status_ar,
+                normalized_courier_status: bridgePatch.normalized_courier_status,
+                courier_location_stage: bridgePatch.courier_location_stage,
+                courier_last_synced_at: bridgePatch.courier_last_synced_at,
+                ...(bridgePatch.driver_name ? { driver_name: bridgePatch.driver_name } : {}),
+                ...(bridgePatch.driver_phone ? { driver_phone: bridgePatch.driver_phone } : {}),
+                ...(bridgePatch.desk_info ? { desk_info: bridgePatch.desk_info } : {}),
+                ...(bridgePatch.tracking_checkpoints ? { tracking_checkpoints: bridgePatch.tracking_checkpoints } : {}),
+                ...(bridgePatch.return_fee_dzd !== undefined ? { return_fee_dzd: bridgePatch.return_fee_dzd } : {}),
+              },
+            );
+          }
+        }
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      checkedCount: byTracking.size,
+      updatedCount,
+      message: `تمت مزامنة ${byTracking.size} شحنة عبر الجسر بنجاح وتحديث ${updatedCount} طلب.`,
+    });
+  } catch (err: any) {
+    console.error("[API /api/delivery] Sync error:", err);
+    return NextResponse.json({ success: false, error: safePublicErrorMessage(err, "Sync error") }, { status: 500 });
+  }
+}
+
+function buildOrderIdPairs(
+  orderId: string,
+  extraPairs: Array<[string, string | number | null | undefined]> = [],
+): Array<[string, string | number | null | undefined]> {
+  const clean = String(orderId ?? "").trim();
+  const pairs: Array<[string, string | number | null | undefined]> = [];
+  if (clean) {
+    if (UUID_PATTERN.test(clean)) pairs.push(["id", clean]);
+    pairs.push(["order_id", clean], ["order_number", clean]);
+  }
+  for (const pair of extraPairs) {
+    pairs.push(pair);
+  }
+  return pairs;
 }
 
 const orderMutationLocks: Map<string, Promise<unknown>> = (globalThis as any).__orvaOrderMutationLocks ||
@@ -133,22 +279,13 @@ function parseStrictDiscountDzd(raw: unknown): number | null {
   return null;
 }
 
-export function parseStrictCustomerName(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
-  const clean = raw.replace(/\s+/g, " ").trim();
-  if (clean.length < 2 || clean.length > 120) return null;
-  if (/[\u0000-\u001F\u007F<>]/.test(clean)) return null;
-  if (!/[\p{L}]/u.test(clean)) return null;
-  return clean;
-}
-
 /**
  * ORVA-only status change: writes orders.status in Supabase and never calls Redex.
  * Marks manual_status_override best-effort so courier bridge respects manual decisions.
  */
 async function bestEffortPatchOrderExtra(
   supabase: any,
-  idOrFilter: { id?: string; orFilter?: string },
+  idOrFilter: { id?: string; orPairs?: Array<[string, string | number | null | undefined]> },
   extraPatch: Record<string, unknown>,
 ): Promise<void> {
   if (!supabase || Object.keys(extraPatch).length === 0) return;
@@ -156,8 +293,8 @@ async function bestEffortPatchOrderExtra(
     const builder = supabase.from("orders").update(extraPatch);
     if (idOrFilter.id && typeof builder?.eq === "function") {
       await builder.eq("id", idOrFilter.id);
-    } else if (idOrFilter.orFilter && typeof builder?.or === "function") {
-      await builder.or(idOrFilter.orFilter);
+    } else if (idOrFilter.orPairs && idOrFilter.orPairs.length > 0) {
+      await applyOrEquals(builder, idOrFilter.orPairs);
     }
   } catch {
     // Ignore when test mock or un-migrated live DB lacks extended columns
@@ -172,12 +309,15 @@ async function resolveOrderCourierContext(
   const cleanCourier = (explicitCourierId || "").trim().toLowerCase();
   let orderRow: any = null;
   try {
-    if (supabase && trackingOrOrderId) {
-      const clean = trackingOrOrderId.replace(/[,()]/g, "");
-      const q = supabase
-        .from("orders")
-        .select("*")
-        .or(`${buildOrderIdFilter(clean)},tracking_code.eq.${clean},redex_tracking_code.eq.${clean}`);
+    const clean = trackingOrOrderId.trim();
+    if (supabase && clean) {
+      const q = applyOrEquals(
+        supabase.from("orders").select("*"),
+        buildOrderIdPairs(clean, [
+          ["tracking_code", clean],
+          ["redex_tracking_code", clean],
+        ]),
+      );
       const result = await (typeof q?.limit === "function" ? q.limit(1).maybeSingle() : q?.maybeSingle?.());
       orderRow = result?.data ?? null;
     }
@@ -215,7 +355,7 @@ async function updateOrvaOrderStatus(
   let supabase: any;
   try {
     supabase = getDatabaseClient() as any;
-  } catch (err: any) {
+  } catch (_err: any) {
     const allStored = getStoredFallbackOrders();
     let updated = false;
     for (const fb of allStored) {
@@ -231,15 +371,19 @@ async function updateOrvaOrderStatus(
     return { success: false, error: "Database unavailable: status not saved", httpStatus: 503 };
   }
 
-  const filter = buildOrderIdFilter(orderId);
-  const readQuery = supabase.from("orders").select("id, status, remarks").or(filter);
+  const idPairs = buildOrderIdPairs(orderId);
+  const readQuery = applyOrEquals(supabase.from("orders").select("id, status, remarks"), idPairs);
   const { data: existing, error: readErr } = await (typeof readQuery.limit === "function"
     ? readQuery.limit(1).maybeSingle()
     : readQuery.maybeSingle());
 
   if (readErr) {
     console.error("[API /api/delivery] Status read failed:", readErr.message);
-    return { success: false, error: `Database error: ${readErr.message}`, httpStatus: 500 };
+    return {
+      success: false,
+      error: safePublicErrorMessage(new Error(`Database error: ${readErr.message}`), "Database error"),
+      httpStatus: 500,
+    };
   }
   if (!existing) {
     return { success: false, error: `Order ${orderId} not found`, httpStatus: 404 };
@@ -262,12 +406,18 @@ async function updateOrvaOrderStatus(
     updated_at: new Date().toISOString(),
   });
   const updateTarget =
-    typeof updateBuilder.eq === "function" ? updateBuilder.eq("id", existing.id) : updateBuilder.or(filter);
+    typeof updateBuilder.eq === "function"
+      ? updateBuilder.eq("id", existing.id)
+      : applyOrEquals(updateBuilder, idPairs);
   const { data: updatedRows, error: updateErr } = await updateTarget.select("id, status");
 
   if (updateErr) {
     console.error("[API /api/delivery] Status update failed:", updateErr.message);
-    return { success: false, error: `Database error: ${updateErr.message}`, httpStatus: 500 };
+    return {
+      success: false,
+      error: safePublicErrorMessage(new Error(`Database error: ${updateErr.message}`), "Database error"),
+      httpStatus: 500,
+    };
   }
   if (!updatedRows || updatedRows.length === 0) {
     return { success: false, error: `Order ${orderId} was not updated`, httpStatus: 409 };
@@ -310,11 +460,13 @@ async function executeOrderCancellation(orderIdOrTracking: string, reason?: stri
 
   // 1. Find order record in Supabase
   try {
-    const { data: orderRow } = await supabase
-      .from("orders")
-      .select("*")
-      .or(`${buildOrderIdFilter(target)},tracking_code.eq.${target},redex_tracking_code.eq.${target}`)
-      .maybeSingle();
+    const { data: orderRow } = await applyOrEquals(
+      supabase.from("orders").select("*"),
+      buildOrderIdPairs(target, [
+        ["tracking_code", target],
+        ["redex_tracking_code", target],
+      ]),
+    ).maybeSingle();
 
     if (orderRow) {
       resolvedOrderId = orderRow.order_id || orderRow.order_number || orderRow.id;
@@ -365,15 +517,14 @@ async function executeOrderCancellation(orderIdOrTracking: string, reason?: stri
   // 3. Update Supabase orders table (NEVER DELETE, keep history)
   let dbSuccess = false;
   try {
-    const { data: updatedRows, error: updateErr } = await supabase
-      .from("orders")
-      .update({
+    const { data: updatedRows, error: updateErr } = await applyOrEquals(
+      supabase.from("orders").update({
         status: "CANCELLED",
         remarks: updatedRemarks,
         updated_at: new Date().toISOString(),
-      })
-      .or(buildOrderIdFilter(resolvedOrderId))
-      .select("id, status");
+      }),
+      buildOrderIdPairs(resolvedOrderId),
+    ).select("id, status");
 
     dbSuccess = !updateErr && Array.isArray(updatedRows) && updatedRows.length > 0;
     if (dbSuccess) {
@@ -396,16 +547,20 @@ async function executeOrderCancellation(orderIdOrTracking: string, reason?: stri
 
   // 4. Update Supabase deliveries table
   try {
-    await supabase
-      .from("deliveries")
-      .update({
+    const deliveryPairs: Array<[string, string]> = [["order_id", resolvedOrderId]];
+    if (trackingCode?.trim()) {
+      deliveryPairs.push(["tracking_number", trackingCode.trim()]);
+    }
+    await applyOrEquals(
+      supabase.from("deliveries").update({
         status: "CANCELLED",
         carrier_status: "annule",
         carrier_status_ar: "ملغى لدى شركة التوصيل",
         updated_at: new Date().toISOString(),
-      })
-      .or(`order_id.eq.${resolvedOrderId},tracking_number.eq.${trackingCode}`);
-  } catch (delivErr) {
+      }),
+      deliveryPairs,
+    );
+  } catch (_delivErr) {
     // Deliveries table may not be migrated yet
   }
 
@@ -466,10 +621,10 @@ async function executeOrderHardDeletion(
   }
 
   if (supabase) {
-    const { data: rows } = await supabase
-      .from("orders")
-      .select("id, order_id, tracking_code, redex_tracking_code")
-      .or(buildOrderIdFilter(target));
+    const { data: rows } = await applyOrEquals(
+      supabase.from("orders").select("id, order_id, tracking_code, redex_tracking_code"),
+      buildOrderIdPairs(target),
+    );
     const matches: any[] = rows ?? [];
 
     for (const row of matches) {
@@ -509,7 +664,14 @@ async function executeOrderHardDeletion(
   if (fallbackDeleted) saveAllFallbackOrders(filtered);
 
   if (dbError && !dbDeleted) {
-    return { success: false, error: `تعذر حذف الطلبية #${target}: ${dbError}` };
+    console.error("[API /api/delivery] Hard deletion DB error:", dbError);
+    return {
+      success: false,
+      error: safePublicErrorMessage(
+        new Error(`تعذر حذف الطلبية #${target}: ${dbError}`),
+        `تعذر حذف الطلبية #${target}.`,
+      ),
+    };
   }
   if (!dbDeleted && !fallbackDeleted) {
     return { success: false, error: `الطلبية #${target} غير موجودة.` };
@@ -522,10 +684,22 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const action = searchParams.get("action") || "get_all_orders";
 
+  const isAuthorized =
+    (await verifyAdminSession(request)) || (action === "get_all_orders" && isLocalDevDemoAdminRequest(request));
+  if (!isAuthorized) {
+    return NextResponse.json({ success: false, error: "Unauthorized: Admin session required" }, { status: 401 });
+  }
+
   // 1. Single Tracking Info & Timeline Sync (Dual-Track Status Bridge + Multi-Courier + Driver/Desk Enrichment)
   if (action === "track" || action === "get_tracking") {
     const tracking = searchParams.get("tracking")?.trim();
     const explicitCourier = searchParams.get("courier") || searchParams.get("courierId");
+    if (explicitCourier?.trim().toLowerCase() === "mock" && process.env.NODE_ENV === "production") {
+      return NextResponse.json(
+        { success: false, error: "Mock courier provider is disabled in production" },
+        { status: 400 },
+      );
+    }
     if (!tracking) {
       return NextResponse.json({ success: false, error: "Tracking code is required" }, { status: 400 });
     }
@@ -538,6 +712,12 @@ export async function GET(request: NextRequest) {
     }
 
     const { courierId, orderRow } = await resolveOrderCourierContext(supabase, tracking, explicitCourier);
+    if (courierId === "mock" && process.env.NODE_ENV === "production") {
+      return NextResponse.json(
+        { success: false, error: "Mock courier provider is disabled in production" },
+        { status: 400 },
+      );
+    }
     const manager = getCourierProviderManager();
     const { provider, credentials } = await manager.resolveConfiguredProvider(courierId);
 
@@ -631,13 +811,16 @@ export async function GET(request: NextRequest) {
       if (supabase && orderRow) {
         if (bridgePatch.storeStatusChanged && bridgePatch.status) {
           try {
-            await supabase
-              .from("orders")
-              .update({
+            await applyOrEquals(
+              supabase.from("orders").update({
                 status: bridgePatch.status.toUpperCase(),
                 updated_at: new Date().toISOString(),
-              })
-              .or(`tracking_code.eq.${tracking},redex_tracking_code.eq.${tracking}`);
+              }),
+              [
+                ["tracking_code", tracking],
+                ["redex_tracking_code", tracking],
+              ],
+            );
           } catch (dbErr) {
             console.warn("[API /api/delivery] Supabase sync on tracking update:", dbErr);
           }
@@ -727,141 +910,23 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const safeFilenameTracking = tracking.replace(/[^A-Za-z0-9_-]/g, "") || "shipping";
     return new NextResponse(pdfResult.buffer, {
       status: 200,
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `inline; filename="label-${tracking}.pdf"`,
-        "Cache-Control": "public, max-age=3600",
+        "Content-Disposition": `inline; filename="label-${safeFilenameTracking}.pdf"`,
+        "Cache-Control": "private, no-store, max-age=0",
       },
     });
   }
 
-  // 3. Bulk Sync Active Orders with Status Bridge (Multi-Courier + Driver & Location Sync)
+  // 3. Bulk Sync Active Orders with Status Bridge (POST only — reject mutating GET with 405)
   if (action === "sync_all_active") {
-    if (!(await verifyAdminSession(request))) {
-      return NextResponse.json({ success: false, error: "Unauthorized: Admin session required" }, { status: 401 });
-    }
-    try {
-      const requestedCourier = searchParams.get("courierId")?.trim().toLowerCase();
-      const supabase = getDatabaseClient() as any;
-      let query = supabase
-        .from("orders")
-        .select(
-          "id, order_id, order_number, tracking_code, redex_tracking_code, status, courier, wilaya_code, manual_status_override",
-        )
-        .or("in_redex.eq.true,courier.not.is.null,tracking_code.not.is.null,redex_tracking_code.not.is.null")
-        .not("status", "in", '("DELIVERED","RETURNED","CANCELLED")')
-        .limit(100);
-      if (requestedCourier) {
-        query = query.eq("courier", requestedCourier.toUpperCase());
-      }
-      const { data: dbOrders, error } = await query;
-
-      if (error || !Array.isArray(dbOrders) || dbOrders.length === 0) {
-        return NextResponse.json({
-          success: true,
-          updatedCount: 0,
-          message: "لا توجد شحنات نشطة تحتاج للمزامنة حالياً.",
-        });
-      }
-
-      const byTracking = new Map<string, any>();
-      const trackingsByCourier = new Map<string, string[]>();
-      for (const row of dbOrders) {
-        const tracking = row.tracking_code || row.redex_tracking_code;
-        if (!tracking) continue;
-        byTracking.set(tracking, row);
-        const cid =
-          requestedCourier ||
-          String(row.courier || "redex")
-            .trim()
-            .toLowerCase() ||
-          "redex";
-        const list = trackingsByCourier.get(cid) ?? [];
-        if (!list.includes(tracking)) list.push(tracking);
-        trackingsByCourier.set(cid, list);
-      }
-
-      if (byTracking.size === 0) {
-        return NextResponse.json({ success: true, updatedCount: 0, message: "لم يتم العثور على أرقام تتبع صالحة." });
-      }
-
-      let updatedCount = 0;
-      const manager = getCourierProviderManager();
-      for (const [cid, list] of trackingsByCourier.entries()) {
-        const { config } = await manager.resolveConfiguredProvider(cid);
-        const ecotrack = getEcoTrackClient(
-          config ? { courierId: config.id, baseUrl: config.baseUrl, token: config.apiToken } : undefined,
-        );
-        const bulkResult = await ecotrack.getBulkOrdersStatus(list, "all");
-        const retFees = await getReturnFeesByWilayaMap(cid).catch(() => ({}) as Record<number, number>);
-
-        if (bulkResult.success && bulkResult.data) {
-          for (const [tracking, info] of Object.entries(bulkResult.data)) {
-            if (!info?.status) continue;
-            const orderRow = byTracking.get(tracking);
-            const bridgePatch = computeCourierStatusBridgeUpdate({
-              currentStoreStatus: orderRow?.status || "shipped",
-              manualStatusOverride: Boolean(orderRow?.manual_status_override),
-              courierStatusRaw: info.status,
-              driverName: (info as any).driver_name,
-              driverPhone: (info as any).driver_phone,
-              deskInfo: (info as any).desk_info,
-              checkpoints: (info as any).activity,
-              returnFeeDzd: orderRow?.wilaya_code ? retFees[Number(orderRow.wilaya_code)] : undefined,
-              statusSource: "courier_api",
-            });
-
-            if (bridgePatch.storeStatusChanged && bridgePatch.status) {
-              const nextStatusUpper = bridgePatch.status.toUpperCase();
-              const { error: statusUpdErr } = await supabase
-                .from("orders")
-                .update({ status: nextStatusUpper, updated_at: new Date().toISOString() })
-                .or(`tracking_code.eq.${tracking},redex_tracking_code.eq.${tracking}`);
-              if (!statusUpdErr) {
-                updatedCount++;
-                await notifyMetaCapiStatusChange({
-                  orderId: orderRow?.order_id || orderRow?.order_number || orderRow?.id || tracking,
-                  previousStatus: orderRow?.status,
-                  nextStatus: nextStatusUpper,
-                });
-              }
-            }
-
-            if (orderRow?.id) {
-              await bestEffortPatchOrderExtra(
-                supabase,
-                { id: orderRow.id },
-                {
-                  courier_status: bridgePatch.courier_status,
-                  courier_status_ar: bridgePatch.courier_status_ar,
-                  normalized_courier_status: bridgePatch.normalized_courier_status,
-                  courier_location_stage: bridgePatch.courier_location_stage,
-                  courier_last_synced_at: bridgePatch.courier_last_synced_at,
-                  ...(bridgePatch.driver_name ? { driver_name: bridgePatch.driver_name } : {}),
-                  ...(bridgePatch.driver_phone ? { driver_phone: bridgePatch.driver_phone } : {}),
-                  ...(bridgePatch.desk_info ? { desk_info: bridgePatch.desk_info } : {}),
-                  ...(bridgePatch.tracking_checkpoints
-                    ? { tracking_checkpoints: bridgePatch.tracking_checkpoints }
-                    : {}),
-                  ...(bridgePatch.return_fee_dzd !== undefined ? { return_fee_dzd: bridgePatch.return_fee_dzd } : {}),
-                },
-              );
-            }
-          }
-        }
-      }
-
-      return NextResponse.json({
-        success: true,
-        checkedCount: byTracking.size,
-        updatedCount,
-        message: `تمت مزامنة ${byTracking.size} شحنة عبر الجسر بنجاح وتحديث ${updatedCount} طلب.`,
-      });
-    } catch (err: any) {
-      return NextResponse.json({ success: false, error: err?.message || "Sync error" }, { status: 500 });
-    }
+    return NextResponse.json(
+      { success: false, error: "Method Not Allowed: Use POST for sync_all_active" },
+      { status: 405 },
+    );
   }
 
   // 3b. Two-Way Courier Remarks History (`get/maj`)
@@ -957,7 +1022,7 @@ export async function GET(request: NextRequest) {
 
   // 10. Fetch all orders (Supabase + Deliveries + Fallback)
   if (action === "get_all_orders") {
-    if (!(await verifyAdminSession(request))) {
+    if (!(await verifyAdminSession(request)) && !isLocalDevDemoAdminRequest(request)) {
       return NextResponse.json({ success: false, error: "Unauthorized: Admin session required" }, { status: 401 });
     }
     const combinedOrders: any[] = [];
@@ -1189,12 +1254,19 @@ export async function GET(request: NextRequest) {
     }
 
     const scope = (searchParams.get("scope") || "active").toLowerCase();
+    const isArchived = (order: { metadata?: unknown; conversionArchived?: boolean }) => {
+      const meta =
+        order.metadata && typeof order.metadata === "object" ? (order.metadata as Record<string, unknown>) : {};
+      return Boolean(order.conversionArchived || meta.conversionArchived);
+    };
     const scopedOrders =
       scope === "all"
         ? combinedOrders
-        : scope === "spams"
-          ? combinedOrders.filter((o) => Boolean(o.is_spam || o.isSpam))
-          : combinedOrders.filter((o) => !o.is_spam && !o.isSpam);
+        : scope === "converted"
+          ? combinedOrders.filter((o) => isArchived(o))
+          : scope === "spams"
+            ? combinedOrders.filter((o) => Boolean(o.is_spam || o.isSpam))
+            : combinedOrders.filter((o) => !o.is_spam && !o.isSpam && !isArchived(o));
 
     return NextResponse.json({
       success: true,
@@ -1218,8 +1290,18 @@ const memoryLockMap: Map<string, ValidationMemoryLock> =
 
 // ── POST HANDLER ────────────────────────────────────────────────────────────
 export async function POST(request: NextRequest) {
-  const adminSession = await getVerifiedAdminSession(request);
-  if (!adminSession || !adminSession.sid) {
+  const adminSession =
+    (await getVerifiedAdminSession(request)) ||
+    (isLocalDevDemoAdminRequest(request)
+      ? {
+          sub: "admin" as const,
+          role: "admin" as const,
+          sid: "dev-demo-session",
+          iat: Date.now(),
+          exp: Date.now() + 3600_000,
+        }
+      : null);
+  if (!adminSession?.sid) {
     return NextResponse.json(
       { success: false, error: "Unauthorized: Valid admin session with session identifier required" },
       { status: 401 },
@@ -1234,6 +1316,12 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
     const action = searchParams.get("action") || body.action;
+
+    if (action === "sync_all_active") {
+      const requestedCourier =
+        typeof body.courierId === "string" ? body.courierId : (searchParams.get("courierId") ?? undefined);
+      return await executeSyncAllActiveOrders(requestedCourier);
+    }
 
     // Update Status
     if (action === "update_status") {
@@ -1303,14 +1391,16 @@ export async function POST(request: NextRequest) {
         let linkedCustomerUpdated = false;
 
         if (supabase) {
-          const filter = buildOrderIdFilter(cleanOrderId);
+          const idPairs = buildOrderIdPairs(cleanOrderId);
           for (let attempt = 0; attempt < 3; attempt++) {
-            const { data: existing, error: readError } = await supabase
-              .from("orders")
-              .select(
-                "id, order_id, order_number, customer_id, customer_name, full_name, status, in_redex, tracking_code, redex_tracking_code, metadata, remarks, updated_at",
-              )
-              .or(filter)
+            const { data: existing, error: readError } = await applyOrEquals(
+              supabase
+                .from("orders")
+                .select(
+                  "id, order_id, order_number, customer_id, customer_name, full_name, status, in_redex, tracking_code, redex_tracking_code, metadata, remarks, updated_at",
+                ),
+              idPairs,
+            )
               .limit(1)
               .maybeSingle();
 
@@ -1466,15 +1556,17 @@ export async function POST(request: NextRequest) {
       const cleanOrderId = String(orderId).trim();
       return await withOrderMutationLock(cleanOrderId, async () => {
         const supabase = getDatabaseClient() as any;
-        const filter = buildOrderIdFilter(cleanOrderId);
+        const idPairs = buildOrderIdPairs(cleanOrderId);
 
         for (let attempt = 0; attempt < 3; attempt++) {
-          const { data: existing, error: readError } = await supabase
-            .from("orders")
-            .select(
-              "id, order_id, order_number, status, in_redex, tracking_code, redex_tracking_code, redex_tracking_id, total, total_payable, grand_total, metadata, remarks, updated_at",
-            )
-            .or(filter)
+          const { data: existing, error: readError } = await applyOrEquals(
+            supabase
+              .from("orders")
+              .select(
+                "id, order_id, order_number, status, in_redex, tracking_code, redex_tracking_code, redex_tracking_id, total, total_payable, grand_total, metadata, remarks, updated_at",
+              ),
+            idPairs,
+          )
             .limit(1)
             .maybeSingle();
           if (readError) throw readError;
@@ -1572,10 +1664,10 @@ export async function POST(request: NextRequest) {
         }
 
         // Re-check final courier state after conflict retries
-        const { data: latest } = await supabase
-          .from("orders")
-          .select("in_redex, tracking_code, redex_tracking_code, redex_tracking_id")
-          .or(filter)
+        const { data: latest } = await applyOrEquals(
+          supabase.from("orders").select("in_redex, tracking_code, redex_tracking_code, redex_tracking_id"),
+          idPairs,
+        )
           .limit(1)
           .maybeSingle();
         if (
@@ -1626,14 +1718,16 @@ export async function POST(request: NextRequest) {
         let updatedResult: any = null;
 
         if (supabase) {
-          const filter = buildOrderIdFilter(cleanOrderId);
+          const idPairs = buildOrderIdPairs(cleanOrderId);
           for (let attempt = 0; attempt < 3; attempt++) {
-            const { data: existing, error: readError } = await supabase
-              .from("orders")
-              .select(
-                "id, order_id, order_number, status, in_redex, tracking_code, redex_tracking_code, redex_tracking_id, delivery_fee, shipping_fee, metadata, remarks, updated_at",
-              )
-              .or(filter)
+            const { data: existing, error: readError } = await applyOrEquals(
+              supabase
+                .from("orders")
+                .select(
+                  "id, order_id, order_number, status, in_redex, tracking_code, redex_tracking_code, redex_tracking_id, delivery_fee, shipping_fee, metadata, remarks, updated_at",
+                ),
+              idPairs,
+            )
               .limit(1)
               .maybeSingle();
 
@@ -1728,7 +1822,9 @@ export async function POST(request: NextRequest) {
                 const orderItemsKey = existing.order_id || canonicalOrderId;
                 await supabase.from("order_items").delete().eq("order_id", orderItemsKey);
                 const rowsToInsert = summary.items.map((item) => {
-                  const packUpper = String(item.packId || "").toUpperCase().trim();
+                  const packUpper = String(item.packId || "")
+                    .toUpperCase()
+                    .trim();
                   const validPack = ["PACK1", "PACK2", "PACK3"].includes(packUpper) ? packUpper : null;
                   return {
                     order_id: orderItemsKey,
@@ -2159,7 +2255,8 @@ export async function POST(request: NextRequest) {
             montant: Number(o.codAmountDzd ?? o.montant ?? 0),
             type: Number(o.type || 1),
             stop_desk: effectiveStopDesk,
-            code_postal: effectiveStopDesk === 1 ? o.stopDeskId || o.code_postal || resolved.stopDeskStationCode : undefined,
+            code_postal:
+              effectiveStopDesk === 1 ? o.stopDeskId || o.code_postal || resolved.stopDeskStationCode : undefined,
             produit: String(o.productName || o.produit || "Pack ORVA"),
             remarque: combinedRemark || undefined,
             boutique: "ORVA Store",
@@ -2182,6 +2279,12 @@ export async function POST(request: NextRequest) {
       if (adminSession.role !== "admin") {
         return NextResponse.json({ success: false, error: "Forbidden: Admin role required" }, { status: 403 });
       }
+      if (body.baseUrl !== undefined) {
+        return NextResponse.json(
+          { success: false, error: "لا يُسمح بتمرير عنوان الخادم (baseUrl) في نقاط التسليم التشغيلية" },
+          { status: 400 },
+        );
+      }
       const verifiedActor = `admin:${adminSession.sid.slice(0, 8)}`;
       const tracking = (
         searchParams.get("tracking") ||
@@ -2201,7 +2304,23 @@ export async function POST(request: NextRequest) {
       const rawAsk = body.askCollection ?? body.ask_collection ?? 0;
       const askCollection = Number(rawAsk) === 1 ? 1 : 0;
       const operationId = generateOperationId(tracking, askCollection, body.operationId || body.operation_id);
-      const ecotrack = getEcoTrackClient({ baseUrl: body.baseUrl, token: body.token });
+      const requestedReconCourierId =
+        String(body.courierId || body.courier || "redex")
+          .trim()
+          .toLowerCase() || "redex";
+      const { config: reconCourierConfig } =
+        await getCourierProviderManager().resolveConfiguredProvider(requestedReconCourierId);
+      const ecotrack = getEcoTrackClient(
+        reconCourierConfig
+          ? {
+              courierId: reconCourierConfig.id,
+              baseUrl: reconCourierConfig.baseUrl,
+              token: reconCourierConfig.apiToken,
+            }
+          : requestedReconCourierId === "redex"
+            ? undefined
+            : { courierId: requestedReconCourierId },
+      );
       const supabase = getDatabaseClient() as any;
 
       const reconResult = await executeSafeReconciliation({
@@ -2219,6 +2338,12 @@ export async function POST(request: NextRequest) {
     // Manual Order Validation (Redex Requirement B / Remediation A.2 Integrity Fix)
     // Explicit, authorized manual operation to lock parcel into Redex pickup/collection flow
     if (action === "validate_order" || action === "valid_order") {
+      if (body.baseUrl !== undefined) {
+        return NextResponse.json(
+          { success: false, error: "لا يُسمح بتمرير عنوان الخادم (baseUrl) في نقاط التسليم التشغيلية" },
+          { status: 400 },
+        );
+      }
       const tracking = (
         searchParams.get("tracking") ||
         body.tracking ||
@@ -2256,6 +2381,12 @@ export async function POST(request: NextRequest) {
       if (adminSession.role !== "admin") {
         return NextResponse.json({ success: false, error: "Forbidden: Admin role required" }, { status: 403 });
       }
+      if (body.baseUrl !== undefined) {
+        return NextResponse.json(
+          { success: false, error: "لا يُسمح بتمرير عنوان الخادم (baseUrl) في نقاط التسليم التشغيلية" },
+          { status: 400 },
+        );
+      }
       const verifiedActor = `admin:${adminSession.sid.slice(0, 8)}`;
 
       let resolvedTracking = tracking;
@@ -2265,11 +2396,10 @@ export async function POST(request: NextRequest) {
       // 3. Resolve tracking code if only orderId was provided
       if (!resolvedTracking && resolvedOrderId) {
         try {
-          const { data: orderRow } = await supabase
-            .from("orders")
-            .select("tracking_code, redex_tracking_code, order_id")
-            .or(buildOrderIdFilter(resolvedOrderId))
-            .maybeSingle();
+          const { data: orderRow } = await applyOrEquals(
+            supabase.from("orders").select("tracking_code, redex_tracking_code, order_id"),
+            buildOrderIdPairs(resolvedOrderId),
+          ).maybeSingle();
 
           if (orderRow) {
             resolvedTracking = orderRow.tracking_code || orderRow.redex_tracking_code || "";
@@ -2292,11 +2422,10 @@ export async function POST(request: NextRequest) {
       // If only tracking was provided (e.g. barcode scan), resolve the parent order_id (DEF-07 Fix)
       if (resolvedTracking && !resolvedOrderId) {
         try {
-          const { data: orderRow } = await supabase
-            .from("orders")
-            .select("order_id, id")
-            .or(`tracking_code.eq.${resolvedTracking},redex_tracking_code.eq.${resolvedTracking}`)
-            .maybeSingle();
+          const { data: orderRow } = await applyOrEquals(supabase.from("orders").select("order_id, id"), [
+            ["tracking_code", resolvedTracking],
+            ["redex_tracking_code", resolvedTracking],
+          ]).maybeSingle();
 
           if (orderRow) {
             resolvedOrderId = orderRow.order_id || orderRow.id || "";
@@ -2582,12 +2711,28 @@ export async function POST(request: NextRequest) {
         carrierConfirmedAccepted = true;
       }
 
+      const requestedValCourierId =
+        String(body.courierId || body.courier || "redex")
+          .trim()
+          .toLowerCase() || "redex";
+      const { config: valCourierConfig } =
+        await getCourierProviderManager().resolveConfiguredProvider(requestedValCourierId);
+      const valClientOptions = valCourierConfig
+        ? {
+            courierId: valCourierConfig.id,
+            baseUrl: valCourierConfig.baseUrl,
+            token: valCourierConfig.apiToken,
+          }
+        : requestedValCourierId === "redex"
+          ? undefined
+          : { courierId: requestedValCourierId };
+
       if (isStuckLeaseExpired && !carrierConfirmedAccepted) {
         // Query courier to inspect actual external state before deciding whether to call validOrder
         try {
-          const ecotrackInspect = getEcoTrackClient({ baseUrl: body.baseUrl, token: body.token });
+          const ecotrackInspect = getEcoTrackClient(valClientOptions);
           const trackInfo = await ecotrackInspect.getTrackingInfo(resolvedTracking);
-          if (trackInfo && trackInfo.success && Array.isArray(trackInfo.activity) && trackInfo.activity.length > 0) {
+          if (trackInfo?.success && Array.isArray(trackInfo.activity) && trackInfo.activity.length > 0) {
             const hasProgressedAtCarrier = trackInfo.activity.some((act: any) => {
               const s = String(act.status || "").toLowerCase();
               return s === "en_ramassage" || s === "vers_station" || nonRegressibleStatuses.includes(s);
@@ -2691,10 +2836,7 @@ export async function POST(request: NextRequest) {
         message: "Commande déjà acceptée par le transporteur (reconciliation retry)",
       };
       if (!carrierConfirmedAccepted) {
-        const ecotrack = getEcoTrackClient({
-          baseUrl: body.baseUrl,
-          token: body.token,
-        });
+        const ecotrack = getEcoTrackClient(valClientOptions);
 
         validResult = await ecotrack.validOrder(resolvedTracking, askCollection);
 
@@ -2817,7 +2959,7 @@ export async function POST(request: NextRequest) {
             issuedAt: nowMs,
             expiresAt: nowMs + 7 * 24 * 3600 * 1000,
           },
-          process.env.ADMIN_JWT_SECRET || process.env.ADMIN_PASSWORD || "orva-recovery-secret-fallback-32c",
+          getRecoveryReceiptSecret(),
         );
 
         for (const fb of allStoredFallback) {
@@ -2826,7 +2968,9 @@ export async function POST(request: NextRequest) {
             (fb as any).carrier_status_ar = carrierStatusAr;
             (fb as any).carrier_accepted = true;
             (fb as any).validation_lifecycle = "RECONCILIATION_REQUIRED";
-            (fb as any).last_error = delivError?.message || "Supabase write failed";
+            (fb as any).last_error = delivError
+              ? safePublicErrorMessage(delivError, "Supabase write failed")
+              : "Supabase write failed";
             (fb as any).validated_by = verifiedActor;
             (fb as any).validated_at = nowIso;
             (fb as any).lease_expires_at = null;
@@ -2834,6 +2978,8 @@ export async function POST(request: NextRequest) {
           }
         }
         saveAllFallbackOrders(allStoredFallback);
+
+        console.error("[API /api/delivery] validate_order DB sync failed:", delivError);
 
         return NextResponse.json(
           {
@@ -2847,7 +2993,7 @@ export async function POST(request: NextRequest) {
             reconciliationRequired: true,
             retryable: true,
             recoveryReceipt,
-            details: delivError?.message,
+            details: delivError ? safePublicErrorMessage(delivError, "Database synchronization failed") : undefined,
           },
           { status: 502 },
         );
@@ -2862,13 +3008,15 @@ export async function POST(request: NextRequest) {
       } catch (_) {}
 
       // 11. Update Orders Remarks with Deduplication Protection
-      let orderRemarksSynced = false;
+      let _orderRemarksSynced = false;
       try {
-        const { data: existingOrder, error: oFetchErr } = await supabase
-          .from("orders")
-          .select("id, remarks")
-          .or(`tracking_code.eq.${resolvedTracking},redex_tracking_code.eq.${resolvedTracking}`)
-          .maybeSingle();
+        const { data: existingOrder, error: oFetchErr } = await applyOrEquals(
+          supabase.from("orders").select("id, remarks"),
+          [
+            ["tracking_code", resolvedTracking],
+            ["redex_tracking_code", resolvedTracking],
+          ],
+        ).maybeSingle();
 
         if (existingOrder && !oFetchErr) {
           const prevRemarks = Array.isArray(existingOrder.remarks) ? existingOrder.remarks : [];
@@ -2898,7 +3046,7 @@ export async function POST(request: NextRequest) {
               .eq("id", existingOrder.id)
               .select("id");
 
-            orderRemarksSynced = !rErr && Array.isArray(rRows) && rRows.length > 0;
+            _orderRemarksSynced = !rErr && Array.isArray(rRows) && rRows.length > 0;
           } else {
             if (statusPatch.status) {
               await supabase
@@ -2906,7 +3054,7 @@ export async function POST(request: NextRequest) {
                 .update({ ...statusPatch, updated_at: nowIso })
                 .eq("id", existingOrder.id);
             }
-            orderRemarksSynced = true; // Already recorded, no duplicate appended
+            _orderRemarksSynced = true; // Already recorded, no duplicate appended
           }
         }
       } catch (remarkEx) {
@@ -2948,6 +3096,12 @@ export async function POST(request: NextRequest) {
 
     // Live Push to Redex (EcoTrack API) — Requirement B: Initial parcel creation (Prêt à expédier)
     if (action === "create" || action === "push_order") {
+      if (body.baseUrl !== undefined) {
+        return NextResponse.json(
+          { success: false, error: "لا يُسمح بتمرير عنوان الخادم (baseUrl) في نقاط التسليم التشغيلية" },
+          { status: 400 },
+        );
+      }
       const orderId = body.orderId || body.orderNumber || body.id;
       if (!orderId) {
         return NextResponse.json({ success: false, error: "معرّف الطلبية (orderId) مطلوب للإرسال" }, { status: 400 });
@@ -2976,11 +3130,10 @@ export async function POST(request: NextRequest) {
         let existingTracking: string | null = null;
         let existingOrderRow: any = null;
         try {
-          const { data: existingRow } = await supabase
-            .from("orders")
-            .select("*")
-            .or(buildOrderIdFilter(orderId))
-            .maybeSingle();
+          const { data: existingRow } = await applyOrEquals(
+            supabase.from("orders").select("*"),
+            buildOrderIdPairs(orderId),
+          ).maybeSingle();
 
           if (existingRow) {
             existingOrderRow = existingRow;
@@ -3088,12 +3241,9 @@ export async function POST(request: NextRequest) {
           String(body.courierId || body.courier || "redex")
             .trim()
             .toLowerCase() || "redex";
-        const resolvedCourier =
-          requestedCourierId !== "redex" && !body.token
-            ? await getCourierProviderManager().resolveConfiguredProvider(requestedCourierId)
-            : null;
+        const resolvedCourier = await getCourierProviderManager().resolveConfiguredProvider(requestedCourierId);
 
-        if (resolvedCourier && resolvedCourier.config && resolvedCourier.config.family !== "ecotrack") {
+        if (resolvedCourier?.config && resolvedCourier.config.family !== "ecotrack") {
           const requestedStopDesk = stopDeskFlag === 1;
           const communeHasOffice = requestedStopDesk
             ? await communeSupportsLocalStopDesk(finalWilayaCode, rawCommune || "")
@@ -3135,7 +3285,7 @@ export async function POST(request: NextRequest) {
           const trackingCode = providerRes.trackingCode;
           await bestEffortPatchOrderExtra(
             supabase,
-            { orFilter: buildOrderIdFilter(orderId) },
+            { orPairs: buildOrderIdPairs(orderId) },
             {
               in_redex: true,
               redex_tracking_code: trackingCode,
@@ -3177,11 +3327,17 @@ export async function POST(request: NextRequest) {
           });
         }
 
-        const ecotrack = getEcoTrackClient({
-          courierId: resolvedCourier?.config?.id || requestedCourierId,
-          baseUrl: body.baseUrl || resolvedCourier?.config?.baseUrl,
-          token: body.token || resolvedCourier?.config?.apiToken,
-        });
+        const ecotrack = getEcoTrackClient(
+          resolvedCourier?.config
+            ? {
+                courierId: resolvedCourier.config.id,
+                baseUrl: resolvedCourier.config.baseUrl,
+                token: resolvedCourier.config.apiToken,
+              }
+            : requestedCourierId === "redex"
+              ? undefined
+              : { courierId: requestedCourierId },
+        );
 
         // 3. Intelligent Commune Resolver & Stop-Desk Fallback to Home Delivery when commune has no local office
         const requestedStopDesk = stopDeskFlag === 1;
@@ -3327,24 +3483,22 @@ export async function POST(request: NextRequest) {
             updated_at: new Date().toISOString(),
           };
 
-          let { data: updatedOrderRows, error: orderUpdateErr } = await supabase
-            .from("orders")
-            .update({
+          let { data: updatedOrderRows, error: orderUpdateErr } = await applyOrEquals(
+            supabase.from("orders").update({
               ...baseDispatchUpdate,
               redex_tracking_id: trackingCode,
-            })
-            .or(buildOrderIdFilter(orderId))
-            .select("id, status");
+            }),
+            buildOrderIdPairs(orderId),
+          ).select("id, status");
 
           if (
             orderUpdateErr &&
             (orderUpdateErr.code === "PGRST204" || orderUpdateErr.message?.includes("redex_tracking_id"))
           ) {
-            const retryUpdate = await supabase
-              .from("orders")
-              .update(baseDispatchUpdate)
-              .or(buildOrderIdFilter(orderId))
-              .select("id, status");
+            const retryUpdate = await applyOrEquals(
+              supabase.from("orders").update(baseDispatchUpdate),
+              buildOrderIdPairs(orderId),
+            ).select("id, status");
             updatedOrderRows = retryUpdate.data;
             orderUpdateErr = retryUpdate.error;
           }
@@ -3471,7 +3625,11 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: false, error: "Unsupported action" }, { status: 400 });
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err?.message || "Server error occurred" }, { status: 500 });
+    console.error("[API /api/delivery] POST error:", err);
+    return NextResponse.json(
+      { success: false, error: safePublicErrorMessage(err, "Server error occurred") },
+      { status: 500 },
+    );
   }
 }
 
@@ -3506,6 +3664,10 @@ export async function DELETE(request: NextRequest) {
     const result = await executeOrderCancellation(orderId, body.reason, body.actor);
     return NextResponse.json(result);
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err?.message || "Delete error occurred" }, { status: 500 });
+    console.error("[API /api/delivery] DELETE error:", err);
+    return NextResponse.json(
+      { success: false, error: safePublicErrorMessage(err, "Delete error occurred") },
+      { status: 500 },
+    );
   }
 }

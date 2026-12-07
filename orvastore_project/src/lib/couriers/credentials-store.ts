@@ -5,29 +5,42 @@
  */
 
 import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
+import { normalizeWeightPricing, type WeightPricing } from "@/lib/delivery/weight-surcharge";
+import { assertSafeExternalHttpsUrl, validateExternalHttpsUrlSyntax } from "@/lib/security/url-guard";
 
 import crypto from "node:crypto";
 
 const ENC_PREFIX = "enc:v1:";
 
 function getEncryptionKeyCandidates(): string[] {
-  return Array.from(
+  const configured = Array.from(
     new Set(
       [
         process.env.COURIER_ENCRYPTION_KEY,
         process.env.ADMIN_SESSION_SECRET,
         process.env.ADMIN_JWT_SECRET,
         process.env.ADMIN_PASSWORD,
-        "orva-default-local-courier-secret-v1",
       ]
         .map((v) => (v || "").trim())
         .filter(Boolean),
     ),
   );
+
+  if (configured.length > 0) {
+    return configured;
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "[FATAL SECURITY EXCEPTION]: Production deployment requires COURIER_ENCRYPTION_KEY (or ADMIN_SESSION_SECRET / ADMIN_JWT_SECRET / ADMIN_PASSWORD).",
+    );
+  }
+
+  return ["orva-default-local-courier-secret-v1"];
 }
 
 function getEncryptionKey(): Buffer {
-  const secretSource = getEncryptionKeyCandidates()[0] || "orva-default-local-courier-secret-v1";
+  const secretSource = getEncryptionKeyCandidates()[0];
   return crypto.createHash("sha256").update(secretSource).digest();
 }
 
@@ -115,6 +128,7 @@ export interface PublicCourierConfigDTO {
   storeIdentifiers: string[];
   rateLimitSnapshot: Record<string, unknown>;
   lastSyncedAt: string | null;
+  weightPricing: WeightPricing;
 }
 
 const DEFAULT_STORE_IDENTIFIERS = ["ORVA", "ORV-", "PACK1-", "PACK2-", "PACK3-", "REROUTE-", "ORD-"];
@@ -125,23 +139,148 @@ function maskPreview(secret: string): string | null {
   return `${secret.slice(0, 4)}••••${secret.slice(-4)}`;
 }
 
+export function isMaskedSecret(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const clean = value.trim();
+  if (!clean) return false;
+  return clean.includes("•••") || clean.includes("***") || /^[•*]+$/.test(clean);
+}
+
+export function hasNonMaskedSecret(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0 && !isMaskedSecret(value);
+}
+
+export function safeUrlOrigin(raw: string | null | undefined): string {
+  if (!raw) return "";
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return "";
+  }
+}
+
+export function getOfficialCourierOrigin(courierId?: string, family?: string): string {
+  const id = (courierId || "").trim().toLowerCase();
+  const fam = (family || "").trim().toLowerCase();
+  if (fam === "yalidine" || id === "yalidine") return "https://api.yalidine.app";
+  if (fam === "procolis" || fam === "zrexpress" || id === "zrexpress" || id === "zr_express") {
+    return "https://procolis.com";
+  }
+  if (fam === "maystro" || id === "maystro") return "https://api.maystro-delivery.com";
+  if (fam === "noest" || id === "noest") return "https://app.noest-dz.com";
+  if (id === "redex") {
+    return safeUrlOrigin(process.env.REDEX_BASE_URL || process.env.ECOTRACK_BASE_URL || "https://redex.ecotrack.dz");
+  }
+  return "";
+}
+
+export function hasExplicitCourierCredentialsOrBase(credentials?: Record<string, string>): boolean {
+  if (!credentials) return false;
+  return (
+    "baseUrl" in credentials ||
+    "token" in credentials ||
+    "apiToken" in credentials ||
+    "apiKey" in credentials ||
+    "apiId" in credentials ||
+    "apiSecret" in credentials ||
+    "accountId" in credentials ||
+    "key" in credentials
+  );
+}
+
+export function shouldAllowEnvCourierFallback(
+  effectiveBaseUrl: string,
+  officialOrigin: string,
+  credentials?: Record<string, string>,
+): boolean {
+  if (hasExplicitCourierCredentialsOrBase(credentials)) {
+    return false;
+  }
+  return safeUrlOrigin(effectiveBaseUrl) === officialOrigin;
+}
+
+export interface CourierCredentialInputShape {
+  apiKey?: unknown;
+  apiId?: unknown;
+  key?: unknown;
+  apiToken?: unknown;
+  token?: unknown;
+  apiSecret?: unknown;
+  accountId?: unknown;
+  webhookSecret?: unknown;
+}
+
+export function hasAnyMaskedCredentialField(creds: CourierCredentialInputShape): boolean {
+  return [
+    creds.apiKey,
+    creds.apiId,
+    creds.key,
+    creds.apiToken,
+    creds.token,
+    creds.apiSecret,
+    creds.accountId,
+    creds.webhookSecret,
+  ].some((v) => isMaskedSecret(v));
+}
+
+export function hasCompleteFreshCredentialsForFamily(
+  courierId: string | undefined,
+  family: string | undefined,
+  creds: CourierCredentialInputShape,
+): boolean {
+  if (hasAnyMaskedCredentialField(creds)) {
+    return false;
+  }
+
+  const id = (courierId || "").trim().toLowerCase();
+  const fam = (family || "").trim().toLowerCase();
+
+  const hasToken = hasNonMaskedSecret(creds.apiToken) || hasNonMaskedSecret(creds.token);
+  const hasKeyOrId =
+    hasNonMaskedSecret(creds.apiKey) || hasNonMaskedSecret(creds.apiId) || hasNonMaskedSecret(creds.key);
+  const hasSecret = hasNonMaskedSecret(creds.apiSecret);
+  const hasAccountId = hasNonMaskedSecret(creds.accountId) || hasNonMaskedSecret(creds.apiId);
+
+  if (fam === "yalidine" || id === "yalidine") {
+    return hasKeyOrId && hasToken;
+  }
+  if (fam === "procolis" || fam === "zrexpress" || id === "zrexpress" || id === "zr_express") {
+    return hasKeyOrId && hasSecret;
+  }
+  if (fam === "noest" || id === "noest") {
+    return hasToken && hasAccountId;
+  }
+  if (fam === "maystro" || id === "maystro" || fam === "ecotrack" || id === "redex") {
+    return hasToken || hasNonMaskedSecret(creds.apiKey);
+  }
+  return hasToken || hasKeyOrId || hasSecret;
+}
+
 function normalizeRow(row: any): StoredCourierConfig {
   const id = String(row.id);
+  const family = String(row.family || "ecotrack");
+  const isExcelOnly = Boolean(row.is_external_excel_only ?? false) || family.toLowerCase() === "excel_only";
+  const envFallbackBaseUrl = id === "redex" ? process.env.REDEX_BASE_URL || process.env.ECOTRACK_BASE_URL || "" : "";
+  const resolvedBaseUrl = isExcelOnly
+    ? (row.base_url ? String(row.base_url) : "").replace(/\/+$/, "")
+    : String(row.base_url || envFallbackBaseUrl || "https://redex.ecotrack.dz").replace(/\/+$/, "");
+  const rowOrigin = safeUrlOrigin(resolvedBaseUrl);
+  const defaultRedexOrigin = safeUrlOrigin(envFallbackBaseUrl || "https://redex.ecotrack.dz");
+
   const envFallbackToken =
-    id === "redex"
+    id === "redex" && rowOrigin === defaultRedexOrigin
       ? process.env.REDEX_API_TOKEN || process.env.ECOTRACK_API_TOKEN || ""
-      : id === "yalidine"
+      : id === "yalidine" && rowOrigin === "https://api.yalidine.app"
         ? process.env.YALIDINE_API_TOKEN || ""
-        : id === "zrexpress"
+        : (id === "zrexpress" || id === "zr_express") && rowOrigin === "https://procolis.com"
           ? process.env.ZR_EXPRESS_API_SECRET || ""
           : "";
   const envFallbackKey =
-    id === "yalidine"
+    id === "yalidine" && rowOrigin === "https://api.yalidine.app"
       ? process.env.YALIDINE_API_ID || ""
-      : id === "zrexpress"
+      : (id === "zrexpress" || id === "zr_express") && rowOrigin === "https://procolis.com"
         ? process.env.ZR_EXPRESS_API_KEY || ""
         : "";
-  const envFallbackBaseUrl = id === "redex" ? process.env.REDEX_BASE_URL || process.env.ECOTRACK_BASE_URL || "" : "";
 
   const apiToken = decryptSecret(row.api_token) || envFallbackToken;
   const apiKey = decryptSecret(row.api_key) || envFallbackKey;
@@ -152,13 +291,13 @@ function normalizeRow(row: any): StoredCourierConfig {
     id,
     name: String(row.name || id),
     nameAr: String(row.name_ar || row.name || id),
-    family: String(row.family || "ecotrack"),
-    baseUrl: String(row.base_url || envFallbackBaseUrl || "https://redex.ecotrack.dz").replace(/\/+$/, ""),
+    family,
+    baseUrl: resolvedBaseUrl,
     isActive: Boolean(row.is_active),
     isDefault: Boolean(row.is_default),
     supportsStopDesk: Boolean(row.supports_stop_desk ?? true),
     autoValidate: Boolean(row.auto_validate ?? false),
-    isExternalExcelOnly: Boolean(row.is_external_excel_only ?? false),
+    isExternalExcelOnly: isExcelOnly,
     originHub: String(row.origin_hub || "07"),
     trackingUrlTemplate: row.tracking_url_template || null,
     apiKey,
@@ -199,6 +338,7 @@ export function toPublicCourierDTO(item: StoredCourierConfig): PublicCourierConf
     storeIdentifiers: item.storeIdentifiers,
     rateLimitSnapshot: item.rateLimitSnapshot,
     lastSyncedAt: item.lastSyncedAt,
+    weightPricing: normalizeWeightPricing(item.config?.weightPricing),
   };
 }
 
@@ -281,12 +421,116 @@ export async function upsertCourierConfig(input: {
   accountId?: string | null;
   webhookSecret?: string | null;
   storeIdentifiers?: string[];
+  weightPricing?: Partial<WeightPricing>;
 }): Promise<PublicCourierConfigDTO> {
+  return upsertCourierConfigInternal(input, { allowSyntheticExcelLocal: false });
+}
+
+function resolveNextCredentialValue(
+  incoming: string | null | undefined,
+  existingValue: string | undefined,
+  originChanged: boolean,
+): string {
+  if (incoming === undefined) {
+    return originChanged ? "" : (existingValue ?? "");
+  }
+  const trimmed = typeof incoming === "string" ? incoming.trim() : "";
+  if (!trimmed) {
+    return "";
+  }
+  if (!hasNonMaskedSecret(trimmed)) {
+    if (originChanged) {
+      throw new Error("لا يمكن استخدام بيانات اعتماد مقنّعة عند تغيير عنوان الخادم (baseUrl).");
+    }
+    return existingValue ?? "";
+  }
+  return trimmed;
+}
+
+async function upsertCourierConfigInternal(
+  input: {
+    id: string;
+    name?: string;
+    nameAr?: string;
+    family?: string;
+    baseUrl?: string;
+    isActive?: boolean;
+    isDefault?: boolean;
+    supportsStopDesk?: boolean;
+    autoValidate?: boolean;
+    isExternalExcelOnly?: boolean;
+    originHub?: string;
+    trackingUrlTemplate?: string | null;
+    apiKey?: string | null;
+    apiToken?: string | null;
+    apiSecret?: string | null;
+    accountId?: string | null;
+    webhookSecret?: string | null;
+    storeIdentifiers?: string[];
+    weightPricing?: Partial<WeightPricing>;
+  },
+  options: { allowSyntheticExcelLocal: boolean },
+): Promise<PublicCourierConfigDTO> {
   const cleanId = input.id
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9_-]/g, "_");
   const existing = await loadCourierConfig(cleanId);
+
+  const effectiveFamily = String(input.family ?? existing?.family ?? "ecotrack").toLowerCase();
+  const isExcelOnly =
+    Boolean(input.isExternalExcelOnly ?? existing?.isExternalExcelOnly) || effectiveFamily === "excel_only";
+
+  let validatedBaseUrl: string | undefined;
+  let originChanged = false;
+  if (input.baseUrl !== undefined) {
+    const trimmedUrl = String(input.baseUrl).trim();
+    if (options.allowSyntheticExcelLocal && isExcelOnly && trimmedUrl.startsWith("https://excel-import.local/")) {
+      validatedBaseUrl = trimmedUrl.replace(/\/+$/, "");
+    } else if (isExcelOnly && trimmedUrl === "") {
+      validatedBaseUrl = "";
+    } else {
+      const syntaxChecked = validateExternalHttpsUrlSyntax(trimmedUrl);
+      const existingOrigin = safeUrlOrigin(existing?.baseUrl);
+      const incomingOrigin = safeUrlOrigin(syntaxChecked);
+      const officialOrigin = getOfficialCourierOrigin(cleanId, effectiveFamily);
+      const differsFromExisting = Boolean(existing && (!existingOrigin || incomingOrigin !== existingOrigin));
+      const differsFromOfficial = Boolean(officialOrigin && incomingOrigin !== officialOrigin);
+      if (differsFromExisting || differsFromOfficial) {
+        originChanged = true;
+        if (!hasCompleteFreshCredentialsForFamily(cleanId, effectiveFamily, input)) {
+          throw new Error(
+            "تغيير عنوان الخادم (baseUrl) أو استخدام نطاق مخصص يتطلب إدخال جميع بيانات الاعتماد الجديدة وغير المقنّعة.",
+          );
+        }
+      }
+      validatedBaseUrl = await assertSafeExternalHttpsUrl(syntaxChecked);
+    }
+  }
+
+  const resolvedBaseUrl = (
+    validatedBaseUrl ??
+    existing?.baseUrl ??
+    (isExcelOnly ? "" : "https://redex.ecotrack.dz")
+  ).replace(/\/+$/, "");
+
+  const nextConfig = {
+    ...(existing?.config ?? {}),
+    ...(input.weightPricing
+      ? {
+          weightPricing: normalizeWeightPricing({
+            ...normalizeWeightPricing(existing?.config?.weightPricing),
+            ...input.weightPricing,
+          }),
+        }
+      : {}),
+  };
+
+  const nextApiToken = resolveNextCredentialValue(input.apiToken, existing?.apiToken, originChanged);
+  const nextApiKey = resolveNextCredentialValue(input.apiKey, existing?.apiKey, originChanged);
+  const nextApiSecret = resolveNextCredentialValue(input.apiSecret, existing?.apiSecret, originChanged);
+  const nextAccountId = resolveNextCredentialValue(input.accountId, existing?.accountId, originChanged);
+  const nextWebhookSecret = resolveNextCredentialValue(input.webhookSecret, existing?.webhookSecret, originChanged);
 
   if (isDatabaseConfigured()) {
     const supabase = getDatabaseClient() as any;
@@ -299,7 +543,7 @@ export async function upsertCourierConfig(input: {
       name: input.name ?? existing?.name ?? cleanId,
       name_ar: input.nameAr ?? existing?.nameAr ?? input.name ?? cleanId,
       family: input.family ?? existing?.family ?? "ecotrack",
-      base_url: (input.baseUrl ?? existing?.baseUrl ?? "https://redex.ecotrack.dz").replace(/\/+$/, ""),
+      base_url: resolvedBaseUrl,
       is_active: input.isActive ?? existing?.isActive ?? true,
       is_default: input.isDefault ?? existing?.isDefault ?? false,
       supports_stop_desk: input.supportsStopDesk ?? existing?.supportsStopDesk ?? true,
@@ -310,23 +554,18 @@ export async function upsertCourierConfig(input: {
     // Optional migration columns (safe fallback if migration pending)
     const extendedFields: Record<string, unknown> = {
       auto_validate: input.autoValidate ?? existing?.autoValidate ?? false,
-      is_external_excel_only: input.isExternalExcelOnly ?? existing?.isExternalExcelOnly ?? false,
+      is_external_excel_only: input.isExternalExcelOnly ?? existing?.isExternalExcelOnly ?? isExcelOnly,
       tracking_url_template:
         input.trackingUrlTemplate !== undefined ? input.trackingUrlTemplate : (existing?.trackingUrlTemplate ?? null),
       store_identifiers: input.storeIdentifiers ?? existing?.storeIdentifiers ?? DEFAULT_STORE_IDENTIFIERS,
+      config: nextConfig,
     };
 
-    if (input.apiToken !== undefined) row.api_token = encryptSecret(input.apiToken);
-    else if (existing?.apiToken) row.api_token = encryptSecret(existing.apiToken);
-
-    if (input.apiKey !== undefined) row.api_key = encryptSecret(input.apiKey);
-    else if (existing?.apiKey) row.api_key = encryptSecret(existing.apiKey);
-
-    if (input.apiSecret !== undefined) row.api_secret = encryptSecret(input.apiSecret);
-    else if (existing?.apiSecret) row.api_secret = encryptSecret(existing.apiSecret);
-
-    if (input.accountId !== undefined) row.account_id = input.accountId || null;
-    if (input.webhookSecret !== undefined) row.webhook_secret = encryptSecret(input.webhookSecret);
+    row.api_token = encryptSecret(nextApiToken);
+    row.api_key = encryptSecret(nextApiKey);
+    row.api_secret = encryptSecret(nextApiSecret);
+    row.account_id = nextAccountId || null;
+    row.webhook_secret = encryptSecret(nextWebhookSecret);
 
     const attempt = await supabase
       .from("courier_configurations")
@@ -352,23 +591,23 @@ export async function upsertCourierConfig(input: {
     name: String(input.name ?? existing?.name ?? cleanId),
     nameAr: String(input.nameAr ?? existing?.nameAr ?? input.name ?? cleanId),
     family: String(input.family ?? existing?.family ?? "ecotrack"),
-    baseUrl: (input.baseUrl ?? existing?.baseUrl ?? "https://redex.ecotrack.dz").replace(/\/+$/, ""),
+    baseUrl: resolvedBaseUrl,
     isActive: input.isActive ?? existing?.isActive ?? true,
     isDefault: input.isDefault ?? existing?.isDefault ?? false,
     supportsStopDesk: input.supportsStopDesk ?? existing?.supportsStopDesk ?? true,
     autoValidate: input.autoValidate ?? existing?.autoValidate ?? false,
-    isExternalExcelOnly: input.isExternalExcelOnly ?? existing?.isExternalExcelOnly ?? false,
+    isExternalExcelOnly: input.isExternalExcelOnly ?? existing?.isExternalExcelOnly ?? isExcelOnly,
     originHub: input.originHub ?? existing?.originHub ?? "07",
     trackingUrlTemplate: input.trackingUrlTemplate ?? existing?.trackingUrlTemplate ?? null,
-    apiKey: input.apiKey ?? existing?.apiKey ?? "",
-    apiToken: input.apiToken ?? existing?.apiToken ?? "",
-    apiSecret: input.apiSecret ?? existing?.apiSecret ?? "",
-    accountId: input.accountId ?? existing?.accountId ?? "",
-    webhookSecret: input.webhookSecret ?? existing?.webhookSecret ?? "",
+    apiKey: nextApiKey,
+    apiToken: nextApiToken,
+    apiSecret: nextApiSecret,
+    accountId: nextAccountId,
+    webhookSecret: nextWebhookSecret,
     storeIdentifiers: input.storeIdentifiers ?? existing?.storeIdentifiers ?? DEFAULT_STORE_IDENTIFIERS,
     rateLimitSnapshot: existing?.rateLimitSnapshot ?? {},
     lastSyncedAt: existing?.lastSyncedAt ?? null,
-    config: existing?.config ?? {},
+    config: nextConfig,
   });
 }
 
@@ -392,15 +631,20 @@ export async function autoRegisterExternalCourier(params: {
   const existing = await loadCourierConfig(slug);
   if (existing) return toPublicCourierDTO(existing);
 
-  return upsertCourierConfig({
-    id: slug,
-    name: cleanName,
-    nameAr: cleanName,
-    family: params.family || "excel_only",
-    baseUrl: params.baseUrl || `https://excel-import.local/${slug}`,
-    isActive: true,
-    isDefault: false,
-    supportsStopDesk: true,
-    isExternalExcelOnly: true,
-  });
+  const safeCustomBaseUrl = params.baseUrl ? await assertSafeExternalHttpsUrl(params.baseUrl) : undefined;
+
+  return upsertCourierConfigInternal(
+    {
+      id: slug,
+      name: cleanName,
+      nameAr: cleanName,
+      family: params.family || "excel_only",
+      baseUrl: safeCustomBaseUrl || `https://excel-import.local/${slug}`,
+      isActive: true,
+      isDefault: false,
+      supportsStopDesk: true,
+      isExternalExcelOnly: true,
+    },
+    { allowSyntheticExcelLocal: !safeCustomBaseUrl },
+  );
 }

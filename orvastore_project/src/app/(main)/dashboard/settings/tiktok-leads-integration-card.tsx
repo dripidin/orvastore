@@ -123,19 +123,10 @@ const DEFAULT_LEAD_STATS: TikTokLeadStats = {
 };
 
 function buildAdminHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {
+  return {
     "Content-Type": "application/json",
     "X-Requested-With": "XMLHttpRequest",
   };
-  if (typeof window !== "undefined") {
-    try {
-      const token = window.localStorage.getItem("orva_admin_token");
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-    } catch {
-      // Ignore storage restrictions
-    }
-  }
-  return headers;
 }
 
 async function requestTikTokApi<T = Record<string, unknown>>(
@@ -175,7 +166,7 @@ function ConnectionStatusBadge({ summary }: { summary: TikTokConnectionBadgeSumm
   switch (summary.state) {
     case "connected":
       return (
-        <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold gap-1 text-[11px]">
+        <Badge className="gap-1 bg-emerald-600 font-bold text-[11px] text-white hover:bg-emerald-700">
           <CheckCircle2 className="size-3" />
           <span>{summary.labelAr}</span>
         </Badge>
@@ -185,7 +176,7 @@ function ConnectionStatusBadge({ summary }: { summary: TikTokConnectionBadgeSumm
     case "revoked":
     case "error":
       return (
-        <Badge variant="destructive" className="font-bold gap-1 text-[11px]">
+        <Badge variant="destructive" className="gap-1 font-bold text-[11px]">
           <ShieldAlert className="size-3" />
           <span>{summary.labelAr}</span>
         </Badge>
@@ -194,18 +185,17 @@ function ConnectionStatusBadge({ summary }: { summary: TikTokConnectionBadgeSumm
       return (
         <Badge
           variant="outline"
-          className="border-blue-400 text-blue-700 bg-blue-50 dark:bg-blue-950/40 dark:text-blue-300 font-bold gap-1 text-[11px]"
+          className="gap-1 border-blue-400 bg-blue-50 font-bold text-[11px] text-blue-700 dark:bg-blue-950/40 dark:text-blue-300"
         >
           <ShieldCheck className="size-3" />
           <span>{summary.labelAr}</span>
         </Badge>
       );
-    case "not_configured":
     default:
       return (
         <Badge
           variant="outline"
-          className="border-slate-300 text-slate-600 bg-slate-50 dark:bg-slate-900 dark:text-slate-400 font-bold text-[11px]"
+          className="border-slate-300 bg-slate-50 font-bold text-[11px] text-slate-600 dark:bg-slate-900 dark:text-slate-400"
         >
           <span>{summary.labelAr}</span>
         </Badge>
@@ -217,7 +207,7 @@ function FormStatusBadge({ status }: { status: PublicTikTokForm["status"] }) {
   switch (status) {
     case "ACTIVE":
       return (
-        <Badge className="bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+        <Badge className="border border-emerald-500/30 bg-emerald-600/15 font-bold text-[10px] text-emerald-700 dark:text-emerald-300">
           نشط (ACTIVE)
         </Badge>
       );
@@ -225,20 +215,20 @@ function FormStatusBadge({ status }: { status: PublicTikTokForm["status"] }) {
       return (
         <Badge
           variant="outline"
-          className="border-amber-400 text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 text-[10px] font-bold"
+          className="border-amber-400 bg-amber-50 font-bold text-[10px] text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
         >
           متوقف (PAUSED)
         </Badge>
       );
     case "ARCHIVED":
       return (
-        <Badge variant="secondary" className="text-[10px] font-bold">
+        <Badge variant="secondary" className="font-bold text-[10px]">
           مؤرشف (ARCHIVED)
         </Badge>
       );
     case "DELETED":
       return (
-        <Badge variant="destructive" className="text-[10px] font-bold gap-1">
+        <Badge variant="destructive" className="gap-1 font-bold text-[10px]">
           <XCircle className="size-3" />
           <span>محذوف من TikTok (DELETED)</span>
         </Badge>
@@ -260,7 +250,7 @@ function TriggerSourceBadge({ source }: { source: TikTokSyncLogItem["triggerSour
     reconciliation: "مزامنة تاريخية",
   };
   return (
-    <Badge variant="outline" className="text-[10px] font-medium">
+    <Badge variant="outline" className="font-medium text-[10px]">
       {labels[source] || source}
     </Badge>
   );
@@ -269,7 +259,7 @@ function TriggerSourceBadge({ source }: { source: TikTokSyncLogItem["triggerSour
 function SyncRunStatusBadge({ status }: { status: TikTokSyncLogItem["status"] }) {
   if (status === "success") {
     return (
-      <Badge className="bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+      <Badge className="border border-emerald-500/30 bg-emerald-600/15 font-bold text-[10px] text-emerald-700 dark:text-emerald-300">
         ناجح
       </Badge>
     );
@@ -278,14 +268,14 @@ function SyncRunStatusBadge({ status }: { status: TikTokSyncLogItem["status"] })
     return (
       <Badge
         variant="outline"
-        className="border-amber-400 text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 text-[10px] font-bold"
+        className="border-amber-400 bg-amber-50 font-bold text-[10px] text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
       >
         جزئي
       </Badge>
     );
   }
   return (
-    <Badge variant="destructive" className="text-[10px] font-bold">
+    <Badge variant="destructive" className="font-bold text-[10px]">
       فشل
     </Badge>
   );
@@ -305,19 +295,19 @@ function FeedbackAlert({ feedback, onDismiss }: { feedback: InlineFeedback | nul
 
   return (
     <Alert className={`py-2.5 text-xs ${styles}`}>
-      <div className="flex items-start justify-between gap-2 w-full">
+      <div className="flex w-full items-start justify-between gap-2">
         <div className="flex items-start gap-2">
           {feedback.type === "error" ? (
-            <AlertCircle className="size-4 shrink-0 mt-0.5" />
+            <AlertCircle className="mt-0.5 size-4 shrink-0" />
           ) : feedback.type === "warning" ? (
-            <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
           ) : feedback.type === "success" ? (
-            <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
+            <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
           ) : (
-            <Info className="size-4 shrink-0 mt-0.5" />
+            <Info className="mt-0.5 size-4 shrink-0" />
           )}
           <div className="space-y-0.5">
-            {feedback.title && <AlertTitle className="text-xs font-bold">{feedback.title}</AlertTitle>}
+            {feedback.title && <AlertTitle className="font-bold text-xs">{feedback.title}</AlertTitle>}
             <AlertDescription className="text-xs leading-relaxed">{feedback.message}</AlertDescription>
           </div>
         </div>
@@ -446,7 +436,7 @@ export function TikTokLeadsIntegrationCard({
 
   React.useEffect(() => {
     setFormsPage(1);
-  }, [formSearch, formFilter]);
+  }, []);
 
   const selectedCatalogProduct = React.useMemo(
     () => catalogProducts.find((p) => p.id === selectedProductId) ?? null,
@@ -1033,7 +1023,7 @@ export function TikTokLeadsIntegrationCard({
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <div className="space-y-5" dir="rtl" data-testid="tiktok-ads-integration-panel">
+    <div className="w-full min-w-0 space-y-5" dir="rtl" data-testid="tiktok-ads-integration-panel">
       {/* OAuth Callback Result Banner */}
       {activeCallbackNotice && (
         <FeedbackAlert
@@ -1065,12 +1055,12 @@ export function TikTokLeadsIntegrationCard({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-base font-bold">إدارة اتصال TikTok Ads</CardTitle>
+                <CardTitle className="font-bold text-base">إدارة اتصال TikTok Ads</CardTitle>
                 <ConnectionStatusBadge summary={connectionSummary} />
                 {readiness?.sandboxMode && (
                   <Badge
                     variant="outline"
-                    className="border-amber-400 text-amber-700 bg-amber-50 dark:bg-amber-950/30 dark:text-amber-300 text-[10px] font-bold"
+                    className="border-amber-400 bg-amber-50 font-bold text-[10px] text-amber-700 dark:bg-amber-950/30 dark:text-amber-300"
                   >
                     وضع Sandbox التجريبي
                   </Badge>
@@ -1086,7 +1076,7 @@ export function TikTokLeadsIntegrationCard({
               size="sm"
               onClick={() => void loadDashboardData()}
               disabled={loading || isAnyActionBusy}
-              className="text-xs gap-1.5 h-8"
+              className="h-8 gap-1.5 text-xs"
             >
               <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
               <span>تحديث البيانات</span>
@@ -1096,7 +1086,7 @@ export function TikTokLeadsIntegrationCard({
 
         <CardContent className="space-y-4">
           {loading ? (
-            <div className="flex items-center gap-2 py-6 justify-center text-xs text-muted-foreground">
+            <div className="flex items-center justify-center gap-2 py-6 text-muted-foreground text-xs">
               <Loader2 className="size-4 animate-spin" />
               <span>جاري التحقق من حالة اتصال TikTok Ads على الخادم...</span>
             </div>
@@ -1110,7 +1100,7 @@ export function TikTokLeadsIntegrationCard({
                   className={
                     readiness.configurationStatus === "MISCONFIGURED"
                       ? "border-destructive/50 bg-destructive/10 py-3"
-                      : "border-amber-400/60 bg-amber-50/70 dark:bg-amber-950/20 py-3"
+                      : "border-amber-400/60 bg-amber-50/70 py-3 dark:bg-amber-950/20"
                   }
                 >
                   <AlertTriangle
@@ -1119,7 +1109,7 @@ export function TikTokLeadsIntegrationCard({
                     }`}
                   />
                   <AlertTitle
-                    className={`text-xs font-bold ${
+                    className={`font-bold text-xs ${
                       readiness.configurationStatus === "MISCONFIGURED"
                         ? "text-destructive"
                         : "text-amber-900 dark:text-amber-200"
@@ -1130,7 +1120,7 @@ export function TikTokLeadsIntegrationCard({
                       : "إعدادات تكامل TikTok غير مكتملة على الخادم"}
                   </AlertTitle>
                   <AlertDescription
-                    className={`text-xs space-y-2 mt-1 ${
+                    className={`mt-1 space-y-2 text-xs ${
                       readiness.configurationStatus === "MISCONFIGURED"
                         ? "text-destructive/90"
                         : "text-amber-800 dark:text-amber-300"
@@ -1145,7 +1135,7 @@ export function TikTokLeadsIntegrationCard({
                         <Badge
                           key={envKey}
                           variant="outline"
-                          className="font-mono text-[10px] border-amber-500/50 bg-background"
+                          className="border-amber-500/50 bg-background font-mono text-[10px]"
                         >
                           MISSING: {envKey}
                         </Badge>
@@ -1168,14 +1158,14 @@ export function TikTokLeadsIntegrationCard({
 
                     {readiness.configurationErrors?.some((e) => e.key === "TIKTOK_REDIRECT_URI") && (
                       <div
-                        className="rounded border bg-background/90 p-2.5 space-y-1.5 text-xs text-foreground mt-2"
+                        className="mt-2 space-y-1.5 rounded border bg-background/90 p-2.5 text-foreground text-xs"
                         dir="rtl"
                       >
                         <div className="font-semibold text-primary">
                           الرابط المعتمد المطلوب في منصة مطوري TikTok وبيئة الخادم:
                         </div>
                         <div
-                          className="flex items-center justify-between gap-2 bg-muted/60 px-2.5 py-1.5 rounded font-mono text-[11px] break-all"
+                          className="flex items-center justify-between gap-2 break-all rounded bg-muted/60 px-2.5 py-1.5 font-mono text-[11px]"
                           dir="ltr"
                         >
                           <span>https://orva-store.com/api/integrations/tiktok/callback/</span>
@@ -1183,7 +1173,7 @@ export function TikTokLeadsIntegrationCard({
                             type="button"
                             variant="ghost"
                             size="sm"
-                            className="h-6 px-2 text-[10px] gap-1 shrink-0"
+                            className="h-6 shrink-0 gap-1 px-2 text-[10px]"
                             onClick={handleCopyRedirectUrl}
                           >
                             {copiedRedirect ? (
@@ -1204,13 +1194,13 @@ export function TikTokLeadsIntegrationCard({
               {connectionSummary.requiresReconnect && (
                 <Alert variant="destructive" className="py-3">
                   <ShieldAlert className="size-4" />
-                  <AlertTitle className="text-xs font-bold">
+                  <AlertTitle className="font-bold text-xs">
                     {connectionSummary.labelAr} — يتطلب إعادة التفويض
                   </AlertTitle>
                   <AlertDescription className="text-xs leading-relaxed">
                     {connectionSummary.descriptionAr}
                     {connection?.lastError && (
-                      <span className="block mt-1 font-mono text-[11px] opacity-90" dir="ltr">
+                      <span className="mt-1 block font-mono text-[11px] opacity-90" dir="ltr">
                         {connection.lastError}
                       </span>
                     )}
@@ -1220,10 +1210,10 @@ export function TikTokLeadsIntegrationCard({
 
               {/* Connected Metadata Grid (Zero Tokens / Zero Secrets) */}
               {connection && connection.status !== "disconnected" ? (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 rounded-xl border bg-muted/30 p-3.5 text-xs">
+                <div className="grid grid-cols-1 gap-3 rounded-xl border bg-muted/30 p-3.5 text-xs sm:grid-cols-2 lg:grid-cols-4">
                   <div className="space-y-0.5">
                     <div className="text-[11px] text-muted-foreground">معرّف تطبيق TikTok (App ID)</div>
-                    <div className="font-mono font-semibold text-foreground break-all" dir="ltr">
+                    <div className="break-all font-mono font-semibold text-foreground" dir="ltr">
                       {connection.appId}
                     </div>
                   </div>
@@ -1260,7 +1250,7 @@ export function TikTokLeadsIntegrationCard({
                   </div>
                 </div>
               ) : (
-                <div className="rounded-xl border border-dashed p-4 text-xs text-muted-foreground flex items-center gap-3">
+                <div className="flex items-center gap-3 rounded-xl border border-dashed p-4 text-muted-foreground text-xs">
                   <Lock className="size-4 shrink-0 text-muted-foreground" />
                   <p className="leading-relaxed">
                     اضغط على زر «ربط حساب TikTok Business» لتوجيهك بأمان إلى منصة تيك توك لتأكيد منح الصلاحيات للمتجر.
@@ -1276,7 +1266,7 @@ export function TikTokLeadsIntegrationCard({
                     size="sm"
                     onClick={handleStartConnect}
                     disabled={!readiness?.configured || isAnyActionBusy}
-                    className="text-xs gap-1.5 h-9"
+                    className="h-9 gap-1.5 text-xs"
                   >
                     {busyAction === "connect_start" ? (
                       <Loader2 className="size-3.5 animate-spin" />
@@ -1297,7 +1287,7 @@ export function TikTokLeadsIntegrationCard({
                       size="sm"
                       onClick={() => setDisconnectOpen(true)}
                       disabled={isAnyActionBusy}
-                      className="text-xs gap-1.5 h-9 text-destructive border-destructive/30 hover:bg-destructive/10 hover:text-destructive"
+                      className="h-9 gap-1.5 border-destructive/30 text-destructive text-xs hover:bg-destructive/10 hover:text-destructive"
                     >
                       <Unlink className="size-3.5" />
                       <span>فصل حساب TikTok</span>
@@ -1305,7 +1295,7 @@ export function TikTokLeadsIntegrationCard({
                   )}
                 </div>
 
-                <div className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                   <Lock className="size-3" />
                   <span>اتصال محمي ومشفر بالكامل</span>
                 </div>
@@ -1322,7 +1312,7 @@ export function TikTokLeadsIntegrationCard({
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
-              <CardTitle className="text-base font-bold">الحسابات الإعلانية (TikTok Ad Accounts)</CardTitle>
+              <CardTitle className="font-bold text-base">الحسابات الإعلانية (TikTok Ad Accounts)</CardTitle>
               <CardDescription className="text-xs">
                 اختر الحساب الإعلاني النشط الذي تطلق منه الإعلانات لاستقبال الطلبيات منه.
               </CardDescription>
@@ -1332,8 +1322,8 @@ export function TikTokLeadsIntegrationCard({
               variant="outline"
               size="sm"
               onClick={handleRefreshAccounts}
-              disabled={!connection || connection.status !== "connected" || isAnyActionBusy}
-              className="text-xs gap-1.5 h-8"
+              disabled={connection?.status !== "connected" || isAnyActionBusy}
+              className="h-8 gap-1.5 text-xs"
             >
               {busyAction === "accounts_refresh" ? (
                 <Loader2 className="size-3.5 animate-spin" />
@@ -1349,13 +1339,13 @@ export function TikTokLeadsIntegrationCard({
           <FeedbackAlert feedback={accountsFeedback} onDismiss={() => setAccountsFeedback(null)} />
 
           {/* Canonical Webhook Endpoint Bar */}
-          <div className="rounded-lg border bg-muted/30 p-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div className="space-y-0.5 min-w-0">
-              <div className="text-[11px] font-bold text-foreground flex items-center gap-1.5">
+          <div className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-1.5 font-bold text-[11px] text-foreground">
                 <Radio className="size-3.5 text-primary" />
                 <span>رابط الـ Webhook لاستقبال الطلبيات الفورية:</span>
               </div>
-              <div className="font-mono text-[11px] text-muted-foreground break-all" dir="ltr">
+              <div className="break-all font-mono text-[11px] text-muted-foreground" dir="ltr">
                 {webhookUrlDisplay}
               </div>
             </div>
@@ -1364,7 +1354,7 @@ export function TikTokLeadsIntegrationCard({
               variant="outline"
               size="sm"
               onClick={handleCopyWebhookUrl}
-              className="text-xs gap-1.5 h-8 shrink-0 self-start sm:self-center"
+              className="h-8 shrink-0 gap-1.5 self-start text-xs sm:self-center"
             >
               {copiedWebhook ? <Check className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
               <span>{copiedWebhook ? "تم النسخ" : "نسخ الرابط"}</span>
@@ -1372,8 +1362,8 @@ export function TikTokLeadsIntegrationCard({
           </div>
 
           {accounts.length === 0 ? (
-            <div className="rounded-xl border border-dashed py-8 px-4 text-center space-y-2">
-              <p className="text-xs font-medium text-foreground">لا توجد حسابات إعلانية مخزنة حالياً</p>
+            <div className="space-y-2 rounded-xl border border-dashed px-4 py-8 text-center">
+              <p className="font-medium text-foreground text-xs">لا توجد حسابات إعلانية مخزنة حالياً</p>
               <p className="text-[11px] text-muted-foreground">
                 {connection?.status === "connected"
                   ? "اضغط على «تحديث الحسابات» لجلب الحسابات الإعلانية المصرح بها من TikTok Business."
@@ -1381,7 +1371,7 @@ export function TikTokLeadsIntegrationCard({
               </p>
             </div>
           ) : (
-            <div className="rounded-lg border overflow-hidden">
+            <div className="overflow-hidden rounded-lg border">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -1404,11 +1394,11 @@ export function TikTokLeadsIntegrationCard({
                         key={acc.advertiserId}
                         className={acc.isSelected ? "bg-emerald-50/40 dark:bg-emerald-950/15" : ""}
                       >
-                        <TableCell className="text-xs font-semibold">
+                        <TableCell className="font-semibold text-xs">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span>{acc.advertiserName}</span>
                             {acc.isSelected && (
-                              <Badge className="bg-emerald-600 text-white text-[10px]">الحساب النشط</Badge>
+                              <Badge className="bg-emerald-600 text-[10px] text-white">الحساب النشط</Badge>
                             )}
                           </div>
                         </TableCell>
@@ -1420,14 +1410,14 @@ export function TikTokLeadsIntegrationCard({
                             {acc.accountStatus}
                           </Badge>
                         </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
+                        <TableCell className="text-muted-foreground text-xs">
                           <span className="font-mono">{acc.currency}</span>
                           <span className="mx-1">·</span>
                           <span className="font-mono text-[11px]">{acc.timezone}</span>
                         </TableCell>
                         <TableCell className="text-xs">
                           {acc.webhookSubscribed ? (
-                            <Badge className="bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[10px]">
+                            <Badge className="border border-emerald-500/30 bg-emerald-600/15 text-[10px] text-emerald-700 dark:text-emerald-300">
                               Webhook مفعّل
                             </Badge>
                           ) : (
@@ -1446,7 +1436,7 @@ export function TikTokLeadsIntegrationCard({
                                 isRevoked || acc.isSelected || connection?.status !== "connected" || isAnyActionBusy
                               }
                               onClick={() => void handleSelectAdvertiser(acc.advertiserId)}
-                              className="text-[11px] h-7 px-2.5 gap-1"
+                              className="h-7 gap-1 px-2.5 text-[11px]"
                             >
                               {isSelecting && <Loader2 className="size-3 animate-spin" />}
                               <span>{acc.isSelected ? "مفعّل حالياً" : "اختيار كنشط"}</span>
@@ -1458,7 +1448,7 @@ export function TikTokLeadsIntegrationCard({
                               variant="outline"
                               disabled={isRevoked || connection?.status !== "connected" || isAnyActionBusy}
                               onClick={() => void handleToggleWebhook(acc)}
-                              className="text-[11px] h-7 px-2.5 gap-1"
+                              className="h-7 gap-1 px-2.5 text-[11px]"
                             >
                               {isTogglingWebhook && <Loader2 className="size-3 animate-spin" />}
                               <span>{acc.webhookSubscribed ? "إيقاف Webhook" : "تفعيل Webhook"}</span>
@@ -1482,7 +1472,7 @@ export function TikTokLeadsIntegrationCard({
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
-              <CardTitle className="text-base font-bold">
+              <CardTitle className="font-bold text-base">
                 النماذج الفورية وربط منتجات كتالوج ORVA (Instant Forms)
               </CardTitle>
               <CardDescription className="text-xs">
@@ -1495,8 +1485,8 @@ export function TikTokLeadsIntegrationCard({
               variant="outline"
               size="sm"
               onClick={handleRefreshForms}
-              disabled={!connection || connection.status !== "connected" || !activeAccount || isAnyActionBusy}
-              className="text-xs gap-1.5 h-8"
+              disabled={connection?.status !== "connected" || !activeAccount || isAnyActionBusy}
+              className="h-8 gap-1.5 text-xs"
             >
               {busyAction === "forms_refresh" ? (
                 <Loader2 className="size-3.5 animate-spin" />
@@ -1513,13 +1503,13 @@ export function TikTokLeadsIntegrationCard({
 
           {/* Search & Filter Controls */}
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative flex-1 max-w-md">
-              <Search className="size-3.5 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <div className="relative max-w-md flex-1">
+              <Search className="pointer-events-none absolute top-1/2 right-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={formSearch}
                 onChange={(e) => setFormSearch(e.target.value)}
                 placeholder="بحث باسم النموذج أو المعرّف أو المنتج المربوط..."
-                className="pr-8 h-8 text-xs"
+                className="h-8 pr-8 text-xs"
                 aria-label="بحث في النماذج الفورية"
               />
             </div>
@@ -1552,7 +1542,7 @@ export function TikTokLeadsIntegrationCard({
                   size="sm"
                   variant={formFilter === tab.id ? "default" : "outline"}
                   onClick={() => setFormFilter(tab.id)}
-                  className="text-[11px] h-7 px-2.5"
+                  className="h-7 px-2.5 text-[11px]"
                 >
                   {tab.label}
                 </Button>
@@ -1562,9 +1552,9 @@ export function TikTokLeadsIntegrationCard({
 
           {/* Forms List */}
           {paginatedForms.totalItems === 0 ? (
-            <div className="rounded-xl border border-dashed py-8 px-4 text-center space-y-2">
-              <FileText className="size-6 mx-auto text-muted-foreground/60" />
-              <p className="text-xs font-medium text-foreground">
+            <div className="space-y-2 rounded-xl border border-dashed px-4 py-8 text-center">
+              <FileText className="mx-auto size-6 text-muted-foreground/60" />
+              <p className="font-medium text-foreground text-xs">
                 {forms.length === 0
                   ? "لا توجد نماذج فورية محفوظة لهذا الحساب بعد"
                   : "لا توجد نماذج مطابقة لمعايير البحث أو التصفية"}
@@ -1590,7 +1580,7 @@ export function TikTokLeadsIntegrationCard({
                   <div
                     key={form.formId}
                     data-form-id={form.formId}
-                    className={`rounded-xl border p-3.5 space-y-3 transition-colors ${
+                    className={`space-y-3 rounded-xl border p-3.5 transition-colors ${
                       isDeleted
                         ? "border-destructive/40 bg-destructive/5 opacity-85"
                         : !form.mapping
@@ -1600,21 +1590,21 @@ export function TikTokLeadsIntegrationCard({
                   >
                     {/* Header Row */}
                     <div className="flex flex-col gap-2.5 lg:flex-row lg:items-start lg:justify-between">
-                      <div className="space-y-1 min-w-0">
+                      <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-bold text-foreground break-words">{form.formName}</span>
+                          <span className="break-words font-bold text-foreground text-sm">{form.formName}</span>
                           <FormStatusBadge status={form.status} />
                           {!form.mapping && !isDeleted && (
                             <Badge
                               variant="outline"
-                              className="border-amber-500 text-amber-800 bg-amber-100/80 dark:bg-amber-950/50 dark:text-amber-300 text-[10px] font-bold gap-1"
+                              className="gap-1 border-amber-500 bg-amber-100/80 font-bold text-[10px] text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
                             >
                               <AlertTriangle className="size-3" />
                               <span>غير مربوط بمنتج</span>
                             </Badge>
                           )}
                           {form.syncEnabled && !isDeleted && form.mapping && (
-                            <Badge className="bg-emerald-600 text-white text-[10px] font-bold">المزامنة مفعّلة</Badge>
+                            <Badge className="bg-emerald-600 font-bold text-[10px] text-white">المزامنة مفعّلة</Badge>
                           )}
                         </div>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
@@ -1627,11 +1617,11 @@ export function TikTokLeadsIntegrationCard({
                       </div>
 
                       {/* Per-Form Controls */}
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
                         <div className="flex items-center gap-2 rounded-lg border bg-background px-2.5 py-1.5">
                           <Label
                             htmlFor={`sync-switch-${form.formId}`}
-                            className="text-[11px] font-medium cursor-pointer"
+                            className="cursor-pointer font-medium text-[11px]"
                           >
                             المزامنة
                           </Label>
@@ -1650,7 +1640,7 @@ export function TikTokLeadsIntegrationCard({
                           variant={form.mapping ? "outline" : "default"}
                           disabled={isDeleted || isAnyActionBusy}
                           onClick={() => openMappingDialog(form)}
-                          className="text-xs h-8 gap-1.5"
+                          className="h-8 gap-1.5 text-xs"
                         >
                           <Package className="size-3.5" />
                           <span>{form.mapping ? "تعديل الربط" : "ربط بمنتج ORVA"}</span>
@@ -1662,7 +1652,7 @@ export function TikTokLeadsIntegrationCard({
                           variant="outline"
                           disabled={isDeleted || !connection || connection.status !== "connected" || isAnyActionBusy}
                           onClick={() => void handleSyncSingleForm(form)}
-                          className="text-xs h-8 gap-1.5"
+                          className="h-8 gap-1.5 text-xs"
                         >
                           {busyAction === `sync_form_${form.formId}` ? (
                             <Loader2 className="size-3.5 animate-spin" />
@@ -1676,7 +1666,7 @@ export function TikTokLeadsIntegrationCard({
 
                     {/* Authoritative Mapped Product Summary OR Clear Unmapped / Deleted Notice */}
                     {isDeleted ? (
-                      <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11px] text-destructive flex items-center gap-2">
+                      <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">
                         <XCircle className="size-3.5 shrink-0" />
                         <span>
                           هذا النموذج لم يعد موجوداً على TikTok (محذوف). تم تعطيل المزامنة تلقائياً مع الحفاظ على سجل
@@ -1684,7 +1674,7 @@ export function TikTokLeadsIntegrationCard({
                         </span>
                       </div>
                     ) : form.mapping ? (
-                      <div className="rounded-lg border bg-muted/35 p-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+                      <div className="grid grid-cols-1 gap-2 rounded-lg border bg-muted/35 p-2.5 text-xs sm:grid-cols-2 lg:grid-cols-4">
                         <div>
                           <div className="text-[10px] text-muted-foreground">منتج ORVA المعتمد (من الكتالوج)</div>
                           <div className="font-bold text-foreground">{form.mapping.productName}</div>
@@ -1693,7 +1683,7 @@ export function TikTokLeadsIntegrationCard({
                           <div className="text-[10px] text-muted-foreground">سعر البيع المعتمد على الخادم</div>
                           <div className="font-bold text-emerald-700 dark:text-emerald-400">
                             {formatDzd(form.mapping.productPrice)}
-                            <span className="text-[10px] font-mono text-muted-foreground mr-1.5">
+                            <span className="ms-1.5 font-mono text-[10px] text-muted-foreground">
                               ({form.mapping.packId})
                             </span>
                           </div>
@@ -1717,7 +1707,7 @@ export function TikTokLeadsIntegrationCard({
                         </div>
                       </div>
                     ) : (
-                      <div className="rounded-lg border border-amber-400/50 bg-amber-50/70 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200 flex items-center gap-2">
+                      <div className="flex items-center gap-2 rounded-lg border border-amber-400/50 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
                         <AlertTriangle className="size-3.5 shrink-0" />
                         <span>
                           {syncGuard.reasonAr ||
@@ -1732,7 +1722,7 @@ export function TikTokLeadsIntegrationCard({
                         <button
                           type="button"
                           onClick={() => toggleExpandFields(form.formId)}
-                          className="text-[11px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1 cursor-pointer"
+                          className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
                         >
                           {isExpanded ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
                           <span>حقول النموذج الفوري ({form.fields.length} حقل)</span>
@@ -1743,7 +1733,7 @@ export function TikTokLeadsIntegrationCard({
                               <Badge
                                 key={`${form.formId}-field-${idx}`}
                                 variant="secondary"
-                                className="text-[10px] gap-1"
+                                className="gap-1 text-[10px]"
                               >
                                 <span>{field.field_name}</span>
                                 <span className="font-mono opacity-70">({field.field_type})</span>
@@ -1756,7 +1746,7 @@ export function TikTokLeadsIntegrationCard({
                     )}
 
                     {isFormBusy && (
-                      <div className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                         <Loader2 className="size-3 animate-spin" />
                         <span>جاري تنفيذ الإجراء...</span>
                       </div>
@@ -1767,8 +1757,8 @@ export function TikTokLeadsIntegrationCard({
 
               {/* Client-Side Pagination Controls */}
               {paginatedForms.totalPages > 1 && (
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-xs">
-                  <div className="text-muted-foreground text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs">
+                  <div className="text-[11px] text-muted-foreground">
                     عرض {paginatedForms.startIndex + 1}–{paginatedForms.endIndex} من أصل {paginatedForms.totalItems}{" "}
                     نموذج
                   </div>
@@ -1779,12 +1769,12 @@ export function TikTokLeadsIntegrationCard({
                       size="sm"
                       disabled={paginatedForms.page <= 1}
                       onClick={() => setFormsPage((p) => Math.max(1, p - 1))}
-                      className="h-7 px-2 text-xs gap-1"
+                      className="h-7 gap-1 px-2 text-xs"
                     >
                       <ChevronRight className="size-3.5" />
                       <span>السابق</span>
                     </Button>
-                    <span className="px-2 text-[11px] font-medium">
+                    <span className="px-2 font-medium text-[11px]">
                       صفحة {paginatedForms.page} / {paginatedForms.totalPages}
                     </span>
                     <Button
@@ -1793,7 +1783,7 @@ export function TikTokLeadsIntegrationCard({
                       size="sm"
                       disabled={paginatedForms.page >= paginatedForms.totalPages}
                       onClick={() => setFormsPage((p) => Math.min(paginatedForms.totalPages, p + 1))}
-                      className="h-7 px-2 text-xs gap-1"
+                      className="h-7 gap-1 px-2 text-xs"
                     >
                       <span>التالي</span>
                       <ChevronLeft className="size-3.5" />
@@ -1811,7 +1801,7 @@ export function TikTokLeadsIntegrationCard({
          ===================================================================== */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base font-bold">
+          <CardTitle className="font-bold text-base">
             التحكم في المزامنة والاسترداد التاريخي (Synchronization)
           </CardTitle>
           <CardDescription className="text-xs">
@@ -1825,9 +1815,9 @@ export function TikTokLeadsIntegrationCard({
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             {/* Sync All Enabled Forms */}
-            <div className="rounded-xl border p-3.5 space-y-2.5 flex flex-col justify-between">
+            <div className="flex flex-col justify-between space-y-2.5 rounded-xl border p-3.5">
               <div className="space-y-1">
-                <div className="text-xs font-bold flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 font-bold text-xs">
                   <RefreshCw className="size-3.5 text-primary" />
                   <span>مزامنة جميع النماذج المفعّلة</span>
                 </div>
@@ -1841,13 +1831,9 @@ export function TikTokLeadsIntegrationCard({
                 size="sm"
                 onClick={handleSyncAllEnabled}
                 disabled={
-                  !connection ||
-                  connection.status !== "connected" ||
-                  !activeAccount ||
-                  enabledFormsCount === 0 ||
-                  isAnyActionBusy
+                  connection?.status !== "connected" || !activeAccount || enabledFormsCount === 0 || isAnyActionBusy
                 }
-                className="w-full text-xs h-8 gap-1.5"
+                className="h-8 w-full gap-1.5 text-xs"
               >
                 {busyAction === "sync_all" ? (
                   <Loader2 className="size-3.5 animate-spin" />
@@ -1859,9 +1845,9 @@ export function TikTokLeadsIntegrationCard({
             </div>
 
             {/* Retry Failed Leads */}
-            <div className="rounded-xl border p-3.5 space-y-2.5 flex flex-col justify-between">
+            <div className="flex flex-col justify-between space-y-2.5 rounded-xl border p-3.5">
               <div className="space-y-1">
-                <div className="text-xs font-bold flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 font-bold text-xs">
                   <RotateCcw className="size-3.5 text-amber-600" />
                   <span>إعادة محاولة العملاء الفاشلين</span>
                 </div>
@@ -1876,7 +1862,7 @@ export function TikTokLeadsIntegrationCard({
                 size="sm"
                 onClick={() => void handleRetryFailedLeads()}
                 disabled={retryableLeadsCount === 0 || isAnyActionBusy}
-                className="w-full text-xs h-8 gap-1.5"
+                className="h-8 w-full gap-1.5 text-xs"
               >
                 {busyAction === "retry_failed" ? (
                   <Loader2 className="size-3.5 animate-spin" />
@@ -1888,9 +1874,9 @@ export function TikTokLeadsIntegrationCard({
             </div>
 
             {/* Historical Reconciliation (<= 90 days) */}
-            <div className="rounded-xl border p-3.5 space-y-2.5 flex flex-col justify-between">
+            <div className="flex flex-col justify-between space-y-2.5 rounded-xl border p-3.5">
               <div className="space-y-1">
-                <div className="text-xs font-bold flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 font-bold text-xs">
                   <History className="size-3.5 text-blue-600" />
                   <span>مزامنة تاريخية (حتى 90 يوماً)</span>
                 </div>
@@ -1917,8 +1903,8 @@ export function TikTokLeadsIntegrationCard({
                   variant="outline"
                   size="sm"
                   onClick={handleHistoricalReconcile}
-                  disabled={!connection || connection.status !== "connected" || !activeAccount || isAnyActionBusy}
-                  className="flex-1 text-xs h-8 gap-1.5"
+                  disabled={connection?.status !== "connected" || !activeAccount || isAnyActionBusy}
+                  className="h-8 flex-1 gap-1.5 text-xs"
                 >
                   {busyAction === "reconcile" ? (
                     <Loader2 className="size-3.5 animate-spin" />
@@ -1933,35 +1919,35 @@ export function TikTokLeadsIntegrationCard({
 
           {/* Last Sync Run Metrics Strip */}
           {lastSyncResult && (
-            <div className="rounded-xl border bg-muted/35 p-3 space-y-2">
+            <div className="space-y-2 rounded-xl border bg-muted/35 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-bold text-foreground">نتيجة آخر تشغيل: {lastSyncResult.label}</span>
-                <span className="text-[11px] text-muted-foreground font-mono">
+                <span className="font-mono text-[11px] text-muted-foreground">
                   {lastSyncResult.summary.durationMs} ms
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 text-center">
+              <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-5">
                 <div className="rounded-lg border bg-background p-2">
                   <div className="text-[10px] text-muted-foreground">تم جلبهم</div>
-                  <div className="text-sm font-bold">{lastSyncResult.summary.leadsFetched}</div>
+                  <div className="font-bold text-sm">{lastSyncResult.summary.leadsFetched}</div>
                 </div>
                 <div className="rounded-lg border bg-background p-2">
                   <div className="text-[10px] text-muted-foreground">تم استيرادهم</div>
-                  <div className="text-sm font-bold">{lastSyncResult.summary.leadsImported}</div>
+                  <div className="font-bold text-sm">{lastSyncResult.summary.leadsImported}</div>
                 </div>
                 <div className="rounded-lg border bg-background p-2">
                   <div className="text-[10px] text-muted-foreground">طلبيات Pending جديدة</div>
-                  <div className="text-sm font-bold text-emerald-600">{lastSyncResult.summary.ordersCreated}</div>
+                  <div className="font-bold text-emerald-600 text-sm">{lastSyncResult.summary.ordersCreated}</div>
                 </div>
                 <div className="rounded-lg border bg-background p-2">
                   <div className="text-[10px] text-muted-foreground">مكررة (تم تجاهلها)</div>
-                  <div className="text-sm font-bold text-muted-foreground">
+                  <div className="font-bold text-muted-foreground text-sm">
                     {lastSyncResult.summary.duplicatesSkipped}
                   </div>
                 </div>
                 <div className="rounded-lg border bg-background p-2">
                   <div className="text-[10px] text-muted-foreground">فشلت / تحتاج مراجعة</div>
-                  <div className="text-sm font-bold text-destructive">{lastSyncResult.summary.leadsFailed}</div>
+                  <div className="font-bold text-destructive text-sm">{lastSyncResult.summary.leadsFailed}</div>
                 </div>
               </div>
             </div>
@@ -1976,7 +1962,7 @@ export function TikTokLeadsIntegrationCard({
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
-              <CardTitle className="text-base font-bold">
+              <CardTitle className="font-bold text-base">
                 سجل المزامنة واسترداد العملاء (Logs & Lead Recovery)
               </CardTitle>
               <CardDescription className="text-xs">
@@ -1986,7 +1972,7 @@ export function TikTokLeadsIntegrationCard({
             </div>
             <a
               href="/dashboard/orders"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+              className="inline-flex items-center gap-1.5 font-medium text-primary text-xs hover:underline"
             >
               <span>عرض طلبيات TikTok في جدول الطلبيات</span>
               <ExternalLink className="size-3.5" />
@@ -1997,38 +1983,38 @@ export function TikTokLeadsIntegrationCard({
         <CardContent className="space-y-5">
           {/* Lead Status KPI Strip */}
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-            <div className="rounded-xl border p-3 bg-emerald-50/40 dark:bg-emerald-950/15">
+            <div className="rounded-xl border bg-emerald-50/40 p-3 dark:bg-emerald-950/15">
               <div className="text-[11px] text-muted-foreground">طلبيات أُنشئت (Pending)</div>
-              <div className="text-lg font-bold text-emerald-700 dark:text-emerald-400">
+              <div className="font-bold text-emerald-700 text-lg dark:text-emerald-400">
                 {leadStats.byStatus.order_created ?? 0}
               </div>
             </div>
-            <div className="rounded-xl border p-3 bg-muted/25">
+            <div className="rounded-xl border bg-muted/25 p-3">
               <div className="text-[11px] text-muted-foreground">مكررة (تم منعها)</div>
-              <div className="text-lg font-bold text-foreground">{leadStats.byStatus.duplicate_skipped ?? 0}</div>
+              <div className="font-bold text-foreground text-lg">{leadStats.byStatus.duplicate_skipped ?? 0}</div>
             </div>
-            <div className="rounded-xl border p-3 bg-amber-50/40 dark:bg-amber-950/15">
+            <div className="rounded-xl border bg-amber-50/40 p-3 dark:bg-amber-950/15">
               <div className="text-[11px] text-muted-foreground">هاتف غير صالح</div>
-              <div className="text-lg font-bold text-amber-700 dark:text-amber-400">
+              <div className="font-bold text-amber-700 text-lg dark:text-amber-400">
                 {leadStats.byStatus.invalid_phone ?? 0}
               </div>
             </div>
-            <div className="rounded-xl border p-3 bg-amber-50/40 dark:bg-amber-950/15">
+            <div className="rounded-xl border bg-amber-50/40 p-3 dark:bg-amber-950/15">
               <div className="text-[11px] text-muted-foreground">نموذج غير مربوط</div>
-              <div className="text-lg font-bold text-amber-700 dark:text-amber-400">
+              <div className="font-bold text-amber-700 text-lg dark:text-amber-400">
                 {leadStats.byStatus.unmapped_form ?? 0}
               </div>
             </div>
-            <div className="rounded-xl border p-3 bg-destructive/5">
+            <div className="rounded-xl border bg-destructive/5 p-3">
               <div className="text-[11px] text-muted-foreground">فشل إنشاء الطلب</div>
-              <div className="text-lg font-bold text-destructive">{leadStats.byStatus.order_creation_failed ?? 0}</div>
+              <div className="font-bold text-destructive text-lg">{leadStats.byStatus.order_creation_failed ?? 0}</div>
             </div>
           </div>
 
           {/* Recoverable Leads Table (Masked Phone Numbers ONLY) */}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-xs font-bold text-foreground">
+              <h4 className="font-bold text-foreground text-xs">
                 العملاء المحتملون الذين يحتاجون مراجعة أو إعادة محاولة ({recoverableLeads.length})
               </h4>
               <span className="text-[11px] text-muted-foreground">
@@ -2037,11 +2023,11 @@ export function TikTokLeadsIntegrationCard({
             </div>
 
             {recoverableLeads.length === 0 ? (
-              <div className="rounded-xl border border-dashed py-6 px-4 text-center text-xs text-muted-foreground">
+              <div className="rounded-xl border border-dashed px-4 py-6 text-center text-muted-foreground text-xs">
                 لا يوجد عملاء متعثرون أو بانتظار الاسترداد حالياً.
               </div>
             ) : (
-              <div className="rounded-lg border overflow-hidden">
+              <div className="overflow-hidden rounded-lg border">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -2059,13 +2045,13 @@ export function TikTokLeadsIntegrationCard({
 
                       return (
                         <TableRow key={lead.id || lead.externalLeadId}>
-                          <TableCell className="text-xs align-top">
+                          <TableCell className="align-top text-xs">
                             <div className="font-semibold text-foreground">{lead.customerName || "عميل بدون اسم"}</div>
                             <div className="font-mono text-[11px] text-muted-foreground" dir="ltr">
                               {lead.maskedPhone || "رقم غير صالح / غير متوفر"}
                             </div>
                           </TableCell>
-                          <TableCell className="text-xs align-top">
+                          <TableCell className="align-top text-xs">
                             <div className="font-mono text-[11px]" dir="ltr">
                               {lead.formId}
                             </div>
@@ -2074,13 +2060,13 @@ export function TikTokLeadsIntegrationCard({
                               {lead.mappedProductName ? ` · ${lead.mappedProductName}` : ""}
                             </div>
                           </TableCell>
-                          <TableCell className="text-xs align-top max-w-sm whitespace-normal">
+                          <TableCell className="max-w-sm whitespace-normal align-top text-xs">
                             <div className="space-y-1">
                               <Badge
                                 variant={meta.tone === "error" ? "destructive" : "outline"}
-                                className={`text-[10px] font-bold ${
+                                className={`font-bold text-[10px] ${
                                   meta.tone === "warning"
-                                    ? "border-amber-400 text-amber-800 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300"
+                                    ? "border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
                                     : ""
                                 }`}
                               >
@@ -2089,13 +2075,13 @@ export function TikTokLeadsIntegrationCard({
                               <p className="text-[11px] text-muted-foreground leading-relaxed">{meta.explanationAr}</p>
                               <p className="text-[10px] text-foreground/80">{meta.actionHintAr}</p>
                               {lead.errorMessage && (
-                                <p className="text-[10px] font-mono text-destructive/90 break-words" dir="ltr">
+                                <p className="break-words font-mono text-[10px] text-destructive/90" dir="ltr">
                                   {lead.errorMessage}
                                 </p>
                               )}
                             </div>
                           </TableCell>
-                          <TableCell className="text-xs align-top text-muted-foreground">
+                          <TableCell className="align-top text-muted-foreground text-xs">
                             <div>محاولات: {lead.retryCount}</div>
                             <div className="text-[10px]">{formatAlgiersDateTime(lead.importedAt)}</div>
                           </TableCell>
@@ -2108,7 +2094,7 @@ export function TikTokLeadsIntegrationCard({
                                   variant="outline"
                                   disabled={isAnyActionBusy}
                                   onClick={() => void handleRetryFailedLeads([lead.externalLeadId])}
-                                  className="text-[11px] h-7 px-2.5 gap-1"
+                                  className="h-7 gap-1 px-2.5 text-[11px]"
                                 >
                                   {isRetryingOne ? (
                                     <Loader2 className="size-3 animate-spin" />
@@ -2121,7 +2107,7 @@ export function TikTokLeadsIntegrationCard({
                               {lead.orderId && (
                                 <a
                                   href={`/dashboard/orders?orderId=${encodeURIComponent(lead.orderId)}`}
-                                  className="text-[11px] text-primary hover:underline inline-flex items-center gap-1"
+                                  className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
                                 >
                                   <span>فتح الطلب</span>
                                   <ExternalLink className="size-3" />
@@ -2140,17 +2126,17 @@ export function TikTokLeadsIntegrationCard({
 
           {/* Sync Audit Logs Table */}
           <div className="space-y-2">
-            <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
+            <h4 className="flex items-center gap-1.5 font-bold text-foreground text-xs">
               <Clock className="size-3.5 text-muted-foreground" />
               <span>سجل عمليات المزامنة الأخيرة ({logs.length})</span>
             </h4>
 
             {logs.length === 0 ? (
-              <div className="rounded-xl border border-dashed py-6 px-4 text-center text-xs text-muted-foreground">
+              <div className="rounded-xl border border-dashed px-4 py-6 text-center text-muted-foreground text-xs">
                 لم تُسجّل أي عملية مزامنة بعد.
               </div>
             ) : (
-              <div className="rounded-lg border overflow-hidden">
+              <div className="overflow-hidden rounded-lg border">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -2178,18 +2164,18 @@ export function TikTokLeadsIntegrationCard({
                         <TableCell className="font-mono text-[11px]" dir="ltr">
                           {log.formId || "الكل"}
                         </TableCell>
-                        <TableCell className="text-xs font-mono" dir="ltr">
+                        <TableCell className="font-mono text-xs" dir="ltr">
                           {log.leadsFetched} /{" "}
-                          <span className="text-emerald-700 dark:text-emerald-400 font-bold">{log.ordersCreated}</span>{" "}
+                          <span className="font-bold text-emerald-700 dark:text-emerald-400">{log.ordersCreated}</span>{" "}
                           / {log.duplicatesSkipped} /{" "}
-                          <span className={log.leadsFailed > 0 ? "text-destructive font-bold" : ""}>
+                          <span className={log.leadsFailed > 0 ? "font-bold text-destructive" : ""}>
                             {log.leadsFailed}
                           </span>
                         </TableCell>
                         <TableCell className="font-mono text-[11px] text-muted-foreground" dir="ltr">
                           {log.durationMs} ms
                         </TableCell>
-                        <TableCell className="text-[11px] text-muted-foreground max-w-xs whitespace-normal">
+                        <TableCell className="max-w-xs whitespace-normal text-[11px] text-muted-foreground">
                           {log.errorMessage ? <span className="text-destructive">{log.errorMessage}</span> : "—"}
                         </TableCell>
                       </TableRow>
@@ -2210,15 +2196,15 @@ export function TikTokLeadsIntegrationCard({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-base font-bold flex items-center gap-2">
+                <CardTitle className="flex items-center gap-2 font-bold text-base">
                   <Bell className="size-4 text-primary" />
                   <span>تنبيهات Telegram الاختيارية لعملاء TikTok</span>
                 </CardTitle>
-                <Badge variant={telegramOptIn.enabled ? "default" : "outline"} className="text-[10px] font-bold">
+                <Badge variant={telegramOptIn.enabled ? "default" : "outline"} className="font-bold text-[10px]">
                   {telegramOptIn.enabled ? "مفعّل (اختيارياً)" : "معطّل افتراضياً"}
                 </Badge>
                 {telegramOptIn.envLocked && (
-                  <Badge variant="secondary" className="text-[10px] font-mono">
+                  <Badge variant="secondary" className="font-mono text-[10px]">
                     مقفل عبر متغير البيئة
                   </Badge>
                 )}
@@ -2230,7 +2216,7 @@ export function TikTokLeadsIntegrationCard({
             </div>
 
             <div className="flex items-center gap-2.5 rounded-lg border bg-muted/30 px-3 py-2">
-              <Label htmlFor="tiktok-telegram-opt-in-switch" className="text-xs font-bold cursor-pointer">
+              <Label htmlFor="tiktok-telegram-opt-in-switch" className="cursor-pointer font-bold text-xs">
                 {telegramOptIn.enabled ? "تنبيهات TikTok مفعّلة" : "تنبيهات TikTok معطّلة"}
               </Label>
               <Switch
@@ -2247,13 +2233,13 @@ export function TikTokLeadsIntegrationCard({
         <CardContent className="space-y-3">
           <FeedbackAlert feedback={telegramFeedback} onDismiss={() => setTelegramFeedback(null)} />
 
-          <div className="rounded-xl border bg-muted/30 p-3.5 text-xs space-y-2 leading-relaxed">
+          <div className="space-y-2 rounded-xl border bg-muted/30 p-3.5 text-xs leading-relaxed">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-muted-foreground">جاهزية بوت Telegram الحالي للمتجر:</span>
               <Badge
                 variant={telegramOptIn.existingTelegramConfigured ? "default" : "outline"}
                 className={
-                  telegramOptIn.existingTelegramConfigured ? "bg-emerald-600 text-white text-[10px]" : "text-[10px]"
+                  telegramOptIn.existingTelegramConfigured ? "bg-emerald-600 text-[10px] text-white" : "text-[10px]"
                 }
               >
                 {telegramOptIn.existingTelegramConfigured
@@ -2284,8 +2270,8 @@ export function TikTokLeadsIntegrationCard({
           DISCONNECT CONFIRMATION DIALOG
          ===================================================================== */}
       <Dialog open={disconnectOpen} onOpenChange={setDisconnectOpen}>
-        <DialogContent className="sm:max-w-md" dir="rtl">
-          <DialogHeader className="pr-7">
+        <DialogContent size="sm" dir="rtl">
+          <DialogHeader>
             <DialogTitle className="text-right">تأكيد فصل حساب TikTok Business</DialogTitle>
             <DialogDescription className="text-right text-xs leading-relaxed">
               سيتم إلغاء التفويض لدى TikTok وحذف رموز الوصول المشفرة من خادم ORVA فوراً. ستبقى جميع الطلبيات السابقة
@@ -2299,7 +2285,7 @@ export function TikTokLeadsIntegrationCard({
               size="sm"
               onClick={handleConfirmDisconnect}
               disabled={isAnyActionBusy}
-              className="text-xs gap-1.5"
+              className="gap-1.5 text-xs"
             >
               {busyAction === "disconnect" && <Loader2 className="size-3.5 animate-spin" />}
               <span>تأكيد الفصل النهائي</span>
@@ -2327,8 +2313,8 @@ export function TikTokLeadsIntegrationCard({
           if (!open && !isAnyActionBusy) setMappingForm(null);
         }}
       >
-        <DialogContent className="sm:max-w-xl" dir="rtl">
-          <DialogHeader className="pr-7">
+        <DialogContent size="lg" className="max-h-[90dvh] overflow-y-auto" dir="rtl">
+          <DialogHeader>
             <DialogTitle className="text-right">ربط النموذج الفوري بمنتج من كتالوج ORVA</DialogTitle>
             <DialogDescription className="text-right text-xs">
               {mappingForm ? (
@@ -2352,7 +2338,7 @@ export function TikTokLeadsIntegrationCard({
 
             {/* Real ORVA Catalog Product Selector */}
             <div className="space-y-1.5">
-              <Label htmlFor="tiktok-map-product" className="text-xs font-bold">
+              <Label htmlFor="tiktok-map-product" className="font-bold text-xs">
                 المنتج المعتمد من كتالوج ORVA
               </Label>
               {catalogProducts.length === 0 ? (
@@ -2381,10 +2367,10 @@ export function TikTokLeadsIntegrationCard({
 
             {/* Read-Only Authoritative Server Price Preview */}
             {selectedCatalogProduct && (
-              <div className="rounded-lg border border-emerald-500/30 bg-emerald-50/50 dark:bg-emerald-950/20 p-3 space-y-1.5">
+              <div className="space-y-1.5 rounded-lg border border-emerald-500/30 bg-emerald-50/50 p-3 dark:bg-emerald-950/20">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold text-foreground">{selectedCatalogProduct.title}</span>
-                  <Badge className="bg-emerald-600 text-white text-xs font-bold">
+                  <Badge className="bg-emerald-600 font-bold text-white text-xs">
                     {formatDzd(selectedCatalogProduct.sellingPrice)}
                   </Badge>
                 </div>
@@ -2405,7 +2391,7 @@ export function TikTokLeadsIntegrationCard({
             {/* Default Wilaya & Delivery Type */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="tiktok-map-wilaya" className="text-xs font-bold">
+                <Label htmlFor="tiktok-map-wilaya" className="font-bold text-xs">
                   الولاية الافتراضية (في حال غيابها بالنموذج)
                 </Label>
                 <NativeSelect
@@ -2423,7 +2409,7 @@ export function TikTokLeadsIntegrationCard({
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="tiktok-map-delivery" className="text-xs font-bold">
+                <Label htmlFor="tiktok-map-delivery" className="font-bold text-xs">
                   طريقة التوصيل الافتراضية
                 </Label>
                 <NativeSelect
@@ -2440,9 +2426,9 @@ export function TikTokLeadsIntegrationCard({
 
             {/* Southern Wilaya / Zone-5 Stop-Desk Fallback Warning */}
             {wilayaDeliveryWarning && (
-              <Alert className="border-amber-400/60 bg-amber-50/80 dark:bg-amber-950/30 py-2.5 text-xs">
+              <Alert className="border-amber-400/60 bg-amber-50/80 py-2.5 text-xs dark:bg-amber-950/30">
                 <AlertTriangle className="size-4 text-amber-600" />
-                <AlertDescription className="text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
+                <AlertDescription className="text-[11px] text-amber-900 leading-relaxed dark:text-amber-200">
                   {wilayaDeliveryWarning}
                 </AlertDescription>
               </Alert>
@@ -2452,7 +2438,7 @@ export function TikTokLeadsIntegrationCard({
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <div className="flex items-center justify-between rounded-lg border p-2.5">
                 <div className="space-y-0.5 pl-2">
-                  <Label htmlFor="tiktok-map-autocreate" className="text-xs font-semibold cursor-pointer">
+                  <Label htmlFor="tiktok-map-autocreate" className="cursor-pointer font-semibold text-xs">
                     إنشاء طلب Pending تلقائياً
                   </Label>
                   <p className="text-[10px] text-muted-foreground">يحفظ الطلب بحالة pending فقط دون شحن لـ Redex</p>
@@ -2467,7 +2453,7 @@ export function TikTokLeadsIntegrationCard({
 
               <div className="flex items-center justify-between rounded-lg border p-2.5">
                 <div className="space-y-0.5 pl-2">
-                  <Label htmlFor="tiktok-map-enable-sync" className="text-xs font-semibold cursor-pointer">
+                  <Label htmlFor="tiktok-map-enable-sync" className="cursor-pointer font-semibold text-xs">
                     تفعيل مزامنة النموذج
                   </Label>
                   <p className="text-[10px] text-muted-foreground">تضمين هذا النموذج في المزامنة الفورية والمجدولة</p>
@@ -2488,7 +2474,7 @@ export function TikTokLeadsIntegrationCard({
               size="sm"
               onClick={handleSaveMapping}
               disabled={!selectedProductId || catalogProducts.length === 0 || isAnyActionBusy}
-              className="text-xs gap-1.5"
+              className="gap-1.5 text-xs"
             >
               {mappingForm && busyAction === `map_${mappingForm.formId}` && (
                 <Loader2 className="size-3.5 animate-spin" />

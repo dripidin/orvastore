@@ -1,6 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
-import crypto from "node:crypto";
+import type { NextRequest, NextResponse } from "next/server";
+
 import { getDatabaseClient } from "@/lib/db";
+
+import crypto from "node:crypto";
 
 /**
  * ORVA Store — Production-Grade Administrative Authentication & Session Engine (v2.1.0)
@@ -28,9 +30,24 @@ import { getDatabaseClient } from "@/lib/db";
 export const SESSION_DURATION_MS = 24 * 60 * 60 * 1000; // 24 hours
 export const SESSION_COOKIE_NAME = "orva_admin_session";
 export const REVOCATION_TABLE = "admin_session_revocations";
+const MAX_REVOCATION_CACHE = 5000;
+
+const ADMIN_LOGIN_MAX_FAILURES = 5;
+const ADMIN_LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const ADMIN_LOGIN_MAX_BUCKETS = 2000;
 
 // Local in-memory hot cache for revoked SIDs (keyed by sid -> expiration timestamp)
 const localRevocationCache: Map<string, number> = new Map();
+
+function getOrCreateAdminLoginFailureBuckets(): Map<string, number[]> {
+  const g = globalThis as { __orvaAdminLoginFailures?: Map<string, number[]> };
+  if (!g.__orvaAdminLoginFailures) {
+    g.__orvaAdminLoginFailures = new Map();
+  }
+  return g.__orvaAdminLoginFailures;
+}
+
+const adminLoginFailureBuckets: Map<string, number[]> = getOrCreateAdminLoginFailureBuckets();
 
 export interface AdminSessionPayload {
   sub: "admin";
@@ -52,6 +69,17 @@ function pruneLocalRevocationCache() {
   }
 }
 
+function setLocalRevocationEntry(sid: string, expMs: number) {
+  pruneLocalRevocationCache();
+  if (!localRevocationCache.has(sid) && localRevocationCache.size >= MAX_REVOCATION_CACHE) {
+    const oldestKey = localRevocationCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      localRevocationCache.delete(oldestKey);
+    }
+  }
+  localRevocationCache.set(sid, expMs);
+}
+
 /**
  * Resolves the HMAC signing secret.
  * Enforces minimum entropy and strictly prohibits default keys in production.
@@ -59,7 +87,9 @@ function pruneLocalRevocationCache() {
 function getAuthSecret(): string {
   const secret =
     process.env.ADMIN_JWT_SECRET ||
-    process.env.ADMIN_PASSWORD;
+    process.env.ADMIN_SESSION_SECRET ||
+    process.env.ADMIN_PASSWORD ||
+    process.env.ORVA_ADMIN_PASSWORD;
 
   if (secret && secret.trim().length >= 16) {
     return secret.trim();
@@ -67,7 +97,7 @@ function getAuthSecret(): string {
 
   if (process.env.NODE_ENV === "production") {
     throw new Error(
-      "[FATAL SECURITY EXCEPTION]: Production deployment requires ADMIN_JWT_SECRET (or ADMIN_PASSWORD) configured with at least 16 characters."
+      "[FATAL SECURITY EXCEPTION]: Production deployment requires ADMIN_JWT_SECRET (or ADMIN_SESSION_SECRET / ADMIN_PASSWORD) configured with at least 16 characters.",
     );
   }
 
@@ -155,7 +185,7 @@ export function verifySessionTokenSync(token: string | null | undefined): AdminS
     }
 
     const payload: AdminSessionPayload = JSON.parse(Buffer.from(data, "base64url").toString("utf8"));
-    if (!payload || payload.role !== "admin" || payload.sub !== "admin") {
+    if (payload?.role !== "admin" || payload.sub !== "admin") {
       return null;
     }
 
@@ -180,6 +210,30 @@ export function verifySessionTokenSync(token: string | null | undefined): AdminS
 }
 
 /**
+ * Detects remote MySQL IP-whitelist / connectivity errors ONLY during local `next dev`
+ * (`NODE_ENV === "development"`), so valid local admin sessions are not treated as revoked
+ * when `.env` points to a remote Hostinger DB whose IP whitelist rejects localhost.
+ * Strictly returns `false` in `production` and `test`.
+ */
+function isLocalDevDbUnreachable(errOrMsg: unknown): boolean {
+  if (process.env.NODE_ENV !== "development") return false;
+  const code = String((errOrMsg as { code?: string })?.code || "");
+  const msg = String((errOrMsg as { message?: string })?.message || errOrMsg || "");
+  return (
+    code === "ER_ACCESS_DENIED_ERROR" ||
+    code === "ECONNREFUSED" ||
+    code === "ETIMEDOUT" ||
+    code === "ENOTFOUND" ||
+    code === "EHOSTUNREACH" ||
+    code === "PROTOCOL_CONNECTION_LOST" ||
+    msg.includes("Access denied for user") ||
+    msg.includes("ECONNREFUSED") ||
+    msg.includes("ETIMEDOUT") ||
+    msg.includes("Database connection is not configured")
+  );
+}
+
+/**
  * Checks whether a session ID has been revoked in the shared durable store (Supabase).
  * Implements FAIL-CLOSED security: if the database query fails or is unreachable,
  * it returns true (treated as revoked) so that revoked sessions cannot slip through during an outage.
@@ -197,11 +251,7 @@ export async function isSessionRevokedDurable(sid: string, exp?: number): Promis
   try {
     const supabase = getDatabaseClient() as any;
     if (supabase) {
-      const { data, error } = await supabase
-        .from(REVOCATION_TABLE)
-        .select("sid")
-        .eq("sid", sid)
-        .maybeSingle();
+      const { data, error } = await supabase.from(REVOCATION_TABLE).select("sid").eq("sid", sid).maybeSingle();
 
       if (error) {
         // Pre-migration state: table not yet created in remote database
@@ -214,18 +264,25 @@ export async function isSessionRevokedDurable(sid: string, exp?: number): Promis
           return localRevocationCache.has(sid);
         }
 
+        if (isLocalDevDbUnreachable(error)) {
+          return localRevocationCache.has(sid);
+        }
+
         // Fail-closed on true database runtime errors
         console.error("[Session Revocation Critical Warning]: Supabase revocation lookup failed:", error.message);
         return true;
       }
 
       if (data?.sid) {
-        const cacheExp = exp || Date.now() + SESSION_DURATION_MS;
-        localRevocationCache.set(sid, cacheExp);
+        const cacheExp = Math.min(exp || Date.now() + SESSION_DURATION_MS, Date.now() + SESSION_DURATION_MS);
+        setLocalRevocationEntry(sid, cacheExp);
         return true;
       }
     }
   } catch (err: any) {
+    if (isLocalDevDbUnreachable(err)) {
+      return localRevocationCache.has(sid);
+    }
     console.error("[Session Revocation Critical Exception]: Revocation check failed with exception:", err?.message);
     return true; // FAIL-CLOSED
   }
@@ -250,59 +307,54 @@ export async function verifySessionToken(token: string | null | undefined): Prom
  * Verifies database write success: returns false if database write fails.
  */
 export async function invalidateSession(token: string | null | undefined): Promise<boolean> {
-  if (!token || typeof token !== "string") return false;
+  const payload = verifySessionTokenSync(token);
+  if (!payload || !payload.sid) return false;
 
+  const cappedExp = Math.min(payload.exp, Date.now() + SESSION_DURATION_MS);
+  const expiresAt = new Date(cappedExp).toISOString();
+
+  // 1. Add to bounded local isolate cache immediately
+  setLocalRevocationEntry(payload.sid, cappedExp);
+
+  // 2. Persist to shared table for cross-instance invalidation
   try {
-    const parts = token.split(".");
-    if (parts.length !== 2) return false;
+    const supabase = getDatabaseClient() as any;
+    if (supabase) {
+      const { error } = await supabase.from(REVOCATION_TABLE).upsert({
+        sid: payload.sid,
+        expires_at: expiresAt,
+      });
 
-    const [data] = parts;
-    const payload = JSON.parse(Buffer.from(data, "base64url").toString("utf8"));
-    if (payload?.sid) {
-      const expiresAt = payload.exp
-        ? new Date(payload.exp).toISOString()
-        : new Date(Date.now() + SESSION_DURATION_MS).toISOString();
-
-      // 1. Add to local isolate cache immediately
-      localRevocationCache.set(payload.sid, payload.exp || Date.now() + SESSION_DURATION_MS);
-
-      // 2. Persist to shared Supabase table for cross-instance invalidation
-      try {
-        const supabase = getDatabaseClient() as any;
-        if (supabase) {
-          const { error } = await supabase.from(REVOCATION_TABLE).upsert({
-            sid: payload.sid,
-            expires_at: expiresAt,
-          });
-
-          if (error) {
-            // If table does not exist yet (pre-migration state), record locally and log notice
-            if (
-              error.code === "PGRST205" ||
-              error.code === "42P01" ||
-              error.message?.includes("schema cache") ||
-              error.message?.includes("does not exist")
-            ) {
-              console.warn("[Session Invalidation Notice]: Revocation table not yet created in DB. Recorded in local isolate cache.");
-              return true;
-            }
-
-            console.error("[Session Invalidation Error]: Database upsert failed:", error.message);
-            return false;
-          }
+      if (error) {
+        if (
+          error.code === "PGRST205" ||
+          error.code === "42P01" ||
+          error.message?.includes("schema cache") ||
+          error.message?.includes("does not exist")
+        ) {
+          console.warn(
+            "[Session Invalidation Notice]: Revocation table not yet created in DB. Recorded in local isolate cache.",
+          );
+          return true;
         }
-      } catch (dbErr: any) {
-        console.error("[Session Invalidation Exception]: Database write exception:", dbErr?.message);
+
+        if (isLocalDevDbUnreachable(error)) {
+          return true;
+        }
+
+        console.error("[Session Invalidation Error]: Database upsert failed:", error.message);
         return false;
       }
-
+    }
+  } catch (dbErr: any) {
+    if (isLocalDevDbUnreachable(dbErr)) {
       return true;
     }
-  } catch {
-    // Malformed token
+    console.error("[Session Invalidation Exception]: Database write exception:", dbErr?.message);
+    return false;
   }
 
-  return false;
+  return true;
 }
 
 /**
@@ -316,7 +368,55 @@ export function __testResetLocalRevocationCache() {
  * Injects a revoked SID into local cache (for testing without live DB).
  */
 export function __testInjectLocalRevocation(sid: string, exp?: number) {
-  localRevocationCache.set(sid, exp || Date.now() + SESSION_DURATION_MS);
+  setLocalRevocationEntry(sid, exp || Date.now() + SESSION_DURATION_MS);
+}
+
+function pruneAdminLoginBuckets(nowMs: number) {
+  const cutoff = nowMs - ADMIN_LOGIN_WINDOW_MS;
+  for (const [key, timestamps] of adminLoginFailureBuckets.entries()) {
+    const fresh = timestamps.filter((ts) => ts > cutoff);
+    if (fresh.length === 0) {
+      adminLoginFailureBuckets.delete(key);
+    } else if (fresh.length !== timestamps.length) {
+      adminLoginFailureBuckets.set(key, fresh);
+    }
+  }
+}
+
+export function checkAdminLoginRateLimit(
+  ipKey: string,
+  nowMs = Date.now(),
+): { allowed: boolean; retryAfterSec: number } {
+  pruneAdminLoginBuckets(nowMs);
+  const recent = adminLoginFailureBuckets.get(ipKey);
+  if (!recent || recent.length < ADMIN_LOGIN_MAX_FAILURES) {
+    return { allowed: true, retryAfterSec: 0 };
+  }
+  const oldest = recent[0] ?? nowMs;
+  const retryAfterSec = Math.max(1, Math.ceil((oldest + ADMIN_LOGIN_WINDOW_MS - nowMs) / 1000));
+  return { allowed: false, retryAfterSec };
+}
+
+export function recordAdminLoginFailure(ipKey: string, nowMs = Date.now()): void {
+  pruneAdminLoginBuckets(nowMs);
+  if (!adminLoginFailureBuckets.has(ipKey) && adminLoginFailureBuckets.size >= ADMIN_LOGIN_MAX_BUCKETS) {
+    const oldestKey = adminLoginFailureBuckets.keys().next().value;
+    if (oldestKey !== undefined) {
+      adminLoginFailureBuckets.delete(oldestKey);
+    }
+  }
+  const cutoff = nowMs - ADMIN_LOGIN_WINDOW_MS;
+  const recent = (adminLoginFailureBuckets.get(ipKey) ?? []).filter((ts) => ts > cutoff);
+  recent.push(nowMs);
+  adminLoginFailureBuckets.set(ipKey, recent.slice(-ADMIN_LOGIN_MAX_FAILURES));
+}
+
+export function clearAdminLoginFailures(ipKey: string): void {
+  adminLoginFailureBuckets.delete(ipKey);
+}
+
+export function __testResetAdminLoginRateLimit(): void {
+  adminLoginFailureBuckets.clear();
 }
 
 /**
@@ -351,9 +451,7 @@ export function validateUrlMatchesHost(rawUrl: string, expectedHost: string): bo
     }
 
     // 4. Exact port resolution check
-    const expectedPort = normalizedExpectedHost.includes(":")
-      ? normalizedExpectedHost.split(":")[1]
-      : defaultPort;
+    const expectedPort = normalizedExpectedHost.includes(":") ? normalizedExpectedHost.split(":")[1] : defaultPort;
     const actualPort = parsed.port || defaultPort;
 
     if (actualPort !== expectedPort) {
@@ -381,13 +479,15 @@ export function validateUrlMatchesHost(rawUrl: string, expectedHost: string): bo
  * - If request contains BOTH a cookie and Bearer/custom token, it CANNOT bypass Origin validation!
  * - Server-to-server calls with Bearer/custom tokens and NO cookies are permitted.
  */
-export function verifyCsrfOrigin(request: NextRequest): boolean {
+export function verifyCsrfOrigin(request: NextRequest, extraCookieNames: string[] = []): boolean {
   // Safe read-only methods are exempt from CSRF validation
   if (["GET", "HEAD", "OPTIONS"].includes(request.method)) {
     return true;
   }
 
-  const hasCookie = Boolean(request.cookies.get(SESSION_COOKIE_NAME)?.value);
+  const hasCookie = [SESSION_COOKIE_NAME, ...extraCookieNames].some((name) =>
+    Boolean(request.cookies.get(name)?.value),
+  );
   const authHeader = request.headers.get("authorization");
   const customHeader = request.headers.get("x-admin-token");
   const hasExplicitHeader = Boolean(authHeader || customHeader);
@@ -431,7 +531,7 @@ export function extractSessionToken(request: NextRequest): string | null {
   if (cookieToken) return cookieToken;
 
   const authHeader = request.headers.get("authorization");
-  if (authHeader && authHeader.toLowerCase().startsWith("bearer ")) {
+  if (authHeader?.toLowerCase().startsWith("bearer ")) {
     return authHeader.slice(7).trim();
   }
 
@@ -486,6 +586,117 @@ export async function getVerifiedAdminSession(request: NextRequest): Promise<Adm
  */
 export async function verifyAdminSession(request: NextRequest): Promise<boolean> {
   return (await getVerifiedAdminSession(request)) !== null;
+}
+
+/**
+ * Localhost demo-mode header bypass strictly scoped to `NODE_ENV === "development"` on `localhost`/`127.0.0.1`.
+ * Never returns `true` in `production` or `test`. Independent of staff cookies so admin and confirmer desks can be tested side by side.
+ */
+export function isLocalDevDemoAdminRequest(request: NextRequest): boolean {
+  if (process.env.NODE_ENV !== "development") return false;
+  if (request.headers.get("x-orva-demo-session") !== "1") return false;
+  const host = (request.headers.get("host") || request.nextUrl?.hostname || "")
+    .split(",")[0]
+    .split(":")[0]
+    .trim()
+    .toLowerCase();
+  return host === "localhost" || host === "127.0.0.1";
+}
+
+type TestServerActionContext = {
+  headers: Headers;
+  cookies: Map<string, string>;
+  method?: string;
+} | null;
+
+let testServerActionContext: TestServerActionContext = null;
+
+/**
+ * Test-only hook to simulate direct Next-Action / form-POST Server Action requests in CLI test suites.
+ * Disabled in production (`NODE_ENV === "production"`).
+ */
+export function __testSetServerActionContext(
+  ctx: { headers?: Record<string, string>; cookies?: Record<string, string>; method?: string } | null,
+): void {
+  if (process.env.NODE_ENV === "production" || !ctx) {
+    testServerActionContext = null;
+    return;
+  }
+  testServerActionContext = {
+    headers: new Headers(ctx.headers ?? {}),
+    cookies: new Map(Object.entries(ctx.cookies ?? {})),
+    method: ctx.method,
+  };
+}
+
+function isNextOutsideRequestScopeError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err ?? "").toLowerCase();
+  return (
+    msg.includes("outside a request scope") ||
+    msg.includes("was called outside a request") ||
+    msg.includes("invariant: headers()")
+  );
+}
+
+function isDirectActionOrFormPostRequest(hdrs: Headers, method?: string): boolean {
+  if (hdrs.get("next-action") || hdrs.get("x-action")) {
+    return true;
+  }
+  const contentType = (hdrs.get("content-type") ?? "").toLowerCase();
+  if (contentType.includes("multipart/form-data") || contentType.includes("application/x-www-form-urlencoded")) {
+    return true;
+  }
+  return method?.toUpperCase() === "POST";
+}
+
+/**
+ * Guards `"use server"` functions against unauthenticated direct invocations (including Next-Action
+ * headers and progressive-enhancement form POSTs without `next-action`), while allowing CLI tests
+ * outside a Next.js request scope and SSR GET renders when `options.allowSsrGet` is true.
+ */
+export async function assertAdminOnDirectServerAction(options?: { allowSsrGet?: boolean }): Promise<void> {
+  let hdrs: Headers;
+  let getCookieValue: (name: string) => string | undefined;
+
+  if (process.env.NODE_ENV !== "production" && testServerActionContext) {
+    hdrs = testServerActionContext.headers;
+    getCookieValue = (name) => testServerActionContext?.cookies.get(name);
+    if (options?.allowSsrGet && !isDirectActionOrFormPostRequest(hdrs, testServerActionContext.method)) {
+      return;
+    }
+  } else {
+    let inRequestScope = false;
+    try {
+      const { cookies, headers } = await import("next/headers");
+      hdrs = await headers();
+      inRequestScope = true;
+      if (options?.allowSsrGet && !isDirectActionOrFormPostRequest(hdrs)) {
+        return;
+      }
+      const cookieStore = await cookies();
+      getCookieValue = (name) => cookieStore.get(name)?.value;
+    } catch (err: unknown) {
+      if (!inRequestScope && isNextOutsideRequestScopeError(err)) {
+        return;
+      }
+      throw new Error("Unauthorized: Admin session required");
+    }
+  }
+
+  if (process.env.NODE_ENV !== "production" && process.env.DEV_BYPASS_ADMIN_AUTH === "true") {
+    return;
+  }
+
+  const authHeader = hdrs.get("authorization");
+  const token =
+    getCookieValue(SESSION_COOKIE_NAME) ||
+    (authHeader?.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : null) ||
+    hdrs.get("x-admin-token")?.trim() ||
+    null;
+
+  if (!token || !(await verifySessionToken(token))) {
+    throw new Error("Unauthorized: Admin session required");
+  }
 }
 
 const SHARED_PRODUCTION_ROOT_HOST = "orva-store.com";

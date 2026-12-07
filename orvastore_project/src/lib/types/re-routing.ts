@@ -26,6 +26,18 @@ export interface OrderReRoutingPayload {
   reason: string;
   operator: string;
   shippedOverrideConfirmed: boolean;
+  targetOrderId?: string;
+  discountDzd?: number;
+  weightKg?: number | null;
+  weightConfirmed?: boolean;
+  totalQuantity?: number;
+  courierId?: string;
+  items?: Array<{
+    productId?: string | null;
+    productName: string;
+    quantity: number;
+    unitPrice: number;
+  }>;
 }
 
 export interface OrderReRoutingResult {
@@ -161,6 +173,23 @@ export const orderReRoutingSchema = z
     reason: z.string().trim().min(3, "Motif de réacheminement requis (au moins 3 caractères)"),
     operator: z.string().trim().min(2, "Nom de l'opérateur requis"),
     shippedOverrideConfirmed: z.boolean().default(false),
+    targetOrderId: z.string().trim().min(1).optional(),
+    discountDzd: z.number().int().min(0).optional(),
+    weightKg: z.number().min(0).max(200).nullable().optional(),
+    weightConfirmed: z.boolean().optional(),
+    totalQuantity: z.number().int().min(1).max(500).optional(),
+    courierId: z.string().trim().optional(),
+    items: z
+      .array(
+        z.object({
+          productId: z.string().nullable().optional(),
+          productName: z.string().trim().min(1).max(180),
+          quantity: z.number().int().min(1).max(99),
+          unitPrice: z.number().int().min(0),
+        }),
+      )
+      .max(25)
+      .optional(),
   });
 
 export type OrderReRoutingSchemaType = z.infer<typeof orderReRoutingSchema>;

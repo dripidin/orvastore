@@ -355,7 +355,7 @@ export const COURIER_DZ_PROVIDERS: CourierDefinition[] = [
     name: "External Excel-Only Courier",
     nameAr: "شركة توصيل عبر ملفات Excel فقط",
     family: "excel_only",
-    baseUrl: "https://excel-import.local",
+    baseUrl: "",
     badge: "ملف Excel",
     supportsStopDesk: true,
     trackingPrefix: "EXT-",

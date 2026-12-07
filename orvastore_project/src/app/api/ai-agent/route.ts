@@ -1,6 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { getAdminSettingsAction } from "@/app/actions/settings";
 import {
   buildStoreReportSnapshot,
   formatGeminiUserErrorMessage,
@@ -8,6 +7,7 @@ import {
   runOrvaGeminiAgentQuery,
 } from "@/lib/ai/store-ai-context";
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
+import { getAdminSettingsInternal } from "@/lib/settings/server";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  const settings = await getAdminSettingsAction();
+  const settings = await getAdminSettingsInternal();
   const result = await runOrvaGeminiAgentQuery({
     userMessage:
       "أعطني التقرير الأخير لعدد الطلبيات وتوزيع حالاتها مع التقرير العام لأداء المتجر والمبيعات وأهم المنتجات.",
@@ -89,7 +89,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: "يرجى كتابة رسالة أو سؤال للوكيل." }, { status: 400 });
     }
 
-    const settings = await getAdminSettingsAction();
+    const settings = await getAdminSettingsInternal();
     if (!settings.geminiAi.enabled) {
       return NextResponse.json(
         {

@@ -86,9 +86,9 @@ These serve as the fallback; there is no separate default.css file. */
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
 
-  /* fonts: Geist for Latin, Thmanyah Sans for Arabic, Tajawal preserved */
-  --font-sans: var(--font-geist), var(--font-thmanyah), var(--font-tajawal), system-ui, sans-serif;
-  --font-mono: var(--font-geist), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* fonts: Thmanyah Sans universal default across Arabic & Latin UI */
+  --font-sans: var(--font-thmanyah), var(--font-geist), var(--font-tajawal), system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
 }
@@ -134,25 +134,26 @@ These serve as the fallback; there is no separate default.css file. */
 
   body {
     @apply bg-background text-foreground;
-    font-family: var(--font-geist), var(--font-thmanyah), var(--font-tajawal), system-ui, sans-serif;
+    font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
 
-  /* First-class Global Arabic Typography System (Thmanyah Sans for Arabic + Geist for Latin + Tajawal preserved) */
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+
+  /* Universal Thmanyah Typography System (letter-spacing reset for clean Arabic ligatures) */
   [dir="rtl"],
   [lang="ar"],
   :lang(ar),
   .font-arabic {
-    font-family: var(--font-thmanyah), var(--font-geist), var(--font-tajawal), system-ui, sans-serif;
+    font-family: var(--font-sans);
     letter-spacing: 0;
-  }
-
-  [dir="ltr"],
-  [lang="en"],
-  :lang(en) {
-    font-family: var(--font-geist), var(--font-thmanyah), var(--font-tajawal), system-ui, sans-serif;
   }
 
   html {
@@ -193,14 +194,20 @@ These serve as the fallback; there is no separate default.css file. */
     box-shadow: var(--shadow-2xl);
   }
 
-  html[data-font="thmanyah"] body {
-    --font-sans: var(--font-thmanyah), var(--font-geist);
+  html[data-font="thmanyah"] {
+    --font-sans: var(--font-thmanyah), var(--font-geist), system-ui, sans-serif;
   }
-  html[data-font="geist"] body {
-    --font-sans: var(--font-geist), var(--font-thmanyah);
+  html[data-font="thmanyahSerif"] {
+    --font-sans: var(--font-thmanyah-serif), var(--font-thmanyah), system-ui, serif;
   }
-  html[data-font="tajawal"] body {
-    --font-sans: var(--font-tajawal), var(--font-geist);
+  html[data-font="thmanyahDisplay"] {
+    --font-sans: var(--font-thmanyah-display), var(--font-thmanyah), system-ui, serif;
+  }
+  html[data-font="geist"] {
+    --font-sans: var(--font-geist), var(--font-thmanyah), system-ui, sans-serif;
+  }
+  html[data-font="tajawal"] {
+    --font-sans: var(--font-tajawal), var(--font-thmanyah), system-ui, sans-serif;
   }
 }
 

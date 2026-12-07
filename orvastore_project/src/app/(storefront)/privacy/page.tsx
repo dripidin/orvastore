@@ -1,17 +1,15 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 
+import type { Metadata } from "next";
+
 import {
-  ORVA_LEGAL_EMAIL as ORVA_CONTACT_EMAIL,
   ORVA_LEGAL_ORIGIN as ORVA_CANONICAL_ORIGIN,
+  ORVA_LEGAL_EMAIL as ORVA_CONTACT_EMAIL,
   ORVA_LEGAL_PHONE as ORVA_CONTACT_PHONE,
   ORVA_LEGAL_PHONE_DISPLAY as ORVA_CONTACT_PHONE_DISPLAY,
   ORVA_LEGAL_WHATSAPP_URL as ORVA_WHATSAPP_URL,
 } from "@/components/storefront/legal/legal-constants";
-import {
-  LegalDocumentView,
-  type LegalLanguageContent,
-} from "@/components/storefront/legal/legal-document-view";
+import { LegalDocumentView, type LegalLanguageContent } from "@/components/storefront/legal/legal-document-view";
 
 export const metadata: Metadata = {
   title: "سياسة الخصوصية | Politique de Confidentialité — متجر أورفا ORVA Store",
@@ -22,8 +20,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: "سياسة الخصوصية | Politique de Confidentialité — متجر أورفا ORVA Store",
-    description:
-      "تفاصيل جمع وحماية بيانات الزبائن ومعالجة الطلبات في متجر أورفا الجزائر.",
+    description: "تفاصيل جمع وحماية بيانات الزبائن ومعالجة الطلبات في متجر أورفا الجزائر.",
     url: `${ORVA_CANONICAL_ORIGIN}/privacy/`,
     type: "website",
   },
@@ -34,8 +31,7 @@ const ARABIC_PRIVACY: LegalLanguageContent = {
   lang: "ar",
   badgeLabel: "النسخة العربية الرسمية",
   title: "سياسة الخصوصية وحماية البيانات — متجر أورفا الجزائر",
-  subtitle:
-    "توضح هذه السياسة أنواع البيانات التي يجمعها متجر أورفا، أغراض معالجتها، وكيفية التواصل بخصوص بياناتك.",
+  subtitle: "توضح هذه السياسة أنواع البيانات التي يجمعها متجر أورفا، أغراض معالجتها، وكيفية التواصل بخصوص بياناتك.",
   effectiveLabel: "آخر تحديث",
   effectiveDate: "19 نوفمبر 2026",
   tocLabel: "فهرس بنود الخصوصية",
@@ -89,18 +85,17 @@ const ARABIC_PRIVACY: LegalLanguageContent = {
           <p>نجمع فقط البيانات اللازمة لتنفيذ طلبيات الدفع عند الاستلام والرد على استفساراتك:</p>
           <ul>
             <li>
-              <strong>بيانات استمارة الطلب المباشر في الموقع:</strong> الاسم الكامل، رقم الهاتف
-              المحمول الجزائري (<span dir="ltr">05 / 06 / 07</span>)، رقم هاتف ثانوي اختياري، الولاية
-              (من 1 إلى 58)، البلدية، نوع التوصيل (منزل أو مكتب)، عنوان التوصيل عند اختيار التوصيل
-              للمنزل، تفاصيل المنتج والمبلغ.
+              <strong>بيانات استمارة الطلب المباشر في الموقع:</strong> الاسم الكامل، رقم الهاتف المحمول الجزائري (
+              <span dir="ltr">05 / 06 / 07</span>)، رقم هاتف ثانوي اختياري، الولاية (من 1 إلى 58)، البلدية، نوع التوصيل
+              (منزل أو مكتب)، عنوان التوصيل عند اختيار التوصيل للمنزل، تفاصيل المنتج والمبلغ.
             </li>
             <li>
-              <strong>استمارة «طلب منتج غير متوفر»:</strong> الاسم، اسم المنتج المطلوب، ورقم
-              الهاتف والولاية والرسالة (حقول اختيارية).
+              <strong>استمارة «طلب منتج غير متوفر»:</strong> الاسم، اسم المنتج المطلوب، ورقم الهاتف والولاية والرسالة
+              (حقول اختيارية).
             </li>
             <li>
-              <strong>لا نجمع أي بيانات دفع إلكتروني:</strong> لا نطلب ولا نخزن أرقام بطاقات
-              بنكية أو بريدية أو حسابات مالية لأن الدفع يتم نقداً عند الاستلام فقط.
+              <strong>لا نجمع أي بيانات دفع إلكتروني:</strong> لا نطلب ولا نخزن أرقام بطاقات بنكية أو بريدية أو حسابات
+              مالية لأن الدفع يتم نقداً عند الاستلام فقط.
             </li>
           </ul>
         </>
@@ -112,14 +107,8 @@ const ARABIC_PRIVACY: LegalLanguageContent = {
       title: "أغراض معالجة البيانات",
       body: (
         <ul>
-          <li>
-            استقبال طلبيات الشراء ومراجعتها والتواصل معك هاتفياً أو عبر واتساب لتأكيد الطلبية
-            والعنوان قبل الشحن.
-          </li>
-          <li>
-            احتساب تعريفة التوصيل الصحيحة لكل ولاية (بما في ذلك توجيه الولايات 49–58 إلى التوصيل
-            للمنزل تلقائياً).
-          </li>
+          <li>استقبال طلبيات الشراء ومراجعتها والتواصل معك هاتفياً أو عبر واتساب لتأكيد الطلبية والعنوان قبل الشحن.</li>
+          <li>احتساب تعريفة التوصيل الصحيحة لكل ولاية (بما في ذلك توجيه الولايات 49–58 إلى التوصيل للمنزل تلقائياً).</li>
           <li>تسليم الطرود المؤكدة لشركة الشحن لمتابعة التوصيل وتحصيل مبلغ الدفع عند الاستلام.</li>
           <li>معالجة طلبات المنتجات غير المتوفرة، الاستبدالات المصنعية، وخدمة ما بعد البيع.</li>
         </ul>
@@ -159,8 +148,8 @@ const ARABIC_PRIVACY: LegalLanguageContent = {
       title: "التحديثات",
       body: (
         <p>
-          قد نحدّث هذه السياسة عند تغير المتطلبات التشغيلية أو القانونية ويُعرض تاريخ التحديث في
-          أعلى الصفحة. يُرجى أيضاً مراجعة{" "}
+          قد نحدّث هذه السياسة عند تغير المتطلبات التشغيلية أو القانونية ويُعرض تاريخ التحديث في أعلى الصفحة. يُرجى أيضاً
+          مراجعة{" "}
           <Link href="/terms/" className="font-bold text-amber-700 underline">
             الشروط والأحكام
           </Link>{" "}
@@ -193,17 +182,11 @@ const FRENCH_PRIVACY: LegalLanguageContent = {
           </p>
           <p>
             Contact confidentialité et données personnelles :{" "}
-            <a
-              href={`mailto:${ORVA_CONTACT_EMAIL}`}
-              className="font-mono font-bold text-amber-700 hover:underline"
-            >
+            <a href={`mailto:${ORVA_CONTACT_EMAIL}`} className="font-mono font-bold text-amber-700 hover:underline">
               {ORVA_CONTACT_EMAIL}
             </a>{" "}
             — Téléphone :{" "}
-            <a
-              href={`tel:${ORVA_CONTACT_PHONE}`}
-              className="font-mono font-bold text-amber-700 hover:underline"
-            >
+            <a href={`tel:${ORVA_CONTACT_PHONE}`} className="font-mono font-bold text-amber-700 hover:underline">
               {ORVA_CONTACT_PHONE_DISPLAY}
             </a>{" "}
             —{" "}
@@ -227,24 +210,22 @@ const FRENCH_PRIVACY: LegalLanguageContent = {
       body: (
         <>
           <p>
-            Nous collectons uniquement les informations nécessaires au traitement des commandes en
-            paiement à la livraison et à la réponse aux demandes clients :
+            Nous collectons uniquement les informations nécessaires au traitement des commandes en paiement à la
+            livraison et à la réponse aux demandes clients :
           </p>
           <ul>
             <li>
-              <strong>Formulaire de commande COD sur le site :</strong> nom complet, numéro de
-              téléphone mobile algérien (05 / 06 / 07), téléphone secondaire optionnel, wilaya (1 à
-              58), commune, mode de livraison (Domicile ou Stop Desk), adresse postale (requise pour
-              la livraison à domicile), produit/pack et montant total.
+              <strong>Formulaire de commande COD sur le site :</strong> nom complet, numéro de téléphone mobile algérien
+              (05 / 06 / 07), téléphone secondaire optionnel, wilaya (1 à 58), commune, mode de livraison (Domicile ou
+              Stop Desk), adresse postale (requise pour la livraison à domicile), produit/pack et montant total.
             </li>
             <li>
-              <strong>Formulaire « Demander un produit indisponible » :</strong> nom, produit
-              recherché, et à titre facultatif téléphone, wilaya et message.
+              <strong>Formulaire « Demander un produit indisponible » :</strong> nom, produit recherché, et à titre
+              facultatif téléphone, wilaya et message.
             </li>
             <li>
-              <strong>Aucune donnée bancaire :</strong> nous ne demandons ni ne stockons aucun
-              numéro de carte bancaire ou identifiant financier en ligne (paiement exclusivement en
-              espèces à la livraison).
+              <strong>Aucune donnée bancaire :</strong> nous ne demandons ni ne stockons aucun numéro de carte bancaire
+              ou identifiant financier en ligne (paiement exclusivement en espèces à la livraison).
             </li>
           </ul>
         </>
@@ -257,17 +238,14 @@ const FRENCH_PRIVACY: LegalLanguageContent = {
       body: (
         <ul>
           <li>
-            Enregistrer les commandes COD et contacter le client par téléphone ou WhatsApp pour
-            confirmer le produit, la wilaya, la commune et l'adresse avant expédition.
+            Enregistrer les commandes COD et contacter le client par téléphone ou WhatsApp pour confirmer le produit, la
+            wilaya, la commune et l'adresse avant expédition.
           </li>
           <li>
-            Calculer les frais de livraison exacts (y compris l'orientation automatique en livraison
-            à domicile pour les wilayas 49 à 58).
+            Calculer les frais de livraison exacts (y compris l'orientation automatique en livraison à domicile pour les
+            wilayas 49 à 58).
           </li>
-          <li>
-            Transmettre les colis confirmés au transporteur afin d'assurer la livraison et
-            l'encaissement COD.
-          </li>
+          <li>Transmettre les colis confirmés au transporteur afin d'assurer la livraison et l'encaissement COD.</li>
           <li>Traiter les demandes de produits, échanges pour défaut de fabrication et SAV.</li>
         </ul>
       ),
@@ -281,9 +259,7 @@ const FRENCH_PRIVACY: LegalLanguageContent = {
           <p>Les mesures appliquées sur notre site comprennent notamment :</p>
           <ul>
             <li>Chiffrement des communications en transit via HTTPS / TLS.</li>
-            <li>
-              Accès limité aux données de commande aux seules fins de confirmation et de livraison.
-            </li>
+            <li>Accès limité aux données de commande aux seules fins de confirmation et de livraison.</li>
           </ul>
         </>
       ),
@@ -308,8 +284,8 @@ const FRENCH_PRIVACY: LegalLanguageContent = {
       title: "Mises à jour",
       body: (
         <p>
-          Toute mise à jour de la présente politique est publiée sur cette page avec sa date de
-          révision. Veuillez également consulter nos{" "}
+          Toute mise à jour de la présente politique est publiée sur cette page avec sa date de révision. Veuillez
+          également consulter nos{" "}
           <Link href="/terms/" className="font-bold text-amber-700 underline">
             Conditions Générales (Terms of Service)
           </Link>
