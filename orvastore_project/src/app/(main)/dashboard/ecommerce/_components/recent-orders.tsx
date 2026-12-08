@@ -27,6 +27,7 @@ import {
   XCircle,
 } from "lucide-react";
 
+import { confirmAction } from "@/components/confirm-action-host";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -709,8 +710,22 @@ export function RecentOrders() {
         return;
       }
 
-      if (newStatus === "cancelled" && !window.confirm(`هل تريد إلغاء الطلبية ${orderId}؟`)) return;
-      if (newStatus === "returned" && !window.confirm(`تأكيد تسجيل الطلبية ${orderId} كمرتجعة أو مرفوضة؟`)) return;
+      if (newStatus === "cancelled") {
+        const confirmed = await confirmAction({
+          title: "إلغاء الطلبية",
+          description: `هل تريد إلغاء الطلبية ${orderId}؟`,
+          confirmLabel: "إلغاء الطلبية",
+        });
+        if (!confirmed) return;
+      }
+      if (newStatus === "returned") {
+        const confirmed = await confirmAction({
+          title: "تسجيل مرتجع",
+          description: `تأكيد تسجيل الطلبية ${orderId} كمرتجعة أو مرفوضة؟`,
+          confirmLabel: "تسجيل مرتجع",
+        });
+        if (!confirmed) return;
+      }
 
       pendingStatusIds.current.add(orderId);
       setPendingStatusById((previous) => ({ ...previous, [orderId]: true }));
@@ -765,9 +780,22 @@ export function RecentOrders() {
       return;
     }
 
-    if (newStatus === "cancelled" && !window.confirm(`تأكيد إلغاء ${selectedOrders.length} طلبية؟`)) return;
-    if (newStatus === "returned" && !window.confirm(`تأكيد تسجيل ${selectedOrders.length} طلبية كمرتجعة أو مرفوضة؟`))
-      return;
+    if (newStatus === "cancelled") {
+      const confirmed = await confirmAction({
+        title: "إلغاء الطلبيات",
+        description: `تأكيد إلغاء ${selectedOrders.length} طلبية؟`,
+        confirmLabel: "إلغاء الطلبيات",
+      });
+      if (!confirmed) return;
+    }
+    if (newStatus === "returned") {
+      const confirmed = await confirmAction({
+        title: "تسجيل مرتجع",
+        description: `تأكيد تسجيل ${selectedOrders.length} طلبية كمرتجعة أو مرفوضة؟`,
+        confirmLabel: "تسجيل مرتجع",
+      });
+      if (!confirmed) return;
+    }
 
     const selectedIds = selectedOrders.map((order) => order.id);
     setIsBulkUpdating(true);
@@ -808,7 +836,12 @@ export function RecentOrders() {
       const warning =
         `حذف ${ids.length} طلبية نهائياً؟ لا يمكن التراجع عن هذا الإجراء.` +
         (sentToCourier > 0 ? `\n\n${sentToCourier} منها مُرسلة لشركة التوصيل وسيتم إلغاؤها عندهم أيضاً.` : "");
-      if (!window.confirm(warning)) return;
+      const confirmed = await confirmAction({
+        title: "حذف نهائي",
+        description: warning,
+        confirmLabel: "حذف",
+      });
+      if (!confirmed) return;
 
       setIsDeleting(true);
       try {

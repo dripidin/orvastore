@@ -4,6 +4,7 @@ import { Analytics } from "@vercel/analytics/next";
 import type { Metadata } from "next";
 
 import { AttributionCapture } from "@/components/analytics/attribution-capture";
+import { ConfirmActionHost } from "@/components/confirm-action-host";
 import { TikTokPixelHeadScript } from "@/components/storefront/analytics/tiktok-pixel-head-script";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -75,6 +76,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           <PreferencesStoreProvider initialValues={PREFERENCE_DEFAULTS}>
             {children}
             <Toaster />
+            <ConfirmActionHost />
           </PreferencesStoreProvider>
         </TooltipProvider>
         <Analytics />

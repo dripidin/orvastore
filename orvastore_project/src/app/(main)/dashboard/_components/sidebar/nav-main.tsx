@@ -29,6 +29,7 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { useSpamQueueCount } from "@/hooks/use-spam-queue-count";
 import { orvaFetch } from "@/lib/orva-api";
 import { cn } from "@/lib/utils";
 import type {
@@ -50,12 +51,14 @@ interface NavItemProps {
   readonly isItemActive: (item: NavMainItem) => boolean;
   readonly isSubItemActive: (url: string) => boolean;
   readonly isSubmenuOpen: (item: NavMainParentItem) => boolean;
+  readonly spamCount: number;
 }
 
 interface NavLinkItemProps {
   readonly item: NavMainLinkItem;
   readonly isActive: boolean;
   readonly showIconFallback: boolean;
+  readonly spamCount?: number;
 }
 
 interface NavLinkIconProps {
@@ -119,6 +122,7 @@ export function NavMain({ items }: NavMainProps) {
   const path = usePathname();
   const router = useRouter();
   const unread = useUnreadRequests();
+  const spamCount = useSpamQueueCount();
   const [quickOrderOpen, setQuickOrderOpen] = React.useState(false);
 
   const isItemActive = (item: NavMainItem) => {
@@ -211,6 +215,7 @@ export function NavMain({ items }: NavMainProps) {
                   isItemActive={isItemActive}
                   isSubItemActive={isSubItemActive}
                   isSubmenuOpen={isSubmenuOpen}
+                  spamCount={spamCount}
                 />
               ))}
             </SidebarMenu>
@@ -221,12 +226,20 @@ export function NavMain({ items }: NavMainProps) {
   );
 }
 
-function NavItem({ item, isItemActive, isSubItemActive, isSubmenuOpen }: NavItemProps) {
+function NavItem({ item, isItemActive, isSubItemActive, isSubmenuOpen, spamCount }: NavItemProps) {
   const { state, isMobile } = useSidebar();
   const isCollapsedDesktop = state === "collapsed" && !isMobile;
+  const liveSpam = item.id === "spams" ? spamCount : 0;
 
   if (!hasSubItems(item)) {
-    return <NavLinkItem item={item} isActive={isItemActive(item)} showIconFallback={isCollapsedDesktop} />;
+    return (
+      <NavLinkItem
+        item={item}
+        isActive={isItemActive(item)}
+        showIconFallback={isCollapsedDesktop}
+        spamCount={liveSpam}
+      />
+    );
   }
 
   if (isCollapsedDesktop) {
@@ -243,7 +256,7 @@ function NavItem({ item, isItemActive, isSubItemActive, isSubmenuOpen }: NavItem
   );
 }
 
-function NavLinkItem({ item, isActive, showIconFallback }: NavLinkItemProps) {
+function NavLinkItem({ item, isActive, showIconFallback, spamCount = 0 }: NavLinkItemProps) {
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
@@ -262,7 +275,13 @@ function NavLinkItem({ item, isActive, showIconFallback }: NavLinkItemProps) {
         <NavLinkIcon item={item} showFallback={showIconFallback} />
         <span>{item.title}</span>
       </SidebarMenuButton>
-      <NavItemBadge badge={item.badge} />
+      {spamCount > 0 ? (
+        <SidebarMenuBadge className="rounded-sm border border-destructive/40 bg-destructive text-[10px] text-destructive-foreground">
+          {spamCount > 99 ? "99+" : spamCount}
+        </SidebarMenuBadge>
+      ) : (
+        <NavItemBadge badge={item.badge} />
+      )}
     </SidebarMenuItem>
   );
 }

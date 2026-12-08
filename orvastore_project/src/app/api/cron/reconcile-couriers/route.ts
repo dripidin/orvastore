@@ -14,6 +14,7 @@ import {
   loadAllStoreOrdersForReconciliation,
   runMultiCourierReconciliation,
 } from "@/lib/reconciliation/reconciliation-engine";
+import { runPendingTelegramReminder } from "@/lib/telegram/pending-reminder-runner";
 
 import crypto from "node:crypto";
 
@@ -183,6 +184,12 @@ async function handleCronReconciliation() {
   } catch (capiErr: any) {
     console.warn("[Cron /api/cron/reconcile-couriers] Meta CAPI outbox flush warning:", capiErr);
     metaCapiFlush = { error: capiErr?.message || "Meta CAPI outbox flush failed" };
+  }
+
+  try {
+    await runPendingTelegramReminder();
+  } catch {
+    console.warn("[Cron /api/cron/reconcile-couriers] pending telegram reminder skipped");
   }
 
   return NextResponse.json({

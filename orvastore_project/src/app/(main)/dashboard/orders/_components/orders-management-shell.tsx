@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { BarChart3, RefreshCw, Settings2 } from "lucide-react";
 
+import { PendingReminderKick } from "@/components/telegram/pending-reminder-kick";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 
@@ -66,6 +67,7 @@ function OrdersManagementContent() {
       </div>
 
       <RecentOrders />
+      <PendingReminderKick />
     </div>
   );
 }

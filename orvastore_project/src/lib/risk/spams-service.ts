@@ -27,6 +27,7 @@ import type {
   SpamsListResponse,
 } from "@/lib/risk/contracts";
 import { updateCustomerRiskReputation } from "@/lib/risk/order-risk-engine";
+import { countActiveSpamRows, isActiveSpamRow } from "@/lib/risk/spam-queue-count";
 import { getAdminSettingsInternal } from "@/lib/settings/server";
 
 import crypto from "node:crypto";
@@ -105,15 +106,38 @@ function normalizeRiskDisposition(raw: unknown, isSpam: boolean, score: number):
 }
 
 export function extractRowIsSpam(row: Record<string, unknown>): boolean {
-  if (row.is_spam === true || row.is_spam === 1 || row.isSpam === true) return true;
-  if (row.is_spam === false || row.is_spam === 0 || row.isSpam === false) return false;
-  const meta = asRecord(row.metadata);
-  const metaRisk = asRecord(meta.risk);
-  if (metaRisk.isSpam === true) return true;
-  const dec = String(row.risk_decision ?? row.riskDecision ?? "")
-    .trim()
-    .toUpperCase();
-  return dec === "SPAM" || dec === "BLOCK";
+  return isActiveSpamRow(row);
+}
+
+/**
+ * Count of orders currently in the spam queue.
+ * Uses a head count on `is_spam` when the database is up (same filter as the
+ * spam page). Falls back to the stored queue only if that count fails.
+ */
+export async function countQuarantinedSpamQueue(options?: { demoMode?: boolean }): Promise<number> {
+  const useDemo = Boolean(options?.demoMode || isServerDemoMode());
+  if (useDemo) {
+    const rows = DEFAULT_MOCK_ORDERS.map((mock) => {
+      const mockKey = String(mock.orderId || mock.id || "");
+      const override = demoRiskOverrides.get(mockKey);
+      return { ...mock, order_id: mockKey, ...(override ?? {}) } as Record<string, unknown>;
+    });
+    return countActiveSpamRows(rows);
+  }
+
+  if (isDatabaseConfigured()) {
+    try {
+      const db = getDatabaseClient() as any;
+      const head = await db.from("orders").select("id", { count: "exact", head: true }).eq("is_spam", true);
+      if (!head?.error && typeof head.count === "number" && Number.isFinite(head.count)) {
+        return Math.max(0, head.count);
+      }
+    } catch {
+      // Use the stored queue below.
+    }
+  }
+
+  return countActiveSpamRows(getStoredFallbackOrders() as unknown as Record<string, unknown>[]);
 }
 
 function mapDbRowToSpamItem(row: Record<string, unknown>): SpamQuarantineItem {

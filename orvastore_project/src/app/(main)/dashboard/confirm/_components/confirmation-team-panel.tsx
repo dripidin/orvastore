@@ -18,6 +18,7 @@ import {
   Users,
 } from "lucide-react";
 
+import { OrderMoneyReports } from "@/components/reports/order-money-reports";
 import { TeamAdminBlockChat } from "@/components/team/team-admin-chat";
 import type { TeamChatMessageItem } from "@/components/team/team-chat-thread";
 import { Badge } from "@/components/ui/badge";
@@ -252,6 +253,8 @@ export function ConfirmationTeamPanel() {
           </CardContent>
         </Card>
       </div>
+
+      <OrderMoneyReports />
 
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as "team" | "chat")} className="space-y-4">
         <TabsList className="h-10 w-full max-w-full justify-start gap-2 overflow-x-auto sm:w-fit">

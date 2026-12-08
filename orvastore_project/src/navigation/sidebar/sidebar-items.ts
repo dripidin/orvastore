@@ -84,7 +84,6 @@ export const sidebarItems: NavGroup[] = [
         title: "Spams",
         url: "/dashboard/spams",
         icon: ShieldAlert,
-        badge: "new",
       },
       {
         id: "reconciliation",
