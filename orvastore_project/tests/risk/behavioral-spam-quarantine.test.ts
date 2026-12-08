@@ -6,7 +6,6 @@
  */
 
 import { submitCodOrderAction } from "../../src/app/actions/checkout";
-import { POST as memberAiVerdictPOST } from "../../src/app/api/confirm-desk/spams/[orderId]/ai-verdict/route";
 import { GET as deliveryGET } from "../../src/app/api/delivery/route";
 import { GET as exclusionExportGET } from "../../src/app/api/risk/exclusion-export/route";
 import { PATCH as riskOrderPATCH } from "../../src/app/api/risk/orders/[orderId]/route";
@@ -14,18 +13,13 @@ import { POST as riskAiVerdictPOST } from "../../src/app/api/risk/orders/[orderI
 import { GET as riskSpamsGET } from "../../src/app/api/risk/spams/route";
 import { saveSettingsAction } from "../../src/app/actions/settings";
 import { generateSessionToken, SESSION_COOKIE_NAME } from "../../src/lib/auth/admin-auth";
-import { signStaffSession, STAFF_COOKIE } from "../../src/lib/auth/staff-auth";
 import { __testResetDatabaseInstance, __testSetDatabaseClient } from "../../src/lib/db";
 import { notifyOrderLifecycleStatusChange } from "../../src/lib/integrations/order-lifecycle-signals";
 import { evaluateOrderRiskForCheckout, hashClientIp } from "../../src/lib/risk/order-risk-engine";
 import {
-  buildDirectAiVerdictUserPayload,
   generateDirectAiRiskVerdict,
-  mutateOrderRiskDisposition,
   sanitizeZeroPreambleVerdict,
 } from "../../src/lib/risk/spams-service";
-import { filterManagementScope } from "../../src/lib/team/staff-management-dto";
-import { createConfirmationMember } from "../../src/lib/team/confirmation-team";
 import type { CheckoutWilayaRiskEvaluation } from "../../src/lib/analytics/wilaya-risk-guardrails";
 import { NextRequest } from "next/server";
 import assert from "node:assert/strict";
@@ -639,194 +633,6 @@ async function run() {
     });
     assert.equal(trustedNextOrder.isSpam, false);
     assert.equal(trustedNextOrder.score, 0);
-  });
-
-  await test("Member AI rejects a non-spam order, and fake archive stays out of order scopes until unarchive", async () => {
-    const cleanOrder = mockDb.tables.orders.find((o) => o.is_spam === false);
-    const spamOrder = mockDb.tables.orders.find((o) => o.is_spam === true);
-    assert.ok(cleanOrder?.order_id);
-    assert.ok(spamOrder?.order_id);
-
-    const modelCalls: string[] = [];
-    const blocked = await generateDirectAiRiskVerdict({
-      orderId: cleanOrder.order_id,
-      demoMode: false,
-      requireSpam: true,
-      omitAdClickIds: true,
-      fetchImpl: (async (url: string | URL | Request) => {
-        modelCalls.push(String(url));
-        throw new Error("model must not be called");
-      }) as typeof fetch,
-    });
-    assert.equal(blocked.notSpam, true);
-    assert.equal(modelCalls.length, 0);
-
-    const member = await createConfirmationMember({
-      name: "عضو فحص",
-      username: `spamui_${Date.now().toString(36)}`,
-      password: "secret-pass",
-    });
-    const staffReq = new NextRequest(
-      `http://localhost:3000/api/confirm-desk/spams/${encodeURIComponent(cleanOrder.order_id)}/ai-verdict`,
-      {
-        method: "POST",
-        headers: {
-          Host: "localhost:3000",
-          Origin: "http://localhost:3000",
-          Cookie: `${STAFF_COOKIE}=${signStaffSession(member.id)}`,
-        },
-      },
-    );
-    const staffRes = await memberAiVerdictPOST(staffReq, {
-      params: Promise.resolve({ orderId: cleanOrder.order_id }),
-    });
-    const staffJson = await staffRes.json();
-    assert.equal(staffRes.status, 403);
-    assert.equal(staffJson.error.code, "NOT_SPAM");
-
-    const redacted = buildDirectAiVerdictUserPayload(
-      {
-        orderId: "ORV-SPAM",
-        createdAt: new Date().toISOString(),
-        customerName: "تجربة",
-        phone: "0550000000",
-        wilaya: "16",
-        commune: "",
-        productName: "منتج",
-        totalDzd: 1000,
-        status: "pending",
-        riskScore: 80,
-        riskLevel: "CRITICAL",
-        riskDecision: "BLOCK",
-        riskReasons: ["تكرار"],
-        wilayaWarning: false,
-        wilayaDeliveryRate: null,
-        aiRiskVerdict: null,
-        aiJudgment: null,
-        aiReport: null,
-        fakeOrderArchived: false,
-        deviceId: "dev",
-        behavioralSignals: {
-          deviceId: "dev_keep",
-          ttclid: "ttclid-secret",
-          ttp: "ttp-secret",
-          fbclid: "fbclid-secret",
-          campaignId: "camp-secret",
-        } as never,
-        attributionSource: null,
-      },
-      { omitAdClickIds: true },
-    );
-    const redactedJson = JSON.stringify(redacted);
-    assert.equal(redactedJson.includes("ttclid-secret"), false);
-    assert.equal(redactedJson.includes("ttp-secret"), false);
-    assert.equal(redactedJson.includes("fbclid-secret"), false);
-    assert.equal(redactedJson.includes("camp-secret"), false);
-    assert.equal(redactedJson.includes("dev_keep"), true);
-
-    const archived = await mutateOrderRiskDisposition({
-      orderId: spamOrder.order_id,
-      action: "ARCHIVE_FAKE_ORDER",
-      actor: "test",
-    });
-    assert.equal(archived.found, true);
-    assert.equal(archived.rejectedCode, undefined);
-    assert.equal(archived.isSpam, true);
-    assert.equal(archived.fakeOrderArchived, true);
-    assert.equal(spamOrder.is_spam, true);
-    assert.equal(Boolean(spamOrder.metadata?.conversionArchived), false);
-    assert.equal(spamOrder.metadata?.fakeOrderArchived, true);
-    assert.equal(spamOrder.metadata?.risk?.fakeOrderArchived, true);
-
-    const adminToken = generateSessionToken("admin_test_sid_01");
-    for (const scope of ["active", "all", "converted"]) {
-      const res = await deliveryGET(
-        new NextRequest(`http://localhost:3000/api/delivery?action=get_all_orders&scope=${scope}`, {
-          headers: { Cookie: `${SESSION_COOKIE_NAME}=${adminToken}` },
-        }),
-      );
-      const json = await res.json();
-      assert.equal(res.status, 200);
-      assert.equal(
-        json.data.some((order: { orderId?: string }) => order.orderId === spamOrder.order_id),
-        false,
-        `archived fake order must stay out of scope=${scope}`,
-      );
-    }
-
-    const activeSpams = await riskSpamsGET(
-      new NextRequest("http://localhost:3000/api/risk/spams?section=active", {
-        headers: { Cookie: `${SESSION_COOKIE_NAME}=${adminToken}` },
-      }),
-    );
-    const activeSpamsJson = await activeSpams.json();
-    assert.equal(
-      activeSpamsJson.data.some((item: { orderId: string }) => item.orderId === spamOrder.order_id),
-      false,
-    );
-    const archivedSpams = await riskSpamsGET(
-      new NextRequest("http://localhost:3000/api/risk/spams?section=archived", {
-        headers: { Cookie: `${SESSION_COOKIE_NAME}=${adminToken}` },
-      }),
-    );
-    const archivedSpamsJson = await archivedSpams.json();
-    assert.equal(
-      archivedSpamsJson.data.some((item: { orderId: string }) => item.orderId === spamOrder.order_id),
-      true,
-    );
-
-    const hiddenFromOrders = filterManagementScope(
-      [
-        { orderId: spamOrder.order_id, is_spam: true, metadata: spamOrder.metadata },
-        { orderId: cleanOrder.order_id, is_spam: false, conversionArchived: false },
-      ],
-      "all",
-    );
-    assert.deepEqual(
-      hiddenFromOrders.map((row) => row.orderId),
-      [cleanOrder.order_id],
-    );
-
-    const restored = await mutateOrderRiskDisposition({
-      orderId: spamOrder.order_id,
-      action: "UNARCHIVE",
-      actor: "test",
-    });
-    assert.equal(restored.isSpam, true);
-    assert.equal(restored.fakeOrderArchived, false);
-    assert.equal(spamOrder.metadata?.fakeOrderArchived, false);
-    assert.equal(spamOrder.is_spam, true);
-
-    const backToActive = await riskSpamsGET(
-      new NextRequest("http://localhost:3000/api/risk/spams?section=active", {
-        headers: { Cookie: `${SESSION_COOKIE_NAME}=${adminToken}` },
-      }),
-    );
-    const backJson = await backToActive.json();
-    assert.equal(
-      backJson.data.some((item: { orderId: string }) => item.orderId === spamOrder.order_id),
-      true,
-    );
-    const stillArchived = await riskSpamsGET(
-      new NextRequest("http://localhost:3000/api/risk/spams?section=archived", {
-        headers: { Cookie: `${SESSION_COOKIE_NAME}=${adminToken}` },
-      }),
-    );
-    const stillArchivedJson = await stillArchived.json();
-    assert.equal(
-      stillArchivedJson.data.some((item: { orderId: string }) => item.orderId === spamOrder.order_id),
-      false,
-    );
-    const ordersAfter = await deliveryGET(
-      new NextRequest("http://localhost:3000/api/delivery?action=get_all_orders", {
-        headers: { Cookie: `${SESSION_COOKIE_NAME}=${adminToken}` },
-      }),
-    );
-    const ordersAfterJson = await ordersAfter.json();
-    assert.equal(
-      ordersAfterJson.data.some((order: { orderId?: string }) => order.orderId === spamOrder.order_id),
-      false,
-    );
   });
 
   // Ensure fallback-orders.json stays clean `[]\n`

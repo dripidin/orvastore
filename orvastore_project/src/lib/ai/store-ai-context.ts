@@ -5,7 +5,6 @@ import { getDatabaseClient } from "@/lib/db";
 import { getReturnFeesByWilayaMap } from "@/lib/geo/coverage";
 import { getStoredFallbackOrders } from "@/lib/orders-store";
 import { normalizeOrvaOrder } from "@/lib/orva-api";
-import { isFakeOrderArchived, isQuarantinedOrder } from "@/lib/risk/order-list-visibility";
 import { getMemoryReconRuns, listStoredAiFiles } from "@/lib/reconciliation/reconciliation-engine";
 import { DEFAULT_MOCK_ORDERS } from "@/lib/repository/mock-orders-dataset";
 import { computeEstimatedOrderProfit, computeUnitMargin, type Product } from "@/lib/repository/product-types";
@@ -182,9 +181,7 @@ export async function loadLiveOrdersForAi(): Promise<NormalizedAiOrder[]> {
         .order("created_at", { ascending: false })
         .limit(250);
       if (!error && Array.isArray(data) && data.length > 0) {
-        return data
-          .filter((row) => !isFakeOrderArchived(row) && !isQuarantinedOrder(row))
-          .map(mapRawOrder);
+        return data.map(mapRawOrder);
       }
     }
   } catch {
@@ -193,14 +190,10 @@ export async function loadLiveOrdersForAi(): Promise<NormalizedAiOrder[]> {
 
   const stored = getStoredFallbackOrders();
   if (stored.length > 0) {
-    return stored
-      .filter((item) => !isFakeOrderArchived(item) && !isQuarantinedOrder(item))
-      .map((item) => mapRawOrder(item as unknown as Record<string, unknown>));
+    return stored.map((item) => mapRawOrder(item as unknown as Record<string, unknown>));
   }
 
-  return DEFAULT_MOCK_ORDERS.filter((item) => !isFakeOrderArchived(item) && !isQuarantinedOrder(item)).map((item) =>
-    mapRawOrder(item as unknown as Record<string, unknown>),
-  );
+  return DEFAULT_MOCK_ORDERS.map((item) => mapRawOrder(item as unknown as Record<string, unknown>));
 }
 
 export async function buildStoreReportSnapshot(): Promise<{

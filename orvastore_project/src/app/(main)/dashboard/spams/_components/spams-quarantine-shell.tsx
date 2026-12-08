@@ -5,7 +5,6 @@ import * as React from "react";
 import { format, parseISO } from "date-fns";
 import {
   AlertTriangle,
-  Archive,
   ArrowLeftRight,
   Bot,
   CheckCircle2,
@@ -18,34 +17,19 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
+  Sparkles,
 } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { toast } from "@/components/ui/toast";
 import { formatDzd, getAppRepositoryMode, getOrdersRepository, orvaFetch } from "@/lib/orva-api";
-import {
-  workspaceSpamAiVerdictUrl,
-  workspaceSpamOrderUrl,
-  workspaceSpamsListUrl,
-} from "@/lib/workspace/workspace-api";
-import type { WorkspaceAudience } from "@/lib/workspace/workspace-types";
-import { isMemberWorkspace, useWorkspaceAudience, WorkspaceAudienceProvider } from "@/lib/workspace/workspace-audience";
-import type {
-  RiskOrderMutationAction,
-  SpamAiJudgment,
-  SpamAiReport,
-  SpamQuarantineItem,
-  SpamsListResponse,
-} from "@/lib/risk/contracts";
+import type { RiskOrderMutationAction, SpamQuarantineItem, SpamsListResponse } from "@/lib/risk/contracts";
 
 function formatSpamDate(dateStr: string): string {
   try {
@@ -82,128 +66,7 @@ function RiskScoreBadge({ score, level }: { score: number; level: string }) {
   );
 }
 
-function judgmentLabel(judgment: SpamAiJudgment | null): string | null {
-  if (judgment === "SPAM") return "سبام";
-  if (judgment === "SUSPICIOUS") return "مشبوه";
-  if (judgment === "ALLOW") return "مسموح";
-  return null;
-}
-
-function SpamJudgmentBlock({
-  item,
-  busy,
-  showJudgeButton = true,
-  onJudge,
-}: {
-  item: SpamQuarantineItem;
-  busy: boolean;
-  showJudgeButton?: boolean;
-  onJudge: (orderId: string) => void;
-}) {
-  const label = judgmentLabel(item.aiJudgment);
-  const hasVerdict = Boolean(item.aiJudgment || item.aiRiskVerdict);
-  return (
-    <div className="flex min-w-0 flex-col gap-2">
-      {label ? (
-        <Badge variant={item.aiJudgment === "SPAM" ? "destructive" : item.aiJudgment === "ALLOW" ? "secondary" : "outline"}>
-          {label}
-        </Badge>
-      ) : null}
-      {item.aiReport ? (
-        <div className="flex flex-col gap-1 text-xs leading-relaxed">
-          <p className="font-medium text-foreground">{item.aiReport.summary}</p>
-          {item.aiReport.reasons.length > 0 ? (
-            <ul className="flex flex-col gap-1 text-muted-foreground">
-              {item.aiReport.reasons.map((reason) => (
-                <li key={reason}>• {reason}</li>
-              ))}
-            </ul>
-          ) : null}
-          <p className="text-muted-foreground">{item.aiReport.recommendation}</p>
-        </div>
-      ) : item.aiRiskVerdict ? (
-        <p className="text-xs leading-relaxed">{item.aiRiskVerdict}</p>
-      ) : null}
-      {showJudgeButton ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          className="w-fit gap-1.5"
-          onClick={() => onJudge(item.orderId)}
-        >
-          {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Bot className="size-3.5" />}
-          <span>{hasVerdict ? "إعادة الفحص" : "حكم الوكيل"}</span>
-        </Button>
-      ) : null}
-    </div>
-  );
-}
-
-function SpamRowActions({
-  item,
-  archived,
-  busyAction,
-  onAction,
-}: {
-  item: SpamQuarantineItem;
-  archived: boolean;
-  busyAction?: string;
-  onAction: (item: SpamQuarantineItem, action: RiskOrderMutationAction) => void;
-}) {
-  if (archived) {
-    return (
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        disabled={Boolean(busyAction)}
-        className="gap-1"
-        onClick={() => onAction(item, "UNARCHIVE")}
-      >
-        {busyAction === "UNARCHIVE" ? <Loader2 className="size-3.5 animate-spin" /> : <Archive className="size-3.5" />}
-        <span>إلغاء الأرشفة</span>
-      </Button>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        disabled={Boolean(busyAction)}
-        className="justify-center gap-1"
-        onClick={() => onAction(item, "MOVE_TO_ORDERS")}
-      >
-        {busyAction === "MOVE_TO_ORDERS" ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowLeftRight className="size-3.5" />}
-        <span>إخراج للطلبيات</span>
-      </Button>
-      <div className="flex flex-wrap gap-1.5">
-        <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAction)} onClick={() => onAction(item, "TRUST_SENDER")}>
-          {busyAction === "TRUST_SENDER" ? <Loader2 className="size-3.5 animate-spin" /> : <ShieldCheck className="size-3.5" />}
-          <span>توثيق</span>
-        </Button>
-        {item.riskDecision !== "BLOCK" ? (
-          <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAction)} onClick={() => onAction(item, "BLOCK_SENDER")}>
-            {busyAction === "BLOCK_SENDER" ? <Loader2 className="size-3.5 animate-spin" /> : <ShieldOff className="size-3.5" />}
-            <span>حظر</span>
-          </Button>
-        ) : null}
-        <Button type="button" size="sm" variant="ghost" disabled={Boolean(busyAction)} onClick={() => onAction(item, "ARCHIVE_FAKE_ORDER")}>
-          {busyAction === "ARCHIVE_FAKE_ORDER" ? <Loader2 className="size-3.5 animate-spin" /> : <Archive className="size-3.5" />}
-          <span>أرشفة وهمية</span>
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function SpamsQuarantineWorkspace() {
-  const audience = useWorkspaceAudience();
-  const memberWorkspace = isMemberWorkspace(audience);
+export function SpamsQuarantineShell() {
   const [items, setItems] = React.useState<SpamQuarantineItem[]>([]);
   const [summary, setSummary] = React.useState({
     totalSpams: 0,
@@ -215,7 +78,6 @@ function SpamsQuarantineWorkspace() {
   const [totalPages, setTotalPages] = React.useState(1);
   const [levelFilter, setLevelFilter] = React.useState<"ALL" | "MEDIUM" | "HIGH" | "CRITICAL">("ALL");
   const [searchQuery, setSearchQuery] = React.useState("");
-  const [section, setSection] = React.useState<"active" | "archived">("active");
   const [isLoading, setIsLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [busyById, setBusyById] = React.useState<Record<string, string>>({});
@@ -231,12 +93,11 @@ function SpamsQuarantineWorkspace() {
         page: String(page),
         pageSize: "25",
         level: levelFilter,
-        section,
       });
       if (searchQuery.trim()) qs.set("search", searchQuery.trim());
       if (isDemo) qs.set("demo", "1");
 
-      const res = await orvaFetch(`${workspaceSpamsListUrl(audience)}?${qs.toString()}`);
+      const res = await orvaFetch(`/api/risk/spams?${qs.toString()}`);
       const json = (await res.json().catch(() => null)) as
         | SpamsListResponse
         | { success: false; error?: { message?: string } }
@@ -257,7 +118,7 @@ function SpamsQuarantineWorkspace() {
     } finally {
       setIsLoading(false);
     }
-  }, [page, levelFilter, searchQuery, section, audience]);
+  }, [page, levelFilter, searchQuery]);
 
   React.useEffect(() => {
     void loadSpams();
@@ -280,9 +141,7 @@ function SpamsQuarantineWorkspace() {
     setBusyById((prev) => ({ ...prev, [item.orderId]: action }));
     try {
       const isDemo = getAppRepositoryMode() === "mock";
-      const res = await orvaFetch(
-        `${workspaceSpamOrderUrl(audience, item.orderId)}${isDemo && !memberWorkspace ? "?demo=1" : ""}`,
-        {
+      const res = await orvaFetch(`/api/risk/orders/${encodeURIComponent(item.orderId)}${isDemo ? "?demo=1" : ""}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, demo: isDemo }),
@@ -321,17 +180,7 @@ function SpamsQuarantineWorkspace() {
         }
       }
 
-      if (action === "ARCHIVE_FAKE_ORDER" || action === "UNARCHIVE" || action === "UNARCHIVE_FAKE_ORDER") {
-        setItems((prev) => prev.filter((x) => x.orderId !== item.orderId));
-        toast.add({
-          title: action === "ARCHIVE_FAKE_ORDER" ? "تمت أرشفة الطلبية الوهمية" : "أُلغيت الأرشفة",
-          description:
-            action === "ARCHIVE_FAKE_ORDER"
-              ? `الطلبية #${item.orderId} انتقلت إلى قسم المؤرشفة وبقيت سبام.`
-              : `الطلبية #${item.orderId} عادت إلى السبام النشط.`,
-          type: "success",
-        });
-      } else if (!updated.isSpam) {
+      if (!updated.isSpam) {
         setItems((prev) => prev.filter((x) => x.orderId !== item.orderId));
         setSummary((prev) => ({
           ...prev,
@@ -339,9 +188,9 @@ function SpamsQuarantineWorkspace() {
         }));
         toast.add({
           title: "تم نقل الطلبية إلى إدارة الطلبيات",
-          description: !memberWorkspace && updated.leadSignalDispatched
+          description: updated.leadSignalDispatched
             ? `أُعيدت الطلبية #${item.orderId} إلى Orders Management وتم إرسال إشارة Lead لـ Meta CAPI.`
-            : `أُعيدت الطلبية #${item.orderId} إلى جدول إدارة الطلبيات بنجاح.`,
+            : `أُعيدت الطلبية #${item.orderId} إلى جدول Orders Management بنجاح.`,
           type: "success",
         });
       } else {
@@ -388,7 +237,7 @@ function SpamsQuarantineWorkspace() {
     try {
       const isDemo = getAppRepositoryMode() === "mock";
       const res = await orvaFetch(
-        `${workspaceSpamAiVerdictUrl(audience, orderId)}${isDemo && !memberWorkspace ? "?demo=1" : ""}`,
+        `/api/risk/orders/${encodeURIComponent(orderId)}/ai-verdict${isDemo ? "?demo=1" : ""}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -397,11 +246,11 @@ function SpamsQuarantineWorkspace() {
       );
       const json = (await res.json().catch(() => null)) as {
         success?: boolean;
-        data?: { verdict?: string; judgment?: SpamAiJudgment; report?: SpamAiReport };
+        data?: { verdict?: string };
         error?: { message?: string };
       } | null;
 
-      if (!res.ok || !json?.success || !json.data?.verdict || !json.data.judgment || !json.data.report) {
+      if (!res.ok || !json?.success || !json.data?.verdict) {
         toast.add({
           title: "تعذر استخراج تحليل الوكيل",
           description: json?.error?.message ?? "يرجى المحاولة لاحقاً.",
@@ -411,11 +260,7 @@ function SpamsQuarantineWorkspace() {
       }
 
       const verdictText = json.data.verdict;
-      const judgment = json.data.judgment;
-      const report = json.data.report;
-      setItems((prev) =>
-        prev.map((x) => (x.orderId === orderId ? { ...x, aiRiskVerdict: verdictText, aiJudgment: judgment, aiReport: report } : x)),
-      );
+      setItems((prev) => prev.map((x) => (x.orderId === orderId ? { ...x, aiRiskVerdict: verdictText } : x)));
     } catch (err) {
       toast.add({
         title: "خطأ في الاتصال بالوكيل الذكي",
@@ -464,22 +309,20 @@ function SpamsQuarantineWorkspace() {
   };
 
   return (
-    <div className="flex flex-col gap-6" dir="rtl">
+    <div className="space-y-6" dir="rtl">
       {/* Header */}
       <div className="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <ShieldAlert className="size-6 text-rose-600" />
-            <h1 className="font-bold text-xl sm:text-2xl">السبام</h1>
+            <h1 className="font-bold text-xl sm:text-2xl">عزل الطلبيات الوهمية والمشبوهة (Spams)</h1>
           </div>
           <p className="text-muted-foreground text-xs sm:text-sm">
-            {memberWorkspace
-              ? "الطلبيات المتوسطة والعالية الخطورة تُعزل هنا تلقائياً لحماية جدول إدارة الطلبيات."
-              : "الطلبيات المتوسطة والعالية الخطورة تُعزل هنا تلقائياً لحماية جدول إدارة الطلبيات ومنع تسميم خوارزميات Meta CAPI وTikTok."}
+            الطلبيات المتوسطة والعالية الخطورة تُعزل هنا تلقائياً لحماية جدول إدارة الطلبيات ومنع تسميم خوارزميات Meta
+            CAPI وTikTok.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!memberWorkspace && (
           <Button
             type="button"
             variant="outline"
@@ -491,7 +334,6 @@ function SpamsQuarantineWorkspace() {
             {exportingCsv ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
             <span>تصدير جمهور الاستبعاد (SHA-256 CSV)</span>
           </Button>
-          )}
           <Button
             type="button"
             variant="secondary"
@@ -520,17 +362,13 @@ function SpamsQuarantineWorkspace() {
 
         <Card className="border-emerald-500/25 bg-emerald-500/[0.03]">
           <CardHeader className="pb-2">
-            <CardDescription className="text-xs">
-              {memberWorkspace ? "طلبيات محمية من الجدول الرئيسي" : "إشارات الإعلانات المحمية"}
-            </CardDescription>
+            <CardDescription className="text-xs">إشارات الإعلانات المحمية</CardDescription>
             <CardTitle className="font-bold text-2xl text-emerald-700 tabular-nums dark:text-emerald-400">
               {summary.blockedSignalsCount}
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-0 text-[11px] text-muted-foreground">
-            {memberWorkspace
-              ? "هذه الطلبيات محجوبة عن جدول إدارة الطلبيات حتى تُراجع"
-              : "أحداث Lead وCompletePayment وPurchase محجوبة عن البكسل وCAPI"}
+            أحداث Lead وCompletePayment وPurchase محجوبة عن البكسل وCAPI
           </CardContent>
         </Card>
 
@@ -562,35 +400,16 @@ function SpamsQuarantineWorkspace() {
         </Alert>
       ) : null}
 
-      <Card className="min-w-0 overflow-hidden">
-        <CardHeader className="flex flex-col gap-3 border-b">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-col gap-2">
-              <CardTitle className="text-base">طلبيات السبام</CardTitle>
+      {/* Main Quarantine Table */}
+      <Card>
+        <CardHeader className="border-b pb-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle className="text-base">جدول الطلبيات المعزولة (Spam Quarantine)</CardTitle>
               <CardDescription className="text-xs">
-                {section === "archived"
-                  ? "الطلبيات الوهمية المؤرشفة تبقى ضمن السبام، وإلغاء الأرشفة يعيدها إلى القائمة النشطة فقط."
-                  : "راجع أسباب العزل أو اطلب حكم الوكيل، ثم أخرج الطلبية أو أرشفها كوهمية."}
+                راجع أسباب العزل السلوكي أو اطلب حكم الوكيل الذكي المباشر، ثم أخرج الطلبية للطلبيات العادية أو احظر
+                المرسل.
               </CardDescription>
-              <ToggleGroup
-                value={[section]}
-                onValueChange={(next) => {
-                  const values = Array.isArray(next) ? next : [];
-                  const picked = values.find((value) => value !== section) ?? values[0];
-                  if (picked === "active" || picked === "archived") {
-                    setSection(picked);
-                    setPage(1);
-                    setItems([]);
-                    setIsLoading(true);
-                  }
-                }}
-                size="sm"
-                variant="outline"
-                spacing={0}
-              >
-                <ToggleGroupItem value="active">النشطة</ToggleGroupItem>
-                <ToggleGroupItem value="archived">المؤرشفة</ToggleGroupItem>
-              </ToggleGroup>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative w-full sm:w-64">
@@ -602,7 +421,7 @@ function SpamsQuarantineWorkspace() {
                     setPage(1);
                   }}
                   placeholder="بحث بالرقم، الاسم، الهاتف، الولاية..."
-                  className="h-8 ps-8 text-xs"
+                  className="h-9 ps-8 text-xs"
                 />
               </div>
               <Select
@@ -612,7 +431,7 @@ function SpamsQuarantineWorkspace() {
                   setPage(1);
                 }}
               >
-                <SelectTrigger className="h-8 w-40 text-xs">
+                <SelectTrigger className="h-9 w-40 text-xs">
                   <SelectValue placeholder="مستوى الخطورة" />
                 </SelectTrigger>
                 <SelectContent>
@@ -627,165 +446,224 @@ function SpamsQuarantineWorkspace() {
         </CardHeader>
 
         <CardContent className="p-0">
-          {isLoading ? (
-            <div className="flex flex-col gap-3 p-4">
-              <Skeleton className="h-24 w-full" />
-              <Skeleton className="h-24 w-full" />
-              <Skeleton className="hidden h-24 w-full md:block" />
-            </div>
-          ) : items.length === 0 ? (
-            <Empty className="m-4 border">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <CheckCircle2 />
-                </EmptyMedia>
-                <EmptyTitle>{section === "archived" ? "لا توجد طلبيات مؤرشفة" : "لا توجد طلبيات سبام نشطة"}</EmptyTitle>
-                <EmptyDescription>
-                  {section === "archived"
-                    ? "الطلبيات الوهمية التي تؤرشفها تظهر هنا."
-                    : "الطلبيات السليمة تبقى في جدول الطلبيات."}
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <>
-              <div className="flex flex-col gap-3 p-3 md:hidden">
-                {items.map((item) => (
-                  <article key={item.orderId} className="flex flex-col gap-3 rounded-xl border p-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate font-mono text-xs font-bold">{item.orderId}</p>
-                        <p className="truncate font-semibold">{item.customerName}</p>
+          <div className="overflow-x-auto">
+            <Table className="w-full table-auto text-right">
+              <TableHeader className="bg-muted/40 text-xs">
+                <TableRow>
+                  <TableHead className="text-right font-bold">الطلبية والمنتج</TableHead>
+                  <TableHead className="text-right font-bold">الزبون والولاية</TableHead>
+                  <TableHead className="text-right font-bold">درجة الخطورة والمؤشرات السلوكية</TableHead>
+                  <TableHead className="text-right font-bold">حكم الوكيل الذكي (مباشر)</TableHead>
+                  <TableHead className="text-left font-bold">الإجراءات</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody className="text-xs">
+                {isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="h-32 text-center text-muted-foreground">
+                      <div className="flex flex-col items-center justify-center gap-2">
+                        <Loader2 className="size-5 animate-spin text-primary" />
+                        <span>جاري فحص الطلبيات المعزولة...</span>
                       </div>
-                      <span className="font-bold text-sm tabular-nums">{formatDzd(item.totalDzd)}</span>
-                    </div>
-                    <RiskScoreBadge score={item.riskScore} level={item.riskLevel} />
-                    {section === "active" ? (
-                      <SpamJudgmentBlock
-                        item={item}
-                        busy={Boolean(aiBusyById[item.orderId])}
-                        onJudge={(orderId) => void handleRequestAiVerdict(orderId)}
-                      />
-                    ) : item.aiJudgment || item.aiReport ? (
-                      <SpamJudgmentBlock
-                        item={item}
-                        busy={false}
-                        showJudgeButton={false}
-                        onJudge={() => undefined}
-                      />
-                    ) : null}
-                    <SpamRowActions
-                      item={item}
-                      archived={section === "archived"}
-                      busyAction={busyById[item.orderId]}
-                      onAction={(row, action) => void handleAction(row, action)}
-                    />
-                  </article>
-                ))}
-              </div>
+                    </TableCell>
+                  </TableRow>
+                ) : items.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="h-36 text-center text-muted-foreground">
+                      <div className="flex flex-col items-center justify-center gap-1.5">
+                        <CheckCircle2 className="size-7 text-emerald-500/80" />
+                        <span className="font-semibold text-foreground">لا توجد طلبيات سبام معزولة حالياً</span>
+                        <span className="text-[11px]">
+                          جميع الطلبيات السليمة تمر مباشرة إلى جدول Orders Management.
+                        </span>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  items.map((item) => {
+                    const rowBusy = busyById[item.orderId];
+                    const aiBusy = Boolean(aiBusyById[item.orderId]);
+                    const fillSec =
+                      item.behavioralSignals?.formFillDurationMs != null
+                        ? (item.behavioralSignals.formFillDurationMs / 1000).toFixed(1)
+                        : null;
 
-              <div className="hidden min-w-0 max-w-full overflow-x-auto md:block">
-                <Table className="w-full text-right">
-                  <TableHeader className="bg-muted/40 text-xs">
-                    <TableRow>
-                      <TableHead className="text-right font-bold">الطلبية</TableHead>
-                      <TableHead className="text-right font-bold">الزبون</TableHead>
-                      <TableHead className="text-right font-bold">الأسباب والحكم</TableHead>
-                      <TableHead className="hidden text-right font-bold xl:table-cell">حكم الوكيل</TableHead>
-                      <TableHead className="text-right font-bold">الإجراءات</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody className="text-xs">
-                    {items.map((item) => {
-                      const fillSec =
-                        item.behavioralSignals?.formFillDurationMs != null
-                          ? (item.behavioralSignals.formFillDurationMs / 1000).toFixed(1)
-                          : null;
-                      return (
-                        <TableRow key={item.orderId} className="align-top">
-                          <TableCell className="px-3 py-3 whitespace-normal">
-                            <div className="font-bold font-mono">{item.orderId}</div>
-                            <div className="max-w-[180px] truncate text-muted-foreground">{item.productName}</div>
-                            <div className="mt-1 font-bold tabular-nums">{formatDzd(item.totalDzd)}</div>
-                            <div className="text-[10px] text-muted-foreground">{formatSpamDate(item.createdAt)}</div>
-                          </TableCell>
-                          <TableCell className="px-3 py-3 whitespace-normal">
-                            <div className="font-semibold">{item.customerName}</div>
-                            <div className="mt-1 hidden flex-col gap-1 xl:flex">
-                              <div className="inline-flex items-center gap-1 font-mono text-primary" dir="ltr">
-                                <Phone className="size-3" />
-                                <span>{item.phone || "—"}</span>
-                              </div>
-                              <div className="flex items-center gap-1 text-muted-foreground">
-                                <MapPin className="size-3 shrink-0" />
-                                <span>
-                                  {item.wilaya} {item.commune ? `— ${item.commune}` : ""}
-                                </span>
-                              </div>
-                            </div>
-                          </TableCell>
-                          <TableCell className="max-w-[280px] px-3 py-3 whitespace-normal">
-                            <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                              <RiskScoreBadge score={item.riskScore} level={item.riskLevel} />
-                              {fillSec !== null ? (
-                                <Badge variant="outline" className="font-mono text-[10px]">
-                                  زمن الملء: {fillSec}s
-                                </Badge>
-                              ) : null}
-                            </div>
-                            <ul className="flex flex-col gap-1 text-[11px] text-muted-foreground">
-                              {item.riskReasons.map((reason) => (
-                                <li key={reason} className="leading-snug">
-                                  • {reason}
-                                </li>
-                              ))}
-                            </ul>
-                            <div className="mt-2 xl:hidden">
-                              <SpamJudgmentBlock
-                                item={item}
-                                busy={Boolean(aiBusyById[item.orderId])}
-                                showJudgeButton={section === "active"}
-                                onJudge={(orderId) => void handleRequestAiVerdict(orderId)}
-                              />
-                            </div>
-                          </TableCell>
-                          <TableCell className="hidden max-w-[280px] px-3 py-3 whitespace-normal xl:table-cell">
-                            <SpamJudgmentBlock
-                              item={item}
-                              busy={Boolean(aiBusyById[item.orderId])}
-                              showJudgeButton={section === "active"}
-                              onJudge={(orderId) => void handleRequestAiVerdict(orderId)}
-                            />
-                          </TableCell>
-                          <TableCell className="px-3 py-3 whitespace-normal">
-                            <SpamRowActions
-                              item={item}
-                              archived={section === "archived"}
-                              busyAction={busyById[item.orderId]}
-                              onAction={(row, action) => void handleAction(row, action)}
-                            />
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </div>
-            </>
-          )}
+                    return (
+                      <TableRow key={item.orderId} className="align-top hover:bg-muted/25">
+                        <TableCell className="min-w-[165px] px-3 py-3">
+                          <div className="font-bold font-mono text-foreground">{item.orderId}</div>
+                          <div className="max-w-[180px] truncate text-[11px] text-muted-foreground">
+                            {item.productName}
+                          </div>
+                          <div className="mt-1 font-bold text-primary tabular-nums">{formatDzd(item.totalDzd)}</div>
+                          <div className="mt-0.5 text-[10px] text-muted-foreground">
+                            {formatSpamDate(item.createdAt)}
+                          </div>
+                        </TableCell>
 
+                        <TableCell className="min-w-[175px] px-3 py-3">
+                          <div className="font-semibold text-foreground">{item.customerName}</div>
+                          <a
+                            href={item.phone ? `tel:${item.phone}` : undefined}
+                            dir="ltr"
+                            className="mt-0.5 inline-flex items-center gap-1 font-mono font-semibold text-primary hover:underline"
+                          >
+                            <Phone className="size-3" />
+                            <span>{item.phone || "—"}</span>
+                          </a>
+                          <div className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">
+                            <MapPin className="size-3 shrink-0" />
+                            <span>
+                              {item.wilaya} {item.commune ? `— ${item.commune}` : ""}
+                            </span>
+                          </div>
+                        </TableCell>
+
+                        <TableCell className="min-w-[220px] max-w-[300px] whitespace-normal break-words px-3 py-3 align-top">
+                          <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                            <RiskScoreBadge score={item.riskScore} level={item.riskLevel} />
+                            {fillSec !== null && (
+                              <Badge variant="outline" className="font-mono text-[10px]">
+                                زمن الملء: {fillSec}s
+                              </Badge>
+                            )}
+                            {item.wilayaWarning && item.wilayaDeliveryRate !== null && (
+                              <Badge variant="outline" className="border-amber-500/50 text-[10px] text-amber-700">
+                                تسليم الولاية: {item.wilayaDeliveryRate}%
+                              </Badge>
+                            )}
+                          </div>
+                          <ul className="space-y-1 text-[11px] text-muted-foreground">
+                            {item.riskReasons.map((reason) => (
+                              <li key={reason} className="break-words leading-snug">
+                                • {reason}
+                              </li>
+                            ))}
+                          </ul>
+                        </TableCell>
+
+                        <TableCell className="min-w-[230px] max-w-[320px] whitespace-normal break-words px-3 py-3 align-top">
+                          {item.aiRiskVerdict ? (
+                            <div className="w-full min-w-0 space-y-1.5">
+                              <div className="w-full whitespace-normal break-words rounded-lg border border-primary/25 bg-primary/5 p-2.5 font-medium text-foreground text-xs leading-relaxed">
+                                {item.aiRiskVerdict}
+                              </div>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="xs"
+                                className="h-6 gap-1 text-[11px] text-muted-foreground"
+                                disabled={aiBusy}
+                                onClick={() => void handleRequestAiVerdict(item.orderId)}
+                              >
+                                {aiBusy ? <Loader2 className="size-3 animate-spin" /> : <Sparkles className="size-3" />}
+                                <span>إعادة فحص الوكيل</span>
+                              </Button>
+                            </div>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              className="h-8 gap-1.5 border-primary/30 text-xs hover:bg-primary/10"
+                              disabled={aiBusy}
+                              onClick={() => void handleRequestAiVerdict(item.orderId)}
+                            >
+                              {aiBusy ? (
+                                <Loader2 className="size-3.5 animate-spin text-primary" />
+                              ) : (
+                                <Bot className="size-3.5 text-primary" />
+                              )}
+                              <span>تحليل الوكيل الذكي</span>
+                            </Button>
+                          )}
+                        </TableCell>
+
+                        <TableCell className="w-[180px] min-w-[175px] whitespace-normal px-3 py-3 text-left align-top">
+                          <div className="flex flex-col items-stretch gap-1.5">
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              className="h-7 w-full justify-center gap-1 border-emerald-500/40 px-2.5 font-semibold text-[11px] text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+                              disabled={Boolean(rowBusy)}
+                              onClick={() => void handleAction(item, "MOVE_TO_ORDERS")}
+                              title="إخراج من السبام ونقلها إلى جدول إدارة الطلبيات"
+                            >
+                              {rowBusy === "MOVE_TO_ORDERS" ? (
+                                <Loader2 className="size-3 animate-spin" />
+                              ) : (
+                                <ArrowLeftRight className="size-3" />
+                              )}
+                              <span>إخراج للطلبيات</span>
+                            </Button>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Button
+                                type="button"
+                                size="xs"
+                                variant="outline"
+                                className="h-7 min-w-[74px] flex-1 justify-center gap-1 border-blue-500/40 px-2 text-[11px] text-blue-700 hover:bg-blue-500/10 dark:text-blue-300"
+                                disabled={Boolean(rowBusy)}
+                                onClick={() => void handleAction(item, "TRUST_SENDER")}
+                                title="توثيق الزبون ونقل الطلبية إلى إدارة الطلبيات"
+                              >
+                                {rowBusy === "TRUST_SENDER" ? (
+                                  <Loader2 className="size-3 animate-spin" />
+                                ) : (
+                                  <ShieldCheck className="size-3" />
+                                )}
+                                <span>توثيق</span>
+                              </Button>
+
+                              {item.riskDecision !== "BLOCK" && (
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="destructive"
+                                  className="h-7 min-w-[74px] flex-1 justify-center gap-1 px-2 text-[11px]"
+                                  disabled={Boolean(rowBusy)}
+                                  onClick={() => void handleAction(item, "BLOCK_SENDER")}
+                                  title="حظر الهاتف والجهاز نهائياً"
+                                >
+                                  {rowBusy === "BLOCK_SENDER" ? (
+                                    <Loader2 className="size-3 animate-spin" />
+                                  ) : (
+                                    <ShieldOff className="size-3" />
+                                  )}
+                                  <span>حظر</span>
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          {/* Pagination */}
           {totalPages > 1 && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t p-3 text-muted-foreground text-xs">
               <span>
                 صفحة {page} من {totalPages}
               </span>
               <div className="flex items-center gap-2">
-                <Button type="button" size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
                   السابق
                 </Button>
                 <Button
                   type="button"
-                  size="sm"
+                  size="xs"
                   variant="outline"
                   disabled={page >= totalPages}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
@@ -798,13 +676,5 @@ function SpamsQuarantineWorkspace() {
         </CardContent>
       </Card>
     </div>
-  );
-}
-
-export function SpamsQuarantineShell({ workspace = "admin" }: { workspace?: WorkspaceAudience }) {
-  return (
-    <WorkspaceAudienceProvider audience={workspace}>
-      <SpamsQuarantineWorkspace />
-    </WorkspaceAudienceProvider>
   );
 }

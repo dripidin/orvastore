@@ -31,7 +31,6 @@ export async function GET(request: NextRequest) {
     pageSize: request.nextUrl.searchParams.get("pageSize") ?? undefined,
     level: request.nextUrl.searchParams.get("level") ?? undefined,
     search: request.nextUrl.searchParams.get("search") ?? undefined,
-    section: request.nextUrl.searchParams.get("section") ?? undefined,
   });
 
   if (!parsed.success) {

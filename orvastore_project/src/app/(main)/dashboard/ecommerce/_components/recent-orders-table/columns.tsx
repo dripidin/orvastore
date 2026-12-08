@@ -9,10 +9,18 @@ import {
   Ban,
   CheckCircle2,
   Clock,
+  Copy,
+  Eye,
   MoreHorizontal,
+  Pencil,
   Phone,
+  Printer,
+  RefreshCw,
+  RotateCcw,
   ShoppingBag,
   Trash2,
+  Truck,
+  XCircle,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -23,83 +31,15 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { DataTableFeatures } from "@/lib/data-table-features";
-import { isMemberWorkspace, useWorkspaceAudience } from "@/lib/workspace/workspace-audience";
+import { maskDemoPhone } from "@/lib/phone-utils";
 
-import { StaffPhoneReveal } from "../staff-phone-reveal";
-import { OrderOperateCluster } from "./order-operate-cluster";
 import { matchesOrderFilter, type OrderFilter, type OrderRow, resolveOperationalOrderBucket } from "./schema";
-
-function WilayaWarningButton({
-  order,
-  onOpenWilayaWarning,
-  onViewRisk,
-}: {
-  order: OrderRow;
-  onOpenWilayaWarning?: (order: OrderRow) => void;
-  onViewRisk?: (order: OrderRow) => void;
-}) {
-  const memberWorkspace = isMemberWorkspace(useWorkspaceAudience());
-  const title =
-    order.wilayaDeliveryRate != null
-      ? `تنبيه: نسبة التسليم في الولاية منخفضة (${order.wilayaDeliveryRate}%)`
-      : "تنبيه: ولاية منخفضة التسليم";
-  return (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        if (memberWorkspace) return;
-        if (onOpenWilayaWarning) onOpenWilayaWarning(order);
-        else onViewRisk?.(order);
-      }}
-      className="inline-flex size-5 items-center justify-center rounded-full border border-amber-500/60 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300 font-black text-[11px] leading-none shadow-2xs transition-colors cursor-pointer"
-      title={memberWorkspace ? title : `${title} — اضغط للتفاصيل`}
-      aria-label={`تنبيه ولاية منخفضة التسليم للطلبية ${order.id}`}
-    >
-      !
-    </button>
-  );
-}
-
-function RiskScoreBadge({
-  order,
-  riskHot,
-  score,
-  onViewRisk,
-}: {
-  order: OrderRow;
-  riskHot: boolean;
-  score: number;
-  onViewRisk?: (order: OrderRow) => void;
-}) {
-  const memberWorkspace = isMemberWorkspace(useWorkspaceAudience());
-  const badge = (
-    <Badge
-      variant="outline"
-      className={
-        riskHot
-          ? "border-rose-300 bg-rose-50 text-rose-700 text-[10px]"
-          : "border-emerald-300 bg-emerald-50 text-emerald-700 text-[10px]"
-      }
-    >
-      {riskHot ? `⚠ ${score}/100` : `✓ ${score || 0}`}
-    </Badge>
-  );
-  if (memberWorkspace) return badge;
-  return (
-    <button
-      type="button"
-      className="inline-flex cursor-pointer"
-      onClick={() => onViewRisk?.(order)}
-      title={(order.riskReasons || []).join(" · ") || "Risk score"}
-    >
-      {badge}
-    </button>
-  );
-}
+import { getAvailableTransitions } from "./status-transitions";
 
 function formatOrderDate(date: string) {
   try {
@@ -264,11 +204,12 @@ export function createRecentOrdersColumns(
   onSwitchOrder?: (order: OrderRow) => void,
   onUpdateStatus?: (orderId: string, newStatus: string) => void,
   pendingStatusById: Record<string, boolean> = {},
+  onCopyOrderId?: (orderId: string) => void,
   onPushOrder?: (order: OrderRow) => void,
   onViewRisk?: (order: OrderRow) => void,
   onDeleteOrder?: (order: OrderRow) => void,
+  onEditCustomerName?: (order: OrderRow) => void,
   onOpenWilayaWarning?: (order: OrderRow) => void,
-  onPhoneRevealed?: (orderId: string, phone: string) => void,
 ): ColumnDef<DataTableFeatures, OrderRow>[] {
   return [
     {
@@ -332,9 +273,29 @@ export function createRecentOrdersColumns(
         <div className="flex flex-col gap-0.5">
           <div className="flex items-center gap-1 font-semibold text-xs text-foreground">
             <span>{row.original.customer}</span>
+            {onEditCustomerName && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEditCustomerName(row.original);
+                }}
+                className="inline-flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-primary/10 hover:text-primary transition-colors cursor-pointer"
+                title="تغيير اسم الزبون"
+                aria-label={`تغيير اسم الزبون للطلبية ${row.original.id}`}
+              >
+                <Pencil className="size-3" />
+              </button>
+            )}
           </div>
-          <div className="hidden text-muted-foreground font-mono text-[11px] xl:flex items-center gap-1.5">
-            <StaffPhoneReveal order={row.original} onRevealed={onPhoneRevealed} />
+          <div className="text-muted-foreground font-mono text-[11px] flex items-center gap-1.5">
+            <a
+              href={row.original.phone ? `tel:${row.original.phone}` : undefined}
+              className="text-primary hover:underline font-mono font-semibold"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {row.original.phone || "—"}
+            </a>
           </div>
         </div>
       ),
@@ -347,11 +308,26 @@ export function createRecentOrdersColumns(
           <div className="flex items-center gap-1.5">
             <span className="font-medium text-foreground">{row.original.wilaya || "-"}</span>
             {row.original.wilayaWarning && (
-              <WilayaWarningButton
-                order={row.original}
-                onOpenWilayaWarning={onOpenWilayaWarning}
-                onViewRisk={onViewRisk}
-              />
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (onOpenWilayaWarning) {
+                    onOpenWilayaWarning(row.original);
+                  } else {
+                    onViewRisk?.(row.original);
+                  }
+                }}
+                className="inline-flex size-5 items-center justify-center rounded-full border border-amber-500/60 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300 font-black text-[11px] leading-none shadow-2xs transition-colors cursor-pointer"
+                title={
+                  row.original.wilayaDeliveryRate != null
+                    ? `تنبيه: نسبة التسليم في الولاية منخفضة (${row.original.wilayaDeliveryRate}%) — اضغط للتفاصيل`
+                    : "تنبيه: ولاية منخفضة التسليم — اضغط للتفاصيل"
+                }
+                aria-label={`تنبيه ولاية منخفضة التسليم للطلبية ${row.original.id}`}
+              >
+                !
+              </button>
             )}
           </div>
           <span className="text-[11px] text-muted-foreground">{row.original.commune || "-"}</span>
@@ -376,7 +352,23 @@ export function createRecentOrdersColumns(
                 trackingCode={row.original.redex_tracking_code || row.original.redex_tracking_id}
               />
               <SwitchStatusBadge isSwitched={row.original.isSwitched} count={row.original.conversionCount} />
-              <RiskScoreBadge order={row.original} riskHot={riskHot} score={score} onViewRisk={onViewRisk} />
+              <button
+                type="button"
+                className="inline-flex"
+                onClick={() => onViewRisk?.(row.original)}
+                title={(row.original.riskReasons || []).join(" · ") || "Risk score"}
+              >
+                <Badge
+                  variant="outline"
+                  className={
+                    riskHot
+                      ? "border-rose-300 bg-rose-50 text-rose-700 text-[10px] cursor-pointer"
+                      : "border-emerald-300 bg-emerald-50 text-emerald-700 text-[10px] cursor-pointer"
+                  }
+                >
+                  {riskHot ? `⚠ ${score}/100` : `✓ ${score || 0}`}
+                </Badge>
+              </button>
             </div>
             {(row.original.courierStatusAr || row.original.driverName || row.original.courierName) && (
               <div className="flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
@@ -418,50 +410,222 @@ export function createRecentOrdersColumns(
       id: "actions",
       header: () => <div className="flex w-full justify-end">الإجراءات</div>,
       cell: ({ row }) => {
+        const isTerminal = ["delivered", "deleted", "reconciled"].includes((row.original.status || "").toLowerCase());
+        const availableStatuses = getAvailableTransitions(row.original);
         const isUpdating = Boolean(pendingStatusById[row.original.id]);
 
         return (
-          <div className="flex max-w-full flex-wrap items-center justify-end gap-1 whitespace-normal">
-            <OrderOperateCluster
-              order={row.original}
-              pending={isUpdating}
-              onUpdateStatus={onUpdateStatus}
-              onSwitchOrder={onSwitchOrder}
-              onPushOrder={onPushOrder}
-            />
-            {(onDeleteOrder || row.original.phone) && (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={<Button aria-label="مزيد من إجراءات الطلبية" size="icon-sm" variant="ghost" />}
-                >
-                  <MoreHorizontal className="size-3.5" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48" dir="rtl">
-                  <DropdownMenuGroup>
-                    {onDeleteOrder && (
-                      <DropdownMenuItem
-                        onClick={() => onDeleteOrder(row.original)}
-                        disabled={isUpdating}
-                        variant="destructive"
-                        className="cursor-pointer text-xs"
-                      >
+          <div className="flex w-full justify-end items-center gap-1">
+            {/* Outcome row: Received / Returned / Cancelled (ORVA status only, no courier call) */}
+            {onUpdateStatus && (
+              <div
+                className="flex items-center gap-1 border-s ps-1 ms-0.5"
+                role="group"
+                aria-label="تغيير حالة الطلبية"
+              >
+                {availableStatuses.includes("delivered") && (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => onUpdateStatus(row.original.id, "delivered")}
+                    disabled={isUpdating}
+                    className="h-7 gap-1 px-2 text-[11px] font-semibold text-emerald-700 border-emerald-500/40 hover:bg-emerald-500/10 dark:text-emerald-300"
+                    title="تصنيف الطلبية كمستلمة (Delivered)"
+                  >
+                    <CheckCircle2 className="size-3" />
+                    <span>مستلمة</span>
+                  </Button>
+                )}
+                {availableStatuses.includes("returned") && (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => onUpdateStatus(row.original.id, "returned")}
+                    disabled={isUpdating}
+                    className="h-7 gap-1 px-2 text-[11px] font-semibold text-orange-700 border-orange-500/40 hover:bg-orange-500/10 dark:text-orange-300"
+                    title="تصنيف الطلبية كمرتجعة (Returned)"
+                  >
+                    <RotateCcw className="size-3" />
+                    <span>مرتجعة</span>
+                  </Button>
+                )}
+                {availableStatuses.includes("cancelled") && (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => onUpdateStatus(row.original.id, "cancelled")}
+                    disabled={isUpdating}
+                    className="h-7 gap-1 px-2 text-[11px] font-semibold text-red-700 border-red-500/40 hover:bg-red-500/10 dark:text-red-300"
+                    title="إلغاء الطلبية (Cancelled)"
+                  >
+                    <XCircle className="size-3" />
+                    <span>إلغاء</span>
+                  </Button>
+                )}
+              </div>
+            )}
+
+            {/* Direct Switch Order Button in Row */}
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => onSwitchOrder && onSwitchOrder(row.original)}
+              disabled={isTerminal || isUpdating}
+              className={`gap-1 font-medium text-[11px] h-7 px-2 ${
+                isTerminal
+                  ? "opacity-40 cursor-not-allowed"
+                  : "hover:bg-primary/10 hover:text-primary hover:border-primary/40 text-foreground"
+              }`}
+              title={isTerminal ? "لا يمكن تحويل الطلبات المسلّمة نهائياً" : "تحويل مسار الطلبية (تحويل الطلبية)"}
+            >
+              <RefreshCw className="size-3 text-primary" />
+              <span>تحويل</span>
+            </Button>
+
+            {/* Direct Push / Expedition Button in Row beside Switch Button */}
+            <Button
+              size="xs"
+              variant={row.original.in_redex || row.original.redex_tracking_code ? "secondary" : "outline"}
+              onClick={() => onPushOrder && onPushOrder(row.original)}
+              disabled={isTerminal || isUpdating}
+              className={`gap-1 font-medium text-[11px] h-7 px-2 ${
+                isTerminal
+                  ? "opacity-40 cursor-not-allowed"
+                  : row.original.in_redex || row.original.redex_tracking_code
+                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20"
+                    : "hover:bg-emerald-500/10 hover:text-emerald-600 hover:border-emerald-500/40 text-foreground"
+              }`}
+              title={
+                row.original.redex_tracking_code
+                  ? `مرسل لشركة التوصيل (${row.original.redex_tracking_code})`
+                  : isTerminal
+                    ? "لا يمكن إرسال الطلبات الملغاة"
+                    : "إرسال الطلبية لشركة التوصيل عبر API (Push Order)"
+              }
+            >
+              <Truck
+                className={`size-3 ${row.original.in_redex || row.original.redex_tracking_code ? "text-emerald-600 dark:text-emerald-400" : "text-emerald-500"}`}
+              />
+              <span>{row.original.in_redex || row.original.redex_tracking_code ? "مُرسل" : "Push"}</span>
+            </Button>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<Button aria-label="Open order actions" size="icon-xs" variant="ghost" className="h-7 w-7" />}
+              >
+                <MoreHorizontal className="size-3.5" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56" dir="rtl">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel className="text-xs">Order Actions</DropdownMenuLabel>
+                  {onViewDetails && (
+                    <DropdownMenuItem
+                      onClick={() => onViewDetails(row.original)}
+                      className="cursor-pointer font-medium flex items-center justify-between text-xs"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Eye className="size-3.5 text-primary" />
+                        <span>View Order Details</span>
+                      </div>
+                    </DropdownMenuItem>
+                  )}
+
+                  {onEditCustomerName && (
+                    <DropdownMenuItem
+                      onClick={() => onEditCustomerName(row.original)}
+                      className="cursor-pointer font-medium flex items-center justify-between text-xs"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Pencil className="size-3.5 text-primary" />
+                        <span>تغيير اسم الزبون (Edit Name)</span>
+                      </div>
+                    </DropdownMenuItem>
+                  )}
+
+                  {onUpdateStatus && availableStatuses.includes("confirmed") && (
+                    <DropdownMenuItem
+                      onClick={() => onUpdateStatus(row.original.id, "confirmed")}
+                      disabled={isUpdating}
+                      className="cursor-pointer font-semibold flex items-center justify-between text-xs text-blue-700 dark:text-blue-300"
+                    >
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className="size-3.5 text-blue-600" />
+                        <span>تأكيد الطلبية (Confirm)</span>
+                      </div>
+                    </DropdownMenuItem>
+                  )}
+
+                  {onUpdateStatus && availableStatuses.includes("pending") && (
+                    <DropdownMenuItem
+                      onClick={() => onUpdateStatus(row.original.id, "pending")}
+                      disabled={isUpdating}
+                      className="cursor-pointer flex items-center justify-between text-xs text-amber-700 dark:text-amber-300"
+                    >
+                      <div className="flex items-center gap-2">
+                        <RotateCcw className="size-3.5 text-amber-600" />
+                        <span>إعادة لقيد الانتظار (Pending)</span>
+                      </div>
+                    </DropdownMenuItem>
+                  )}
+
+                  {row.original.redex_tracking_code && (
+                    <DropdownMenuItem
+                      onClick={() =>
+                        window.open(
+                          `/api/delivery?action=label_pdf&tracking=${encodeURIComponent(row.original.redex_tracking_code!)}`,
+                          "_blank",
+                        )
+                      }
+                      className="cursor-pointer font-semibold text-purple-600 dark:text-purple-400 flex items-center justify-between text-xs"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Printer className="size-3.5" />
+                        <span>طباعة بوليصة الشحن (PDF)</span>
+                      </div>
+                    </DropdownMenuItem>
+                  )}
+
+                  <DropdownMenuSeparator />
+
+                  <DropdownMenuItem
+                    onClick={() => onCopyOrderId?.(row.original.id)}
+                    disabled={!onCopyOrderId}
+                    className="cursor-pointer flex items-center justify-between text-xs"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Copy className="size-3.5" />
+                      <span>نسخ رقم الطلبية</span>
+                    </div>
+                  </DropdownMenuItem>
+
+                  {onDeleteOrder && (
+                    <DropdownMenuItem
+                      onClick={() => onDeleteOrder(row.original)}
+                      disabled={isUpdating}
+                      variant="destructive"
+                      className="cursor-pointer flex items-center justify-between text-xs"
+                    >
+                      <div className="flex items-center gap-2">
                         <Trash2 className="size-3.5" />
                         <span>حذف الطلبية نهائياً</span>
-                      </DropdownMenuItem>
-                    )}
-                    {row.original.phone && (
-                      <DropdownMenuItem
-                        onClick={() => window.open(`tel:${row.original.phone}`)}
-                        className="cursor-pointer text-xs"
-                      >
+                      </div>
+                    </DropdownMenuItem>
+                  )}
+
+                  {row.original.phone && (
+                    <DropdownMenuItem
+                      onClick={() => window.open(`tel:${row.original.phone}`)}
+                      className="cursor-pointer flex items-center justify-between text-xs"
+                    >
+                      <div className="flex items-center gap-2">
                         <Phone className="size-3.5" />
                         <span>اتصال بالزبون</span>
-                      </DropdownMenuItem>
-                    )}
-                  </DropdownMenuGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
+                      </div>
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         );
       },

@@ -73,13 +73,6 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     };
     return NextResponse.json(err, { status: 404 });
   }
-  if (mutated.rejectedCode === "NOT_SPAM") {
-    const err: ApiErrorEnvelope = {
-      success: false,
-      error: { code: "NOT_SPAM", message: "أرشفة الطلبية الوهمية متاحة لطلبيات السبام فقط." },
-    };
-    return NextResponse.json(err, { status: 403 });
-  }
 
   const payload: RiskOrderMutationResponse = {
     success: true,

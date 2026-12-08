@@ -45,16 +45,6 @@ export interface OrderRiskAssessment {
   behavioralSignals: BehavioralSignals | null;
 }
 
-export const SpamAiJudgmentSchema = z.enum(["SPAM", "SUSPICIOUS", "ALLOW"]);
-export type SpamAiJudgment = z.infer<typeof SpamAiJudgmentSchema>;
-
-export const SpamAiReportSchema = z.object({
-  summary: z.string(),
-  reasons: z.array(z.string()),
-  recommendation: z.string(),
-});
-export type SpamAiReport = z.infer<typeof SpamAiReportSchema>;
-
 export const RiskOrderMutationActionSchema = z.enum([
   "MOVE_TO_ORDERS",
   "MOVE_TO_SPAMS",
@@ -63,9 +53,6 @@ export const RiskOrderMutationActionSchema = z.enum([
   "TRUST",
   "BLOCK",
   "UNBLOCK",
-  "ARCHIVE_FAKE_ORDER",
-  "UNARCHIVE",
-  "UNARCHIVE_FAKE_ORDER",
 ]);
 
 export type RiskOrderMutationAction = z.infer<typeof RiskOrderMutationActionSchema>;
@@ -82,7 +69,6 @@ export const SpamsListQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
   level: z.enum(["ALL", "MEDIUM", "HIGH", "CRITICAL"]).default("ALL"),
   search: z.string().trim().max(120).optional(),
-  section: z.enum(["active", "archived"]).default("active"),
 });
 
 export type SpamsListQuery = z.infer<typeof SpamsListQuerySchema>;
@@ -113,9 +99,6 @@ export interface SpamQuarantineItem {
   wilayaWarning: boolean;
   wilayaDeliveryRate: number | null;
   aiRiskVerdict: string | null;
-  aiJudgment: SpamAiJudgment | null;
-  aiReport: SpamAiReport | null;
-  fakeOrderArchived: boolean;
   deviceId: string | null;
   behavioralSignals: BehavioralSignals | null;
   attributionSource: string | null;
@@ -155,7 +138,5 @@ export interface RiskAiVerdictResponse {
   data: {
     orderId: string;
     verdict: string;
-    judgment: SpamAiJudgment;
-    report: SpamAiReport;
   };
 }

@@ -40,7 +40,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
   }
 
   const result = await generateDirectAiRiskVerdict({ orderId, demoMode });
-  if (!result.found || !result.judgment || !result.report) {
+  if (!result.found) {
     const err: ApiErrorEnvelope = {
       success: false,
       error: { code: "ORDER_NOT_FOUND", message: `لم يتم العثور على الطلبية (${orderId}).` },
@@ -53,8 +53,6 @@ export async function POST(request: NextRequest, context: RouteContext) {
     data: {
       orderId: result.orderId,
       verdict: result.verdict,
-      judgment: result.judgment,
-      report: result.report,
     },
   };
   return NextResponse.json(response, { status: 200 });

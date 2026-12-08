@@ -6,6 +6,7 @@ import { format, parseISO } from "date-fns";
 import {
   Calendar,
   Check,
+  CheckCircle2,
   Copy,
   History,
   Loader2,
@@ -16,18 +17,19 @@ import {
   Phone,
   Plus,
   Printer,
+  RefreshCw,
+  RotateCcw,
   Trash2,
   Truck,
   User,
   X,
+  XCircle,
 } from "lucide-react";
 
-import { StaffDiscountChips } from "@/components/team/staff-discount-chips";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { formatAttributionSourceLabel } from "@/lib/analytics/campaign-profitability";
 import {
@@ -38,13 +40,10 @@ import {
 } from "@/lib/order-items";
 import { formatDzd, orvaFetch } from "@/lib/orva-api";
 import type { Product } from "@/lib/repository/product-types";
-import { STAFF_DISCOUNT_BASE_DZD } from "@/lib/team/staff-discount";
-import { workspaceOrdersActionUrl, workspaceOrdersApi } from "@/lib/workspace/workspace-api";
-import { isMemberWorkspace, useWorkspaceAudience } from "@/lib/workspace/workspace-audience";
 
 import { type OrderRow, resolveOperationalOrderBucket } from "./recent-orders-table/schema";
+import { getAvailableTransitions } from "./recent-orders-table/status-transitions";
 import { ShipmentTrackingPanel } from "./shipment-tracking-panel";
-import { StaffPhoneReveal } from "./staff-phone-reveal";
 
 export interface OrderItemsUpdatedEvent {
   orderId: string;
@@ -63,34 +62,18 @@ interface OrderDetailsDrawerProps {
   order: OrderRow | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onOpenSwitchDialog?: (order: OrderRow) => void;
+  onOpenPushDialog?: (order: OrderRow) => void;
+  onUpdateStatus?: (orderId: string, newStatus: string) => void;
   onDeleteOrder?: (orderId: string) => void;
   onDiscountUpdated?: (orderId: string, discountDzd: number, finalTotalDzd: number, originalTotalDzd: number) => void;
   onCustomerNameUpdated?: (orderId: string, newCustomerName: string, previousName: string) => void;
   onOrderItemsUpdated?: (payload: OrderItemsUpdatedEvent) => void;
-  onPhoneRevealed?: (orderId: string, phone: string) => void;
 }
 
 function numericAmount(value: unknown) {
   const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""));
   return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function readDiscountSaveResult(result: {
-  discountDzd?: unknown;
-  finalTotalDzd?: unknown;
-  totalPayable?: unknown;
-  originalTotalDzd?: unknown;
-}): { savedDiscount: number; safeFinal: number; safeOriginal: number } {
-  const savedDiscount = numericAmount(result.discountDzd);
-  const originalTotal = Number(result.originalTotalDzd);
-  const finalTotal = Number(result.finalTotalDzd ?? result.totalPayable);
-  const safeFinal = Number.isFinite(finalTotal)
-    ? finalTotal
-    : Number.isFinite(originalTotal)
-      ? Math.max(0, originalTotal - savedDiscount)
-      : savedDiscount;
-  const safeOriginal = Number.isFinite(originalTotal) ? originalTotal : safeFinal + savedDiscount;
-  return { savedDiscount, safeFinal, safeOriginal };
 }
 
 function parseStrictDiscountInput(value: string | null, fallbackValue: number): number | null {
@@ -170,20 +153,17 @@ export function OrderDetailsDrawer({
   order,
   open,
   onOpenChange,
+  onOpenSwitchDialog,
+  onOpenPushDialog,
+  onUpdateStatus,
   onDiscountUpdated,
   onCustomerNameUpdated,
   onOrderItemsUpdated,
-  onPhoneRevealed,
 }: OrderDetailsDrawerProps) {
-  const audience = useWorkspaceAudience();
-  const memberWorkspace = isMemberWorkspace(audience);
-  const ordersApi = workspaceOrdersApi(audience);
   const [copied, setCopied] = React.useState<"id" | "tracking" | "fbclid" | null>(null);
   const [showHistory, setShowHistory] = React.useState(false);
   const [discountInput, setDiscountInput] = React.useState<string | null>(null);
   const [savingDiscount, setSavingDiscount] = React.useState(false);
-  const [orderDiscountCap, setOrderDiscountCap] = React.useState<string>("");
-  const [savingOrderCap, setSavingOrderCap] = React.useState(false);
   const [isEditingName, setIsEditingName] = React.useState(false);
   const [customerNameDraft, setCustomerNameDraft] = React.useState("");
   const [savingCustomerName, setSavingCustomerName] = React.useState(false);
@@ -230,23 +210,7 @@ export function OrderDetailsDrawer({
         ? (metadata.orderDiscount as Record<string, unknown>)
         : null;
     setDiscountInput(Number(discount?.amountDzd) > 0 ? String(discount?.amountDzd) : "");
-    setOrderDiscountCap("");
   }, [open, order?.id]);
-
-  React.useEffect(() => {
-    if (!open || !order || memberWorkspace) return;
-    let cancelled = false;
-    void orvaFetch(`/api/team/confirmation/?actor=admin&view=discount_cap&orderId=${encodeURIComponent(order.id)}`)
-      .then((response) => response.json())
-      .then((data: { maxPercent?: number | null }) => {
-        if (cancelled || data.maxPercent == null) return;
-        setOrderDiscountCap(String(data.maxPercent));
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [open, order?.id, memberWorkspace]);
 
   if (!order) return null;
 
@@ -268,6 +232,7 @@ export function OrderDetailsDrawer({
 
   const isTerminal = ["delivered", "deleted", "reconciled"].includes((order.status || "").toLowerCase());
   const statusInfo = resolveStatusLabel(order);
+  const transitions = getAvailableTransitions(order);
   const sentToCourier = Boolean(order.in_redex || trackingCode);
 
   const copy = async (value: string, kind: "id" | "tracking" | "fbclid") => {
@@ -308,75 +273,6 @@ export function OrderDetailsDrawer({
     parsedDraftDiscount !== null
       ? parsedDraftDiscount !== currentDiscountDzd
       : discountInput !== null && discountInput.trim() !== (currentDiscountDzd ? String(currentDiscountDzd) : "");
-  const staffMaxPercent = Number(
-    order.staffDiscountMaxPercent ??
-      (order.rawOrder as { staffDiscountMaxPercent?: number } | undefined)?.staffDiscountMaxPercent ??
-      10,
-  );
-  const staffBaseDzd = Number(
-    order.staffDiscountBaseDzd ??
-      (order.rawOrder as { staffDiscountBaseDzd?: number } | undefined)?.staffDiscountBaseDzd ??
-      STAFF_DISCOUNT_BASE_DZD,
-  );
-
-  const applyStaffPercentDiscount = async (percent: number) => {
-    if (sentToCourier) return;
-    setSavingDiscount(true);
-    try {
-      const response = await orvaFetch(workspaceOrdersActionUrl(audience, "apply_discount"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderId: order.id, discountPercent: percent }),
-      });
-      const result = await response.json().catch(() => null);
-      if (!response.ok || !result?.success) throw new Error(result?.error || "تعذر حفظ الخصم.");
-      const { savedDiscount, safeFinal, safeOriginal } = readDiscountSaveResult(result);
-      setDiscountInput(savedDiscount ? String(savedDiscount) : "");
-      onDiscountUpdated?.(order.id, savedDiscount, safeFinal, safeOriginal);
-      toast.add({
-        title: savedDiscount ? "تم حفظ الخصم" : "تم إلغاء الخصم",
-        description: `المبلغ الجديد عند الاستلام: ${formatDzd(safeFinal)}`,
-        type: "success",
-      });
-    } catch (error) {
-      toast.add({
-        title: "تعذر حفظ الخصم",
-        description: error instanceof Error ? error.message : "حاول مرة أخرى.",
-        type: "error",
-      });
-    } finally {
-      setSavingDiscount(false);
-    }
-  };
-
-  const saveOrderDiscountCap = async (maxPercent: string) => {
-    setOrderDiscountCap(maxPercent);
-    setSavingOrderCap(true);
-    try {
-      const response = await orvaFetch("/api/team/confirmation/", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          actor: "admin",
-          action: "set_order_discount_cap",
-          orderId: order.id,
-          maxPercent: Number(maxPercent),
-        }),
-      });
-      const result = await response.json().catch(() => null);
-      if (!response.ok || !result?.success) throw new Error(result?.error || "تعذر حفظ سقف الخصم.");
-      toast.add({ title: "تم حفظ سقف خصم الموظف لهذه الطلبية", type: "success" });
-    } catch (error) {
-      toast.add({
-        title: "تعذر حفظ سقف الخصم",
-        description: error instanceof Error ? error.message : "حاول مرة أخرى.",
-        type: "error",
-      });
-    } finally {
-      setSavingOrderCap(false);
-    }
-  };
-
   const saveDiscount = async () => {
     if (
       parsedDraftDiscount === null ||
@@ -393,19 +289,19 @@ export function OrderDetailsDrawer({
     }
     setSavingDiscount(true);
     try {
-      const response = await orvaFetch(workspaceOrdersActionUrl(audience, "apply_discount"), {
+      const response = await orvaFetch("/api/delivery?action=apply_discount", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ orderId: order.id, discountDzd: parsedDraftDiscount }),
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || !result?.success) throw new Error(result?.error || "تعذر حفظ الخصم.");
-      const { savedDiscount, safeFinal, safeOriginal } = readDiscountSaveResult(result);
+      const savedDiscount = Number(result.discountDzd) || 0;
       setDiscountInput(savedDiscount ? String(savedDiscount) : "");
-      onDiscountUpdated?.(order.id, savedDiscount, safeFinal, safeOriginal);
+      onDiscountUpdated?.(order.id, savedDiscount, Number(result.finalTotalDzd), Number(result.originalTotalDzd));
       toast.add({
         title: savedDiscount ? "تم حفظ الخصم" : "تم إلغاء الخصم",
-        description: `المبلغ الجديد عند الاستلام: ${formatDzd(safeFinal)}`,
+        description: `المبلغ الجديد عند الاستلام: ${formatDzd(Number(result.finalTotalDzd))}`,
         type: "success",
       });
     } catch (error) {
@@ -418,6 +314,8 @@ export function OrderDetailsDrawer({
       setSavingDiscount(false);
     }
   };
+
+  const runStatus = (status: string) => onUpdateStatus?.(order.id, status);
 
   const saveCustomerName = async () => {
     const clean = customerNameDraft.replace(/\s+/g, " ").trim();
@@ -435,7 +333,7 @@ export function OrderDetailsDrawer({
     }
     setSavingCustomerName(true);
     try {
-      const response = await orvaFetch(workspaceOrdersActionUrl(audience, "update_customer_name"), {
+      const response = await orvaFetch("/api/delivery?action=update_customer_name", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ orderId: order.id, customerName: clean }),
@@ -575,7 +473,7 @@ export function OrderDetailsDrawer({
     if (draftItems.length === 0) return;
     setSavingItems(true);
     try {
-      const response = await orvaFetch(workspaceOrdersActionUrl(audience, "update_order_items"), {
+      const response = await orvaFetch("/api/delivery?action=update_order_items", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ orderId: order.id, items: draftItems }),
@@ -733,7 +631,13 @@ export function OrderDetailsDrawer({
                   )}
                 </InfoRow>
                 <InfoRow icon={<Phone className="size-3.5 text-primary" />} label="الهاتف">
-                  <StaffPhoneReveal order={order} onRevealed={onPhoneRevealed} />
+                  {order.phone ? (
+                    <a href={`tel:${order.phone}`} className="font-mono text-primary hover:underline" dir="ltr">
+                      {order.phone}
+                    </a>
+                  ) : (
+                    "—"
+                  )}
                 </InfoRow>
                 <InfoRow icon={<MapPin className="size-3.5 text-primary" />} label="الولاية / البلدية">
                   {order.wilaya} — {order.commune}
@@ -940,74 +844,37 @@ export function OrderDetailsDrawer({
                   )}
                 </div>
               )}
-              <div className="mt-3 flex flex-col gap-2 rounded-lg border border-dashed p-3">
-                {memberWorkspace ? (
-                  <>
-                    <p className="font-semibold text-foreground">خصم الموظف من إجمالي الطلبية</p>
-                    <StaffDiscountChips
-                      maxPercent={staffMaxPercent}
-                      baseDzd={staffBaseDzd}
-                      currentDzd={currentDiscountDzd}
-                      disabled={savingDiscount || sentToCourier}
-                      onSelect={(percent) => void applyStaffPercentDiscount(percent)}
-                    />
-                  </>
-                ) : (
-                  <>
-                    <label htmlFor="order-discount" className="block font-semibold text-foreground">
-                      خصم من إجمالي الطلبية (د.ج)
-                    </label>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Input
-                        id="order-discount"
-                        type="number"
-                        min="0"
-                        max={Math.max(0, originalTotalDzd - 1)}
-                        step="1"
-                        value={discountInput ?? (currentDiscountDzd ? String(currentDiscountDzd) : "")}
-                        onChange={(event) => setDiscountInput(event.target.value)}
-                        className="h-9 min-w-0 flex-1"
-                        placeholder="0"
-                      />
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void saveDiscount()}
-                        disabled={savingDiscount || !discountChanged || sentToCourier}
-                        className="shrink-0"
-                      >
-                        {savingDiscount
-                          ? "جارٍ الحفظ..."
-                          : currentDiscountDzd && parsedDraftDiscount === 0
-                            ? "إلغاء الخصم"
-                            : "حفظ الخصم"}
-                      </Button>
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                      <label htmlFor="staff-order-discount-cap" className="text-muted-foreground text-xs">
-                        سقف خصم الموظف لهذه الطلبية / الزبون
-                      </label>
-                      <Select
-                        value={orderDiscountCap || undefined}
-                        onValueChange={(val) => {
-                          if (!val) return;
-                          void saveOrderDiscountCap(val);
-                        }}
-                        disabled={savingOrderCap || sentToCourier}
-                      >
-                        <SelectTrigger id="staff-order-discount-cap" className="h-8 w-full text-xs">
-                          <SelectValue placeholder="حسب إعداد العضو" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="10">10% = 800 د.ج</SelectItem>
-                          <SelectItem value="5">5% = 400 د.ج</SelectItem>
-                          <SelectItem value="0">بدون خصم للموظف</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </>
-                )}
+              <div className="mt-3 space-y-2 rounded-lg border border-dashed p-3">
+                <label htmlFor="order-discount" className="block font-semibold text-foreground">
+                  خصم من إجمالي الطلبية (د.ج)
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    id="order-discount"
+                    type="number"
+                    min="0"
+                    max={Math.max(0, originalTotalDzd - 1)}
+                    step="1"
+                    value={discountInput ?? (currentDiscountDzd ? String(currentDiscountDzd) : "")}
+                    onChange={(event) => setDiscountInput(event.target.value)}
+                    className="h-9 min-w-0 flex-1"
+                    placeholder="0"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void saveDiscount()}
+                    disabled={savingDiscount || !discountChanged || sentToCourier}
+                    className="shrink-0"
+                  >
+                    {savingDiscount
+                      ? "جارٍ الحفظ..."
+                      : currentDiscountDzd && parsedDraftDiscount === 0
+                        ? "إلغاء الخصم"
+                        : "حفظ الخصم"}
+                  </Button>
+                </div>
                 <p className="text-[11px] text-muted-foreground">
                   الإجمالي بعد الخصم: <strong className="text-foreground">{formatDzd(previewTotalDzd)}</strong>
                   {sentToCourier
@@ -1048,101 +915,99 @@ export function OrderDetailsDrawer({
                   variant="outline"
                   className="h-7 gap-1 text-[11px]"
                   onClick={() =>
-                    window.open(
-                      workspaceOrdersActionUrl(audience, "label_pdf", `tracking=${encodeURIComponent(trackingCode)}`),
-                      "_blank",
-                    )
+                    window.open(`/api/delivery?action=label_pdf&tracking=${encodeURIComponent(trackingCode)}`, "_blank")
                   }
                 >
                   <Printer className="size-3" />
                   <span>طباعة البوليصة</span>
                 </Button>
               </div>
-              <ShipmentTrackingPanel trackingCode={trackingCode} courierId={order.courierId} />
+              <ShipmentTrackingPanel
+                trackingCode={trackingCode}
+                courierId={order.courierId}
+                onSwitchOrder={
+                  !isTerminal && onOpenSwitchDialog
+                    ? () => {
+                        onOpenChange(false);
+                        onOpenSwitchDialog(order);
+                      }
+                    : undefined
+                }
+              />
             </section>
           )}
 
-          {!memberWorkspace && (
-            <section className="min-w-0 overflow-hidden rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
-              <h3 className="mb-2 font-bold text-foreground text-sm">تتبع الحملة والمصدر (Attribution &amp; Redex)</h3>
-              <div className="divide-y">
-                <InfoRow label="مصدر الطلب (attribution_source)">
-                  <Badge variant="outline" className="text-[11px]">
-                    {formatAttributionSourceLabel(attributionSource)} ({attributionSource})
-                  </Badge>
-                </InfoRow>
-                {utmCampaign && (
-                  <InfoRow label="الحملة (utm_campaign)">
-                    <span className="block max-w-[180px] sm:max-w-[260px] truncate font-mono" title={utmCampaign}>
-                      {utmCampaign}
-                    </span>
-                  </InfoRow>
-                )}
-                {fbCampaignId && (
-                  <InfoRow label="معرف الحملة (fb_campaign_id)">
-                    <span
-                      className="block max-w-[180px] sm:max-w-[260px] truncate font-mono"
-                      dir="ltr"
-                      title={fbCampaignId}
-                    >
-                      {fbCampaignId}
-                    </span>
-                  </InfoRow>
-                )}
-                {fbAdsetId && (
-                  <InfoRow label="المجموعة الإعلانية (fb_adset_id)">
-                    <span
-                      className="block max-w-[180px] sm:max-w-[260px] truncate font-mono"
-                      dir="ltr"
-                      title={fbAdsetId}
-                    >
-                      {fbAdsetId}
-                    </span>
-                  </InfoRow>
-                )}
-                {fbAdId && (
-                  <InfoRow label="الإعلان (fb_ad_id)">
-                    <span className="block max-w-[180px] sm:max-w-[260px] truncate font-mono" dir="ltr" title={fbAdId}>
-                      {fbAdId}
-                    </span>
-                  </InfoRow>
-                )}
-                {fbclid && (
-                  <InfoRow label="معرف النقرة (fbclid)">
-                    <div className="flex min-w-0 max-w-full items-center justify-end gap-1">
-                      <code
-                        className="max-w-[140px] sm:max-w-[220px] truncate rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[11px]"
-                        dir="ltr"
-                        title={fbclid}
-                      >
-                        {shortenLongToken(fbclid, 10, 8)}
-                      </code>
-                      <Button
-                        type="button"
-                        size="icon-xs"
-                        variant="ghost"
-                        onClick={() => void copy(fbclid, "fbclid")}
-                        className="size-6 shrink-0 text-muted-foreground hover:text-primary"
-                        aria-label="نسخ معرف النقرة"
-                        title="نسخ القيمة الكاملة"
-                      >
-                        {copied === "fbclid" ? (
-                          <Check className="size-3 text-green-600" />
-                        ) : (
-                          <Copy className="size-3" />
-                        )}
-                      </Button>
-                    </div>
-                  </InfoRow>
-                )}
-                <InfoRow label="مطابقة التوصيل (redex_tracking_id)">
-                  <span className="block max-w-[180px] sm:max-w-[260px] truncate font-mono" dir="ltr">
-                    {trackingCode || "لم يُربط بعد"}
+          <section className="min-w-0 overflow-hidden rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
+            <h3 className="mb-2 font-bold text-foreground text-sm">تتبع الحملة والمصدر (Attribution &amp; Redex)</h3>
+            <div className="divide-y">
+              <InfoRow label="مصدر الطلب (attribution_source)">
+                <Badge variant="outline" className="text-[11px]">
+                  {formatAttributionSourceLabel(attributionSource)} ({attributionSource})
+                </Badge>
+              </InfoRow>
+              {utmCampaign && (
+                <InfoRow label="الحملة (utm_campaign)">
+                  <span className="block max-w-[180px] sm:max-w-[260px] truncate font-mono" title={utmCampaign}>
+                    {utmCampaign}
                   </span>
                 </InfoRow>
-              </div>
-            </section>
-          )}
+              )}
+              {fbCampaignId && (
+                <InfoRow label="معرف الحملة (fb_campaign_id)">
+                  <span
+                    className="block max-w-[180px] sm:max-w-[260px] truncate font-mono"
+                    dir="ltr"
+                    title={fbCampaignId}
+                  >
+                    {fbCampaignId}
+                  </span>
+                </InfoRow>
+              )}
+              {fbAdsetId && (
+                <InfoRow label="المجموعة الإعلانية (fb_adset_id)">
+                  <span className="block max-w-[180px] sm:max-w-[260px] truncate font-mono" dir="ltr" title={fbAdsetId}>
+                    {fbAdsetId}
+                  </span>
+                </InfoRow>
+              )}
+              {fbAdId && (
+                <InfoRow label="الإعلان (fb_ad_id)">
+                  <span className="block max-w-[180px] sm:max-w-[260px] truncate font-mono" dir="ltr" title={fbAdId}>
+                    {fbAdId}
+                  </span>
+                </InfoRow>
+              )}
+              {fbclid && (
+                <InfoRow label="معرف النقرة (fbclid)">
+                  <div className="flex min-w-0 max-w-full items-center justify-end gap-1">
+                    <code
+                      className="max-w-[140px] sm:max-w-[220px] truncate rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[11px]"
+                      dir="ltr"
+                      title={fbclid}
+                    >
+                      {shortenLongToken(fbclid, 10, 8)}
+                    </code>
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      onClick={() => void copy(fbclid, "fbclid")}
+                      className="size-6 shrink-0 text-muted-foreground hover:text-primary"
+                      aria-label="نسخ معرف النقرة"
+                      title="نسخ القيمة الكاملة"
+                    >
+                      {copied === "fbclid" ? <Check className="size-3 text-green-600" /> : <Copy className="size-3" />}
+                    </Button>
+                  </div>
+                </InfoRow>
+              )}
+              <InfoRow label="مطابقة التوصيل (redex_tracking_id)">
+                <span className="block max-w-[180px] sm:max-w-[260px] truncate font-mono" dir="ltr">
+                  {trackingCode || "لم يُربط بعد"}
+                </span>
+              </InfoRow>
+            </div>
+          </section>
 
           {order.conversions && order.conversions.length > 0 && (
             <section className="rounded-xl border p-3">
@@ -1174,10 +1039,87 @@ export function OrderDetailsDrawer({
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t bg-muted/30 px-6 py-3">
-          <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
-            إغلاق
-          </Button>
+        {/* Footer: one row for outcome statuses, one group for routing actions */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted/30 px-6 py-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onUpdateStatus && transitions.includes("confirmed") && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1 text-blue-700 border-blue-500/40 hover:bg-blue-500/10"
+                onClick={() => runStatus("confirmed")}
+              >
+                <CheckCircle2 className="size-3.5" />
+                تأكيد
+              </Button>
+            )}
+            {onUpdateStatus && transitions.includes("delivered") && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1 text-emerald-700 border-emerald-500/40 hover:bg-emerald-500/10"
+                onClick={() => runStatus("delivered")}
+              >
+                <CheckCircle2 className="size-3.5" />
+                مستلمة
+              </Button>
+            )}
+            {onUpdateStatus && transitions.includes("returned") && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1 text-orange-700 border-orange-500/40 hover:bg-orange-500/10"
+                onClick={() => runStatus("returned")}
+              >
+                <RotateCcw className="size-3.5" />
+                مرتجعة
+              </Button>
+            )}
+            {onUpdateStatus && transitions.includes("cancelled") && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1 text-red-700 border-red-500/40 hover:bg-red-500/10"
+                onClick={() => runStatus("cancelled")}
+              >
+                <XCircle className="size-3.5" />
+                إلغاء
+              </Button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {!isTerminal && onOpenSwitchDialog && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1"
+                onClick={() => {
+                  onOpenChange(false);
+                  onOpenSwitchDialog(order);
+                }}
+              >
+                <RefreshCw className="size-3.5" />
+                تحويل
+              </Button>
+            )}
+            {!sentToCourier && !isTerminal && onOpenPushDialog && (
+              <Button
+                size="sm"
+                className="gap-1 bg-emerald-600 text-white hover:bg-emerald-700"
+                onClick={() => {
+                  onOpenChange(false);
+                  onOpenPushDialog(order);
+                }}
+              >
+                <Truck className="size-3.5" />
+                إرسال للتوصيل
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
+              إغلاق
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

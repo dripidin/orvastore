@@ -9,14 +9,20 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  Download,
+  FileSpreadsheet,
   Filter,
   MapPin,
   Package,
+  Phone,
   RefreshCw,
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Trash2,
   Truck,
+  Volume2,
+  VolumeX,
   X,
   XCircle,
 } from "lucide-react";
@@ -24,7 +30,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -37,21 +43,13 @@ import {
   setOrderSoundMuted,
 } from "@/lib/notifications/order-sound-notifier";
 import { fetchOrvaOrders, formatDzd, getOrdersRepository, normalizeOrvaOrder, orvaRequestJson } from "@/lib/orva-api";
-import { isFakeOrderArchived, isQuarantinedOrder } from "@/lib/risk/order-list-visibility";
 import { sanitizeCsvCell } from "@/lib/security/html-csv-sanitize";
-import {
-  getWorkspaceOrdersRepository,
-  workspaceConvertedOrdersUrl,
-  workspaceOrdersApi,
-} from "@/lib/workspace/workspace-api";
-import { isMemberWorkspace, useWorkspaceAudience } from "@/lib/workspace/workspace-audience";
 
-import { useRegisterOrdersPageCommands } from "../../orders/_components/orders-page-commands";
+import { CustomerNameEditDialog } from "./customer-name-edit-dialog";
 import { OrderDetailsDrawer } from "./order-details-drawer";
 import { OrderPushDialog } from "./order-push-dialog";
 import { OrderSwitchDialog } from "./order-switch-dialog";
 import { createRecentOrdersColumns } from "./recent-orders-table/columns";
-import { OrderOperateCluster } from "./recent-orders-table/order-operate-cluster";
 import { matchesOrderFilter, type OrderFilter, type OrderRow, orderFilters } from "./recent-orders-table/schema";
 import { getAvailableTransitions, STATUS_LABELS_AR } from "./recent-orders-table/status-transitions";
 import { RiskOverrideDialog } from "./risk-override-dialog";
@@ -124,7 +122,7 @@ function matchesWilayaFilter(orderWilaya: string, selectedCode: string): boolean
   return false;
 }
 
-function exportOrdersToCsv(ordersToExport: OrderRow[], filenamePrefix = "orva-orders", hideAdSource = false) {
+function exportOrdersToCsv(ordersToExport: OrderRow[], filenamePrefix = "orva-orders") {
   const headers = [
     "معرف الطلبية",
     "تاريخ الإنشاء",
@@ -139,17 +137,13 @@ function exportOrdersToCsv(ordersToExport: OrderRow[], filenamePrefix = "orva-or
     "الحالة التشغيلية",
     "حالة التحويل",
     "عدد التحويلات",
-    "كود تتبع الشحنة",
-    ...(hideAdSource
-      ? []
-      : [
-          "مصدر الطلب (attribution_source)",
-          "الحملة (utm_campaign)",
-          "معرف الحملة (fb_campaign_id)",
-          "المجموعة الإعلانية (fb_adset_id)",
-          "الإعلان (fb_ad_id)",
-          "معرف النقرة (fbclid)",
-        ]),
+    "كود تتبع Redex (redex_tracking_id)",
+    "مصدر الطلب (attribution_source)",
+    "الحملة (utm_campaign)",
+    "معرف الحملة (fb_campaign_id)",
+    "المجموعة الإعلانية (fb_adset_id)",
+    "الإعلان (fb_ad_id)",
+    "معرف النقرة (fbclid)",
   ];
 
   const rows = ordersToExport.map((o) => [
@@ -167,16 +161,12 @@ function exportOrdersToCsv(ordersToExport: OrderRow[], filenamePrefix = "orva-or
     sanitizeCsvCell(o.isSwitched ? "محوّل" : "أصلي"),
     sanitizeCsvCell(o.conversionCount),
     sanitizeCsvCell(o.redex_tracking_id || o.redex_tracking_code || ""),
-    ...(hideAdSource
-      ? []
-      : [
-          sanitizeCsvCell(o.attribution_source || "direct"),
-          sanitizeCsvCell(o.utm_campaign),
-          sanitizeCsvCell(o.fb_campaign_id),
-          sanitizeCsvCell(o.fb_adset_id),
-          sanitizeCsvCell(o.fb_ad_id),
-          sanitizeCsvCell(o.fbclid),
-        ]),
+    sanitizeCsvCell(o.attribution_source || "direct"),
+    sanitizeCsvCell(o.utm_campaign),
+    sanitizeCsvCell(o.fb_campaign_id),
+    sanitizeCsvCell(o.fb_adset_id),
+    sanitizeCsvCell(o.fb_ad_id),
+    sanitizeCsvCell(o.fbclid),
   ]);
 
   const csvContent = "\uFEFF" + [headers.join(","), ...rows.map((r) => r.join(","))].join("\r\n");
@@ -191,9 +181,6 @@ function exportOrdersToCsv(ordersToExport: OrderRow[], filenamePrefix = "orva-or
 }
 
 export function RecentOrders() {
-  const audience = useWorkspaceAudience();
-  const memberWorkspace = isMemberWorkspace(audience);
-  const ordersApi = workspaceOrdersApi(audience);
   const [orders, setOrders] = React.useState<OrderRow[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -214,6 +201,8 @@ export function RecentOrders() {
   const [riskDialogOpen, setRiskDialogOpen] = React.useState(false);
   const [selectedOrderForWilayaAlert, setSelectedOrderForWilayaAlert] = React.useState<OrderRow | null>(null);
   const [wilayaAlertDialogOpen, setWilayaAlertDialogOpen] = React.useState(false);
+  const [selectedOrderForNameEdit, setSelectedOrderForNameEdit] = React.useState<OrderRow | null>(null);
+  const [nameEditDialogOpen, setNameEditDialogOpen] = React.useState(false);
 
   const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({});
   const [pendingStatusById, setPendingStatusById] = React.useState<Record<string, boolean>>({});
@@ -231,7 +220,7 @@ export function RecentOrders() {
     }
   }, []);
 
-  const handleToggleSound = React.useCallback(() => {
+  const handleToggleSound = () => {
     const nextMuted = !soundMuted;
     setSoundMuted(nextMuted);
     setOrderSoundMuted(nextMuted);
@@ -248,7 +237,7 @@ export function RecentOrders() {
         type: "info",
       });
     }
-  }, [soundMuted]);
+  };
   const [sorting, setSorting] = React.useState<SortingState>([{ id: "date", desc: true }]);
   const [pagination, setPagination] = React.useState<PaginationState>({
     pageIndex: 0,
@@ -261,23 +250,17 @@ export function RecentOrders() {
 
     try {
       const [activeOrders, convertedPayload] = await Promise.all([
-        memberWorkspace ? getWorkspaceOrdersRepository("member").getOrders() : fetchOrvaOrders(),
-        orvaRequestJson<{ orders?: unknown[]; data?: unknown[] }>(workspaceConvertedOrdersUrl(audience)).catch(() => ({
-          orders: [],
-          data: [],
-        })),
+        fetchOrvaOrders(),
+        orvaRequestJson<{ orders?: unknown[] }>("/api/delivery?scope=converted").catch(() => ({ orders: [] })),
       ]);
-      const convertedRaw = Array.isArray(convertedPayload.orders)
+      const convertedOrders = Array.isArray(convertedPayload.orders)
         ? convertedPayload.orders
-        : Array.isArray(convertedPayload.data)
-          ? convertedPayload.data
-          : [];
-      const convertedOrders = convertedRaw
-        .map((item) => normalizeOrvaOrder(item))
-        .filter((item): item is NonNullable<typeof item> => Boolean(item));
+            .map((item) => normalizeOrvaOrder(item))
+            .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        : [];
       const seenIds = new Set(activeOrders.map((o) => o.id));
       const mergedSource = [...activeOrders, ...convertedOrders.filter((o) => !seenIds.has(o.id))].filter(
-        (order) => !order.isSpam && !isQuarantinedOrder(order.raw) && !isFakeOrderArchived(order.raw),
+        (order) => !order.isSpam,
       );
       const sourceOrders = mergedSource;
       setOrders(
@@ -288,7 +271,6 @@ export function RecentOrders() {
             date: order.createdAt || "",
             customer: order.customer || "—",
             phone: order.phone || "",
-            phoneRevealed: Boolean(order.phoneRevealed),
             wilaya: order.wilaya || "—",
             commune: order.commune || "—",
             deliveryType: order.deliveryType || "—",
@@ -300,12 +282,12 @@ export function RecentOrders() {
             in_redex: order.inRedex,
             redex_tracking_id: order.redexTrackingId || order.redexTrackingCode,
             redex_tracking_code: order.redexTrackingCode,
-            fb_campaign_id: memberWorkspace ? null : (order.fbCampaignId ?? null),
-            fb_adset_id: memberWorkspace ? null : (order.fbAdsetId ?? null),
-            fb_ad_id: memberWorkspace ? null : (order.fbAdId ?? null),
-            fbclid: memberWorkspace ? null : (order.fbclid ?? null),
-            utm_campaign: memberWorkspace ? null : (order.utmCampaign ?? null),
-            attribution_source: memberWorkspace ? null : (order.attributionSource ?? "direct"),
+            fb_campaign_id: order.fbCampaignId ?? null,
+            fb_adset_id: order.fbAdsetId ?? null,
+            fb_ad_id: order.fbAdId ?? null,
+            fbclid: order.fbclid ?? null,
+            utm_campaign: order.utmCampaign ?? null,
+            attribution_source: order.attributionSource ?? "direct",
             carrier_status: order.carrierStatus || (order.inRedex ? "prete_a_expedier" : null),
             carrier_status_ar: order.carrierStatusAr || (order.inRedex ? "جاهز للإرسال" : null),
             courierId: order.courierId ?? null,
@@ -335,8 +317,6 @@ export function RecentOrders() {
             wilayaWarning: Boolean(order.wilayaWarning),
             wilayaDeliveryRate: order.wilayaDeliveryRate ?? null,
             aiRiskVerdict: order.aiRiskVerdict ?? null,
-            staffDiscountMaxPercent: order.staffDiscountMaxPercent,
-            staffDiscountBaseDzd: order.staffDiscountBaseDzd,
             rawOrder: order.raw,
           };
         }),
@@ -349,7 +329,7 @@ export function RecentOrders() {
     } finally {
       setIsLoading(false);
     }
-  }, [audience, memberWorkspace]);
+  }, []);
 
   React.useEffect(() => {
     void fetchOrders();
@@ -511,20 +491,14 @@ export function RecentOrders() {
     setPushDialogOpen(true);
   }, []);
 
-  const handleOpenRiskDialog = React.useCallback(
-    (row: OrderRow) => {
-      if (memberWorkspace) return;
-      setSelectedOrderForRisk(row);
-      setRiskDialogOpen(true);
-    },
-    [memberWorkspace],
-  );
+  const handleOpenRiskDialog = React.useCallback((row: OrderRow) => {
+    setSelectedOrderForRisk(row);
+    setRiskDialogOpen(true);
+  }, []);
 
-  const handlePhoneRevealed = React.useCallback((orderId: string, phone: string) => {
-    const patchPhone = (order: OrderRow): OrderRow =>
-      order.id === orderId ? { ...order, phone, phoneRevealed: true } : order;
-    setOrders((prev) => prev.map(patchPhone));
-    setSelectedOrderForDetails((prev) => (prev ? patchPhone(prev) : prev));
+  const handleOpenNameEditDialog = React.useCallback((row: OrderRow) => {
+    setSelectedOrderForNameEdit(row);
+    setNameEditDialogOpen(true);
   }, []);
 
   const handleCustomerNameUpdated = React.useCallback(
@@ -567,14 +541,10 @@ export function RecentOrders() {
     [],
   );
 
-  const handleOpenWilayaWarning = React.useCallback(
-    (order: OrderRow) => {
-      if (memberWorkspace) return;
-      setSelectedOrderForWilayaAlert(order);
-      setWilayaAlertDialogOpen(true);
-    },
-    [memberWorkspace],
-  );
+  const handleOpenWilayaWarning = React.useCallback((order: OrderRow) => {
+    setSelectedOrderForWilayaAlert(order);
+    setWilayaAlertDialogOpen(true);
+  }, []);
 
   const handleMovedToSpams = React.useCallback((orderId: string) => {
     setOrders((prev) => prev.filter((o) => o.id !== orderId));
@@ -611,29 +581,16 @@ export function RecentOrders() {
         const raw = order.rawOrder && typeof order.rawOrder === "object" ? order.rawOrder : {};
         const oldMetadata = raw.metadata && typeof raw.metadata === "object" ? raw.metadata : {};
         const metadata = { ...oldMetadata } as Record<string, unknown>;
-        const safeFinal = Number.isFinite(finalTotalDzd)
-          ? finalTotalDzd
-          : Math.max(0, (Number.isFinite(originalTotalDzd) ? originalTotalDzd : 0) - Math.max(0, discountDzd));
-        const safeOriginal = Number.isFinite(originalTotalDzd)
-          ? originalTotalDzd
-          : safeFinal + Math.max(0, discountDzd);
-        if (discountDzd > 0) {
-          metadata.orderDiscount = {
-            amountDzd: discountDzd,
-            originalTotalDzd: safeOriginal,
-            finalTotalDzd: safeFinal,
-          };
-        } else {
-          delete metadata.orderDiscount;
-        }
+        if (discountDzd > 0) metadata.orderDiscount = { amountDzd: discountDzd, originalTotalDzd, finalTotalDzd };
+        else delete metadata.orderDiscount;
         return {
           ...order,
-          total: formatDzd(safeFinal),
+          total: formatDzd(finalTotalDzd),
           rawOrder: {
             ...raw,
-            total: safeFinal,
-            total_payable: safeFinal,
-            grand_total: `${safeFinal} د.ج`,
+            total: finalTotalDzd,
+            total_payable: finalTotalDzd,
+            grand_total: `${finalTotalDzd} د.ج`,
             metadata,
           },
         };
@@ -706,7 +663,7 @@ export function RecentOrders() {
   const handleSyncRedexTracking = React.useCallback(async () => {
     setIsSyncingRedex(true);
     try {
-      const res = await fetch(ordersApi, {
+      const res = await fetch("/api/delivery", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
@@ -736,7 +693,7 @@ export function RecentOrders() {
     } finally {
       setIsSyncingRedex(false);
     }
-  }, [fetchOrders, ordersApi]);
+  }, [fetchOrders]);
 
   // Direct Status Update Handler
   const handleUpdateStatus = React.useCallback(
@@ -758,7 +715,7 @@ export function RecentOrders() {
       pendingStatusIds.current.add(orderId);
       setPendingStatusById((previous) => ({ ...previous, [orderId]: true }));
       try {
-        const repo = getWorkspaceOrdersRepository(audience);
+        const repo = getOrdersRepository();
         await repo.updateOrderStatus(orderId, newStatus);
 
         setOrders((previous) =>
@@ -791,7 +748,7 @@ export function RecentOrders() {
         });
       }
     },
-    [orders, audience],
+    [orders],
   );
 
   // Bulk Status Update Handler
@@ -815,7 +772,7 @@ export function RecentOrders() {
     const selectedIds = selectedOrders.map((order) => order.id);
     setIsBulkUpdating(true);
     try {
-      const repo = getWorkspaceOrdersRepository(audience);
+      const repo = getOrdersRepository();
       const result = await repo.bulkUpdateStatus(selectedIds, newStatus);
 
       if (result.updatedCount > 0) {
@@ -855,7 +812,7 @@ export function RecentOrders() {
 
       setIsDeleting(true);
       try {
-        const repo = getWorkspaceOrdersRepository(audience) as ReturnType<typeof getWorkspaceOrdersRepository> & {
+        const repo = getOrdersRepository() as ReturnType<typeof getOrdersRepository> & {
           bulkDeleteOrders?: (
             ids: string[],
           ) => Promise<{ deletedIds: string[]; failed: { orderId: string; error: string }[] }>;
@@ -905,10 +862,23 @@ export function RecentOrders() {
         setIsDeleting(false);
       }
     },
-    [orders, isDeleting, audience],
+    [orders, isDeleting],
   );
 
   const handleDeleteOrder = React.useCallback((row: OrderRow) => void deleteOrders([row.id]), [deleteOrders]);
+
+  const handleCopyOrderId = React.useCallback(async (orderId: string) => {
+    try {
+      await navigator.clipboard.writeText(orderId);
+      toast.add({ title: "تم نسخ رقم الطلبية", description: orderId, type: "success" });
+    } catch {
+      toast.add({
+        title: "تعذر النسخ",
+        description: "اسمح للمتصفح بالوصول إلى الحافظة ثم أعد المحاولة.",
+        type: "error",
+      });
+    }
+  }, []);
 
   const columns = React.useMemo(
     () =>
@@ -917,22 +887,24 @@ export function RecentOrders() {
         handleOpenSwitchDialog,
         handleUpdateStatus,
         pendingStatusById,
+        handleCopyOrderId,
         handleOpenPushDialog,
         handleOpenRiskDialog,
         handleDeleteOrder,
+        handleOpenNameEditDialog,
         handleOpenWilayaWarning,
-        handlePhoneRevealed,
       ),
     [
       handleOpenDetails,
       handleOpenSwitchDialog,
       handleUpdateStatus,
       pendingStatusById,
+      handleCopyOrderId,
       handleOpenPushDialog,
       handleOpenRiskDialog,
       handleDeleteOrder,
+      handleOpenNameEditDialog,
       handleOpenWilayaWarning,
-      handlePhoneRevealed,
     ],
   );
 
@@ -972,22 +944,81 @@ export function RecentOrders() {
     table.setPageIndex(0);
   };
 
-  const pageCommands = React.useMemo(
-    () => ({
-      soundMuted,
-      isSyncingRedex,
-      isLoading,
-      onToggleSound: handleToggleSound,
-      onSyncRedex: () => void handleSyncRedexTracking(),
-      onExport: () => exportOrdersToCsv(filteredOrders, "orva-orders", memberWorkspace),
-    }),
-    [soundMuted, isSyncingRedex, isLoading, handleToggleSound, handleSyncRedexTracking, filteredOrders, memberWorkspace],
-  );
-  useRegisterOrdersPageCommands(pageCommands);
-
   return (
-    <Card id="orders" className="min-w-0 overflow-hidden xl:col-span-12 border-border/80 shadow-xs">
-      <CardHeader className="flex flex-col gap-3 pb-3" dir="rtl">
+    <Card id="orders" className="xl:col-span-12 shadow-xs border-border/80">
+      <CardHeader className="pb-3" dir="rtl">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <CardTitle className="text-xl font-bold flex items-center gap-2">
+              <Package className="size-5 text-primary" />
+              <span>إدارة الطلبيات (Orders Management)</span>
+            </CardTitle>
+            <CardDescription className="text-xs text-muted-foreground mt-0.5">
+              عرض تفاصيل الطلبيات، ومتابعة الحالات التشغيلية، والتحكم بالحالات الجماعية والتصدير إلى Excel (CSV).
+            </CardDescription>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* New Order Sound Notification Toggle */}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleToggleSound}
+              className="gap-1.5 text-xs h-8 font-medium"
+              title={
+                soundMuted
+                  ? "تفعيل التنبيه الصوتي عند وصول طلبية جديدة"
+                  : "التنبيه الصوتي للطلبيات الجديدة مفعّل (انقر للكتم)"
+              }
+            >
+              {soundMuted ? (
+                <VolumeX className="size-3.5 text-muted-foreground" />
+              ) : (
+                <Volume2 className="size-3.5 text-emerald-500" />
+              )}
+              <span>{soundMuted ? "الصوت مكتوم" : "تنبيه صوتي للطلبيات"}</span>
+            </Button>
+
+            {/* Sync with Redex Button */}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handleSyncRedexTracking}
+              disabled={isSyncingRedex || isLoading}
+              className="gap-1.5 text-xs h-8 font-medium text-purple-700 dark:text-purple-300 border-purple-300 dark:border-purple-800 hover:bg-purple-50 dark:hover:bg-purple-950/40"
+              title="مزامنة وتحديث حالات التتبع لكل الشحنات النشطة مباشرة من منصة Redex"
+            >
+              <Truck className={`size-3.5 ${isSyncingRedex ? "animate-spin" : ""}`} />
+              <span>مزامنة التتبع مع Redex</span>
+            </Button>
+
+            {/* Export to Excel CSV Button */}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => exportOrdersToCsv(filteredOrders, "orva-orders")}
+              className="gap-1.5 text-xs h-8 font-medium text-foreground hover:bg-muted"
+              title="تصدير الطلبيات المعروضة إلى ملف Excel CSV متوافق مع اللغة العربية"
+            >
+              <FileSpreadsheet className="size-3.5 text-green-600 dark:text-green-400" />
+              <span>تصدير إلى Excel (CSV)</span>
+            </Button>
+
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={fetchOrders}
+              disabled={isLoading}
+              className="gap-1.5 text-xs h-8"
+              title="تحديث البيانات"
+            >
+              <RefreshCw className={`size-3.5 ${isLoading ? "animate-spin" : ""}`} />
+              <span>تحديث البيانات</span>
+            </Button>
+          </div>
+        </div>
+
         {loadError && (
           <Alert variant="destructive" dir="ltr">
             <AlertCircle aria-hidden="true" />
@@ -1154,7 +1185,8 @@ export function RecentOrders() {
           </div>
         </div>
 
-        {selectedCount >= 2 && (
+        {/* Bulk Actions Floating/Sticky Bar */}
+        {selectedCount > 0 && (
           <div className="rounded-xl border border-primary/40 bg-primary/10 p-2.5 mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2">
               <Badge variant="outline" className="bg-primary text-primary-foreground font-bold">
@@ -1210,6 +1242,31 @@ export function RecentOrders() {
 
               <Button
                 size="xs"
+                variant="outline"
+                disabled={isBulkUpdating}
+                onClick={() => {
+                  const selectedRows = orders.filter((o) => rowSelection[o.id]);
+                  exportOrdersToCsv(selectedRows, "orva-selected-orders");
+                }}
+                className="h-7 text-xs gap-1 bg-background"
+              >
+                <Download className="size-3 text-green-600" />
+                <span>تصدير المحدد (CSV)</span>
+              </Button>
+
+              <Button
+                size="xs"
+                variant="destructive"
+                disabled={isBulkUpdating || isDeleting}
+                onClick={() => void deleteOrders(selectedIds)}
+                className="h-7 text-xs gap-1"
+              >
+                {isDeleting ? <RefreshCw className="size-3 animate-spin" /> : <Trash2 className="size-3" />}
+                <span>حذف المحدد ({selectedCount})</span>
+              </Button>
+
+              <Button
+                size="xs"
                 variant="ghost"
                 disabled={isBulkUpdating || isDeleting}
                 onClick={() => setRowSelection({})}
@@ -1223,14 +1280,15 @@ export function RecentOrders() {
       </CardHeader>
 
       <CardContent className="px-0 pb-0" dir="rtl">
-        <div className="flex flex-col gap-3 p-3 md:hidden" dir="rtl">
+        <div className="space-y-3 p-3 md:hidden" dir="rtl">
           {table.getRowModel().rows.length ? (
             table.getRowModel().rows.map((row) => {
               const order = row.original;
+              const transitions = getAvailableTransitions(order);
               return (
                 <article
                   key={order.id}
-                  className={`flex flex-col gap-3 rounded-xl border p-3 ${row.getIsSelected() ? "border-primary bg-primary/5" : "bg-card"}`}
+                  className={`rounded-xl border p-3 ${row.getIsSelected() ? "border-primary bg-primary/5" : "bg-card"}`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 items-start gap-2">
@@ -1243,26 +1301,98 @@ export function RecentOrders() {
                       />
                       <div className="min-w-0">
                         <p className="truncate font-mono text-xs font-bold">{order.id}</p>
-                        <p className="truncate font-semibold">{order.customer || "—"}</p>
+                        <p className="mt-1 truncate font-semibold">{order.customer || "—"}</p>
+                        <a className="inline-flex items-center gap-1 text-xs text-primary" href={`tel:${order.phone}`}>
+                          <Phone className="size-3" />
+                          {order.phone}
+                        </a>
                       </div>
                     </div>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <Badge variant="outline" className="max-w-[60%] whitespace-normal text-center text-[10px]">
+                    <Badge
+                      variant="outline"
+                      className="max-w-[44%] shrink-0 whitespace-normal text-center text-[10px] leading-tight"
+                    >
                       {STATUS_LABELS_AR[order.status] || order.status}
                     </Badge>
-                    <span className="font-bold text-sm tabular-nums">{order.total || "—"}</span>
                   </div>
-                  <OrderOperateCluster
-                    order={order}
-                    pending={Boolean(pendingStatusById[order.id])}
-                    onUpdateStatus={(orderId, status) => void handleUpdateStatus(orderId, status)}
-                    onSwitchOrder={handleOpenSwitchDialog}
-                    onPushOrder={handleOpenPushDialog}
-                  />
-                  <Button type="button" size="sm" variant="ghost" className="w-full" onClick={() => handleOpenDetails(order)}>
-                    التفاصيل
-                  </Button>
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                    <div className="min-w-0 rounded-lg bg-muted/50 p-2">
+                      <span className="block text-muted-foreground">المنتج</span>
+                      <span className="block truncate font-medium">{order.items || "—"}</span>
+                    </div>
+                    <div className="rounded-lg bg-muted/50 p-2">
+                      <span className="block text-muted-foreground">المبلغ</span>
+                      <span className="font-bold">{order.total || "—"}</span>
+                    </div>
+                    <div className="rounded-lg bg-muted/50 p-2">
+                      <span className="block text-muted-foreground">الوجهة</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="block truncate">
+                          {order.wilaya}
+                          {order.commune ? ` — ${order.commune}` : ""}
+                        </span>
+                        {order.wilayaWarning && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenWilayaWarning(order)}
+                            className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-amber-500/60 bg-amber-500/15 text-[11px] font-black text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+                            aria-label={`تنبيه نسبة التسليم في الولاية للطلبية ${order.id}`}
+                          >
+                            !
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-muted/50 p-2">
+                      <span className="block text-muted-foreground">تاريخ التسجيل</span>
+                      <span>
+                        {order.date
+                          ? new Date(order.date).toLocaleString("ar-DZ", { dateStyle: "medium", timeStyle: "short" })
+                          : "غير مسجل"}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="min-w-[120px] flex-1 gap-1.5"
+                      onClick={() => handleOpenDetails(order)}
+                    >
+                      <Package className="size-3.5" />
+                      التفاصيل
+                    </Button>
+                    {!order.in_redex && !order.redex_tracking_code && (
+                      <Button
+                        size="sm"
+                        className="min-w-[120px] flex-1 gap-1.5"
+                        onClick={() => handleOpenPushDialog(order)}
+                      >
+                        <Truck className="size-3.5" />
+                        إرسال للشحن
+                      </Button>
+                    )}
+                  </div>
+                  {transitions.length > 0 && (
+                    <div className="mt-2">
+                      <Select
+                        onValueChange={(value) => {
+                          if (typeof value === "string" && value) void handleUpdateStatus(order.id, value);
+                        }}
+                      >
+                        <SelectTrigger className="h-9 w-full text-xs">
+                          <SelectValue placeholder="تحديث حالة الطلبية" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {transitions.map((status) => (
+                            <SelectItem key={status} value={status}>
+                              {STATUS_LABELS_AR[status] || status}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
                 </article>
               );
             })
@@ -1272,7 +1402,7 @@ export function RecentOrders() {
             </p>
           )}
         </div>
-        <div className="hidden min-w-0 max-w-full overflow-x-auto md:block">
+        <div className="hidden overflow-x-auto md:block">
           <Table>
             <TableHeader className="bg-muted/40 text-xs">
               {table.getHeaderGroups().map((headerGroup) => (
@@ -1280,9 +1410,7 @@ export function RecentOrders() {
                   {headerGroup.headers.map((header) => (
                     <TableHead
                       key={header.id}
-                      className={`text-start font-bold text-xs py-2.5 px-3 text-foreground ${
-                        header.column.id === "location" || header.column.id === "date" ? "hidden xl:table-cell" : ""
-                      }`}
+                      className="text-start font-bold text-xs py-2.5 px-3 text-foreground"
                       colSpan={header.colSpan}
                     >
                       {header.isPlaceholder ? null : <table.FlexRender header={header} />}
@@ -1300,12 +1428,7 @@ export function RecentOrders() {
                     className="hover:bg-muted/30 transition-colors border-b"
                   >
                     {row.getVisibleCells().map((cell) => (
-                      <TableCell
-                        key={cell.id}
-                        className={`py-2.5 px-3 align-top whitespace-normal ${
-                          cell.column.id === "location" || cell.column.id === "date" ? "hidden xl:table-cell" : ""
-                        }`}
-                      >
+                      <TableCell key={cell.id} className="py-2.5 px-3">
                         <table.FlexRender cell={cell} />
                       </TableCell>
                     ))}
@@ -1374,10 +1497,25 @@ export function RecentOrders() {
         order={selectedOrderForDetails}
         open={detailsDrawerOpen}
         onOpenChange={setDetailsDrawerOpen}
+        onOpenSwitchDialog={(order) => {
+          setSelectedOrderForSwitch(order);
+          setSwitchDialogOpen(true);
+        }}
+        onOpenPushDialog={(order) => {
+          setSelectedOrderForPush(order);
+          setPushDialogOpen(true);
+        }}
+        onUpdateStatus={handleUpdateStatus}
         onDiscountUpdated={handleDiscountUpdated}
         onCustomerNameUpdated={handleCustomerNameUpdated}
         onOrderItemsUpdated={handleOrderItemsUpdated}
-        onPhoneRevealed={handlePhoneRevealed}
+      />
+
+      <CustomerNameEditDialog
+        order={selectedOrderForNameEdit}
+        open={nameEditDialogOpen}
+        onOpenChange={setNameEditDialogOpen}
+        onCustomerNameUpdated={handleCustomerNameUpdated}
       />
 
       {/* Switch Order Modal */}
@@ -1397,23 +1535,19 @@ export function RecentOrders() {
         onOrderPushed={handleOrderPushed}
       />
 
-      {!memberWorkspace && (
-        <RiskOverrideDialog
-          order={selectedOrderForRisk}
-          open={riskDialogOpen}
-          onOpenChange={setRiskDialogOpen}
-          onUpdated={handleRiskUpdated}
-        />
-      )}
+      <RiskOverrideDialog
+        order={selectedOrderForRisk}
+        open={riskDialogOpen}
+        onOpenChange={setRiskDialogOpen}
+        onUpdated={handleRiskUpdated}
+      />
 
-      {!memberWorkspace && (
-        <WilayaRiskAlertDialog
-          order={selectedOrderForWilayaAlert}
-          open={wilayaAlertDialogOpen}
-          onOpenChange={setWilayaAlertDialogOpen}
-          onMovedToSpams={handleMovedToSpams}
-        />
-      )}
+      <WilayaRiskAlertDialog
+        order={selectedOrderForWilayaAlert}
+        open={wilayaAlertDialogOpen}
+        onOpenChange={setWilayaAlertDialogOpen}
+        onMovedToSpams={handleMovedToSpams}
+      />
     </Card>
   );
 }
