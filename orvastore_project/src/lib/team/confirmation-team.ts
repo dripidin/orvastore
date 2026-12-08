@@ -13,9 +13,31 @@ import {
 import { mapCourierStatusRich } from "@/lib/delivery/courier-status-mapper";
 import { computeCourierStatusBridgeUpdate } from "@/lib/delivery/status-bridge";
 import { extractWilayaCode69 } from "@/lib/geo/algeria-69";
+import { normalizeOrderItemsPayload, recalculateOrderTotalsWithItems } from "@/lib/order-items";
 import { getStoredFallbackOrders, saveAllFallbackOrders } from "@/lib/orders-store";
 import { DEFAULT_MOCK_ORDERS } from "@/lib/repository/mock-orders-dataset";
+import { isFakeOrderArchived, isQuarantinedOrder } from "@/lib/risk/order-list-visibility";
+import {
+  confirmationPayout,
+  DEFAULT_CONFIRMATION_PAYOUT_DZD,
+  filterStaffQueueScope,
+  type StaffQueueScope,
+  stripAdSourceFields,
+  stripMetaAdFields,
+} from "@/lib/team/confirmation-payout";
 import type { ChatOrderMentionSummary } from "@/lib/team/order-mentions";
+import {
+  normalizeMaxDiscountPercent,
+  resolveStaffDiscountChoice,
+  STAFF_DISCOUNT_BASE_DZD,
+  staffDiscountOptions,
+} from "@/lib/team/staff-discount";
+import {
+  filterManagementScope,
+  type StaffManagementScope,
+  toStaffManagementRawOrder,
+} from "@/lib/team/staff-management-dto";
+import { parseStrictCustomerName } from "@/lib/validation/customer-name";
 
 import crypto from "node:crypto";
 
@@ -30,6 +52,8 @@ export interface ConfirmationMember {
   active: boolean;
   createdAt: string;
   tokensValidAfter?: number | null;
+  payoutRateDzd?: number | null;
+  maxDiscountPercent?: number;
 }
 
 export interface PublicConfirmationMember {
@@ -37,6 +61,18 @@ export interface PublicConfirmationMember {
   name: string;
   username: string;
   active: boolean;
+  createdAt: string;
+  payoutRateDzd: number | null;
+  maxDiscountPercent: number;
+}
+
+export interface TeamAuditEntry {
+  id: string;
+  memberId: string;
+  memberName?: string;
+  orderId: string;
+  action: string;
+  detail: string;
   createdAt: string;
 }
 
@@ -86,6 +122,9 @@ export interface StaffOrderQueueItem {
   carrierStatus: string | null;
   carrierStatusAr: string | null;
   remarks: unknown[];
+  isSpam: boolean;
+  staffDiscountMaxPercent?: number;
+  staffDiscountBaseDzd?: number;
 }
 
 export interface VerifiedStaffContext {
@@ -108,6 +147,9 @@ interface TeamState {
   reveals: PhoneReveal[];
   messages: TeamMessage[];
   outcomes: ConfirmationOutcome[];
+  payoutRateDzd?: number;
+  orderDiscountCaps: Record<string, number>;
+  audit: TeamAuditEntry[];
 }
 
 function getOrCreateTeamStore(): TeamState {
@@ -118,11 +160,15 @@ function getOrCreateTeamStore(): TeamState {
     reveals: [],
     messages: [],
     outcomes: [],
+    orderDiscountCaps: {},
+    audit: [],
   };
   globalTeamStore.__orvaConfirmTeam = created;
   return created;
 }
 const memState: TeamState = getOrCreateTeamStore();
+memState.orderDiscountCaps ??= {};
+memState.audit ??= [];
 
 function getOrCreateInFlightPushes(): Set<string> {
   const g = globalThis as { __orvaStaffInFlightPushes?: Set<string> };
@@ -167,6 +213,43 @@ function throwUnlessDevMysqlConnectionError(err: unknown, message: string): void
   throw new TeamValidationError(message, 500);
 }
 
+async function addMysqlColumnIfMissing(sql: string): Promise<void> {
+  try {
+    await executeSql(sql);
+  } catch (err) {
+    const code =
+      typeof err === "object" && err !== null && "code" in err ? String((err as { code?: unknown }).code) : "";
+    const msg = err instanceof Error ? err.message : String(err ?? "");
+    if (code !== "ER_DUP_FIELDNAME" && !msg.includes("Duplicate column name")) {
+      throw err;
+    }
+  }
+}
+
+function toPublicMember(input: {
+  id: string;
+  name: string;
+  username: string;
+  active: boolean;
+  createdAt: string;
+  payoutRateDzd?: number | null;
+  maxDiscountPercent?: number | null;
+}): PublicConfirmationMember {
+  const payout =
+    input.payoutRateDzd != null && Number.isFinite(Number(input.payoutRateDzd)) && Number(input.payoutRateDzd) >= 0
+      ? Math.round(Number(input.payoutRateDzd))
+      : null;
+  return {
+    id: input.id,
+    name: input.name,
+    username: input.username,
+    active: input.active,
+    createdAt: input.createdAt,
+    payoutRateDzd: payout,
+    maxDiscountPercent: input.maxDiscountPercent == null ? 10 : normalizeMaxDiscountPercent(input.maxDiscountPercent),
+  };
+}
+
 async function ensureMysqlReady(): Promise<boolean> {
   if (devMysqlUnavailable || resolveMysqlConfig() === null) return false;
   schemaReadyPromise ??= (async () => {
@@ -182,16 +265,32 @@ async function ensureMysqlReady(): Promise<boolean> {
           created_at VARCHAR(40) NOT NULL
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       `);
-    try {
-      await executeSql("ALTER TABLE confirmation_members ADD COLUMN tokens_valid_after BIGINT NULL DEFAULT NULL");
-    } catch (err) {
-      const code =
-        typeof err === "object" && err !== null && "code" in err ? String((err as { code?: unknown }).code) : "";
-      const msg = err instanceof Error ? err.message : String(err ?? "");
-      if (code !== "ER_DUP_FIELDNAME" && !msg.includes("Duplicate column name")) {
-        throw err;
-      }
-    }
+    await addMysqlColumnIfMissing(
+      "ALTER TABLE confirmation_members ADD COLUMN tokens_valid_after BIGINT NULL DEFAULT NULL",
+    );
+    await addMysqlColumnIfMissing("ALTER TABLE confirmation_members ADD COLUMN payout_rate_dzd INT NULL DEFAULT NULL");
+    await addMysqlColumnIfMissing(
+      "ALTER TABLE confirmation_members ADD COLUMN max_discount_percent INT NOT NULL DEFAULT 10",
+    );
+    await executeSql(`
+        CREATE TABLE IF NOT EXISTS confirmation_order_discount_caps (
+          order_id VARCHAR(120) NOT NULL PRIMARY KEY,
+          max_discount_percent INT NOT NULL,
+          updated_at VARCHAR(40) NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      `);
+    await executeSql(`
+        CREATE TABLE IF NOT EXISTS confirmation_audit (
+          id VARCHAR(64) NOT NULL PRIMARY KEY,
+          member_id VARCHAR(64) NOT NULL,
+          order_id VARCHAR(120) NOT NULL DEFAULT '',
+          action VARCHAR(40) NOT NULL,
+          detail VARCHAR(500) NOT NULL DEFAULT '',
+          created_at VARCHAR(40) NOT NULL,
+          INDEX idx_confirm_audit_member (member_id),
+          INDEX idx_confirm_audit_created (created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      `);
     await executeSql(`
         CREATE TABLE IF NOT EXISTS confirmation_phone_reveals (
           order_id VARCHAR(120) NOT NULL,
@@ -261,6 +360,8 @@ export function __testResetConfirmationTeamMemory(): void {
   memState.reveals = [];
   memState.messages = [];
   memState.outcomes = [];
+  memState.orderDiscountCaps = {};
+  memState.audit = [];
   inFlightPushes.clear();
   devMysqlUnavailable = false;
   schemaReadyPromise = null;
@@ -275,8 +376,9 @@ function redactPhonesInText(text: string): string {
 }
 
 export function sanitizeRemarksForStaff(remarks: unknown[], phoneRevealed: boolean): unknown[] {
-  if (phoneRevealed || !Array.isArray(remarks)) return Array.isArray(remarks) ? remarks : [];
-  return remarks.map((entry) => {
+  if (!Array.isArray(remarks)) return [];
+  if (phoneRevealed) return stripAdSourceFields(remarks);
+  const redacted = remarks.map((entry) => {
     if (typeof entry === "string") {
       return redactPhonesInText(entry);
     }
@@ -306,7 +408,10 @@ export function sanitizeRemarksForStaff(remarks: unknown[], phoneRevealed: boole
     }
     return obj;
   });
+  return stripAdSourceFields(redacted);
 }
+
+const STAFF_MANUAL_STATUSES = new Set(["PENDING", "CONFIRMED", "CANCELLED", "DELIVERED", "RETURNED"]);
 
 async function assertOrderInActiveStaffQueue(cleanOrderId: string): Promise<OperationalRawOrder> {
   const rawOrders = await loadOperationalRawOrders();
@@ -337,19 +442,25 @@ async function getConfirmationMemberAuthRecordById(
       active: number;
       created_at: string;
       tokens_valid_after: number | string | null;
+      payout_rate_dzd?: number | null;
+      max_discount_percent?: number | null;
     }>(
-      "SELECT id, name, username, active, created_at, tokens_valid_after FROM confirmation_members WHERE id = ? LIMIT 1",
+      "SELECT id, name, username, active, created_at, tokens_valid_after, payout_rate_dzd, max_discount_percent FROM confirmation_members WHERE id = ? LIMIT 1",
       [cleanId],
     );
     const r = rows[0];
     if (!r) return null;
     const validAfterNum = r.tokens_valid_after != null ? Number(r.tokens_valid_after) : null;
     return {
-      id: r.id,
-      name: r.name,
-      username: r.username,
-      active: Boolean(r.active),
-      createdAt: r.created_at,
+      ...toPublicMember({
+        id: r.id,
+        name: r.name,
+        username: r.username,
+        active: Boolean(r.active),
+        createdAt: r.created_at,
+        payoutRateDzd: r.payout_rate_dzd,
+        maxDiscountPercent: r.max_discount_percent,
+      }),
       tokensValidAfter: validAfterNum !== null && Number.isFinite(validAfterNum) ? validAfterNum : null,
     };
   }
@@ -357,11 +468,15 @@ async function getConfirmationMemberAuthRecordById(
   const found = memState.members.find((m) => m.id === cleanId);
   if (!found) return null;
   return {
-    id: found.id,
-    name: found.name,
-    username: found.username,
-    active: found.active,
-    createdAt: found.createdAt,
+    ...toPublicMember({
+      id: found.id,
+      name: found.name,
+      username: found.username,
+      active: found.active,
+      createdAt: found.createdAt,
+      payoutRateDzd: found.payoutRateDzd,
+      maxDiscountPercent: found.maxDiscountPercent,
+    }),
     tokensValidAfter: found.tokensValidAfter ?? null,
   };
 }
@@ -369,7 +484,7 @@ async function getConfirmationMemberAuthRecordById(
 export async function getConfirmationMemberById(id: string): Promise<PublicConfirmationMember | null> {
   const rec = await getConfirmationMemberAuthRecordById(id);
   if (!rec) return null;
-  return { id: rec.id, name: rec.name, username: rec.username, active: rec.active, createdAt: rec.createdAt };
+  return toPublicMember(rec);
 }
 
 export async function verifyActiveStaffSession(
@@ -400,20 +515,36 @@ export async function listConfirmationMembers(): Promise<PublicConfirmationMembe
       username: string;
       active: number;
       created_at: string;
+      payout_rate_dzd?: number | null;
+      max_discount_percent?: number | null;
     }>(
-      "SELECT id, name, username, active, created_at FROM confirmation_members WHERE store_id = ? ORDER BY created_at ASC",
+      "SELECT id, name, username, active, created_at, payout_rate_dzd, max_discount_percent FROM confirmation_members WHERE store_id = ? ORDER BY created_at ASC",
       [currentStoreId()],
     );
-    return rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      username: r.username,
-      active: Boolean(r.active),
-      createdAt: r.created_at,
-    }));
+    return rows.map((r) =>
+      toPublicMember({
+        id: r.id,
+        name: r.name,
+        username: r.username,
+        active: Boolean(r.active),
+        createdAt: r.created_at,
+        payoutRateDzd: r.payout_rate_dzd,
+        maxDiscountPercent: r.max_discount_percent,
+      }),
+    );
   }
 
-  return memState.members.map(({ passwordHash: _hash, storeId: _store, tokensValidAfter: _tva, ...member }) => member);
+  return memState.members.map((member) =>
+    toPublicMember({
+      id: member.id,
+      name: member.name,
+      username: member.username,
+      active: member.active,
+      createdAt: member.createdAt,
+      payoutRateDzd: member.payoutRateDzd,
+      maxDiscountPercent: member.maxDiscountPercent,
+    }),
+  );
 }
 
 export async function createConfirmationMember(input: {
@@ -447,7 +578,7 @@ export async function createConfirmationMember(input: {
       "INSERT INTO confirmation_members (id, store_id, name, username, password_hash, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)",
       [id, storeId, name, username, passwordHash, createdAt],
     );
-    return { id, name, username, active: true, createdAt };
+    return toPublicMember({ id, name, username, active: true, createdAt, payoutRateDzd: null, maxDiscountPercent: 10 });
   }
 
   if (memState.members.some((m) => m.username === username)) {
@@ -461,9 +592,11 @@ export async function createConfirmationMember(input: {
     passwordHash,
     active: true,
     createdAt,
+    payoutRateDzd: null,
+    maxDiscountPercent: 10,
   };
   memState.members.push(member);
-  return { id, name, username, active: true, createdAt };
+  return toPublicMember(member);
 }
 
 export async function setConfirmationMemberActive(
@@ -613,6 +746,12 @@ export async function revealOrderPhone(
   }
 
   const phone = activeOrder.customerPhone || (await lookupRawOrderPhone(canonicalKey));
+  void appendTeamAudit({
+    memberId: cleanMember,
+    orderId: canonicalKey,
+    action: "reveal",
+    detail: "كشف رقم الهاتف",
+  });
   return { reveal, phone };
 }
 
@@ -689,6 +828,12 @@ export async function recordConfirmationOutcome(input: ConfirmationOutcome): Pro
   }
 
   await syncOrderStatusFromOutcome(activeOrder.orderNumber || cleanOrder, cleanMember, input.outcome, at);
+  void appendTeamAudit({
+    memberId: cleanMember,
+    orderId: activeOrder.orderNumber || cleanOrder,
+    action: input.outcome,
+    detail: input.outcome === "confirmed" ? "تأكيد الطلبية" : input.outcome === "rejected" ? "رفض الطلبية" : "لا يرد",
+  });
 }
 
 async function syncOrderStatusFromOutcome(
@@ -911,6 +1056,111 @@ export async function confirmationKpi() {
       rejected,
       noAnswer,
       confirmationRate: decided > 0 ? Math.round((confirmed / decided) * 100) : 0,
+      payoutRateDzd: member.payoutRateDzd,
+      maxDiscountPercent: member.maxDiscountPercent,
+    };
+  });
+}
+
+export interface ConfirmationMemberReport {
+  memberId: string;
+  name: string;
+  username: string;
+  active: boolean;
+  revealed: number;
+  confirmed: number;
+  rejected: number;
+  noAnswer: number;
+  confirmationRate: number;
+  deliveredCount: number;
+  openCount: number;
+  payoutDzd: number;
+  payoutRateDzd: number;
+  maxDiscountPercent: number;
+}
+
+async function loadOrderDiscountCapMap(): Promise<Record<string, number>> {
+  const caps: Record<string, number> = { ...memState.orderDiscountCaps };
+  if (await ensureMysqlReady()) {
+    const capRows = await queryRows<{ order_id: string; max_discount_percent: number }>(
+      "SELECT order_id, max_discount_percent FROM confirmation_order_discount_caps",
+    );
+    for (const row of capRows) caps[row.order_id] = normalizeMaxDiscountPercent(row.max_discount_percent);
+  }
+  return caps;
+}
+
+function staffMaxPercentForOrder(
+  memberMax: number,
+  caps: Record<string, number>,
+  orderId: string,
+  orderNumber: string,
+): number {
+  const orderCap = caps[orderId] ?? caps[orderNumber];
+  return orderCap == null ? memberMax : Math.min(memberMax, orderCap);
+}
+
+export async function listConfirmationMemberReports(): Promise<ConfirmationMemberReport[]> {
+  const [kpi, members, orders] = await Promise.all([
+    confirmationKpi(),
+    listConfirmationMembers(),
+    loadOperationalRawOrders({ limit: null }),
+  ]);
+
+  let reveals: PhoneReveal[] = memState.reveals;
+  let outcomes: ConfirmationOutcome[] = memState.outcomes;
+  if (await ensureMysqlReady()) {
+    const rRows = await queryRows<{ order_id: string; member_id: string }>(
+      "SELECT order_id, member_id FROM confirmation_phone_reveals",
+    );
+    const oRows = await queryRows<{ order_id: string; member_id: string }>(
+      "SELECT order_id, member_id FROM confirmation_outcomes",
+    );
+    reveals = rRows.map((row) => ({ orderId: row.order_id, memberId: row.member_id, revealedAt: "" }));
+    outcomes = oRows.map((row) => ({
+      orderId: row.order_id,
+      memberId: row.member_id,
+      outcome: "confirmed",
+      at: "",
+    }));
+  }
+
+  const orderByKey = new Map<string, OperationalRawOrder>();
+  for (const order of orders) {
+    orderByKey.set(order.id, order);
+    orderByKey.set(order.orderNumber, order);
+  }
+
+  const defaultRate = getConfirmationPayoutRate();
+  return kpi.map((row) => {
+    const member = members.find((item) => item.id === row.memberId);
+    const rate = member?.payoutRateDzd ?? defaultRate;
+    const touchedIds = new Set<string>();
+    for (const item of reveals) {
+      if (item.memberId === row.memberId) touchedIds.add(item.orderId);
+    }
+    for (const item of outcomes) {
+      if (item.memberId === row.memberId) touchedIds.add(item.orderId);
+    }
+    const touched = [...touchedIds]
+      .map((id) => orderByKey.get(id))
+      .filter((order): order is OperationalRawOrder => Boolean(order));
+    const payout = confirmationPayout(rate, touched);
+    return {
+      memberId: row.memberId,
+      name: row.name,
+      username: member?.username ?? "",
+      active: Boolean(member?.active ?? row.active),
+      revealed: row.revealed,
+      confirmed: row.confirmed,
+      rejected: row.rejected,
+      noAnswer: row.noAnswer,
+      confirmationRate: row.confirmationRate,
+      deliveredCount: payout.deliveredCount,
+      openCount: payout.openCount,
+      payoutDzd: payout.payoutDzd,
+      payoutRateDzd: rate,
+      maxDiscountPercent: member?.maxDiscountPercent ?? 10,
     };
   });
 }
@@ -961,6 +1211,7 @@ interface OperationalRawOrder {
   createdAt: string;
   isSpam: boolean;
   archived: boolean;
+  fakeOrderArchived: boolean;
   trackingCode: string | null;
   courierId: string | null;
   courierName: string | null;
@@ -969,12 +1220,15 @@ interface OperationalRawOrder {
   remarks: unknown[];
 }
 
-async function loadOperationalRawOrders(): Promise<OperationalRawOrder[]> {
+async function loadOperationalRawOrders(options?: { limit?: number | null }): Promise<OperationalRawOrder[]> {
   const rawOrders: OperationalRawOrder[] = [];
+  const limit = options?.limit === null ? null : (options?.limit ?? 120);
 
   try {
     const db = getDatabaseClient() as any;
-    const { data } = await db.from("orders").select("*").order("created_at", { ascending: false }).limit(120);
+    let query = db.from("orders").select("*").order("created_at", { ascending: false });
+    if (limit != null) query = query.limit(limit);
+    const { data } = await query;
     if (Array.isArray(data)) {
       for (const r of data) {
         const meta = r.metadata && typeof r.metadata === "object" ? r.metadata : {};
@@ -995,13 +1249,18 @@ async function loadOperationalRawOrders(): Promise<OperationalRawOrder[]> {
           deliveryAddress: String(r.delivery_address || r.address || r.notes || ""),
           productName: String(r.product_title || r.product_name || meta.productName || "منتج"),
           quantity: Number(r.quantity ?? 1) || 1,
-          productPrice: Number(r.subtotal ?? r.price_num ?? r.total ?? 0) || 0,
+          productPrice:
+            Number(r.subtotal) ||
+            Number(r.price_num) ||
+            Math.max(0, Number(r.total ?? r.total_payable) - Number(r.delivery_fee ?? r.shipping_fee ?? 0)) ||
+            0,
           shippingFee: Number(r.delivery_fee ?? r.shipping_fee ?? 0) || 0,
           totalPayable: Number(r.total ?? r.total_payable ?? 0) || 0,
           status: String(r.status || "PENDING").toUpperCase(),
           createdAt: String(r.created_at || ""),
-          isSpam: Boolean(r.is_spam || r.risk_decision === "QUARANTINE" || r.risk_decision === "BLOCK"),
+          isSpam: isQuarantinedOrder(r),
           archived: Boolean(meta.conversionArchived),
+          fakeOrderArchived: isFakeOrderArchived(r),
           trackingCode: tracking ? String(tracking) : null,
           courierId: r.courier_id ? String(r.courier_id) : r.courier ? String(r.courier).toLowerCase() : null,
           courierName: r.courier_name ? String(r.courier_name) : r.courier ? String(r.courier) : null,
@@ -1037,8 +1296,9 @@ async function loadOperationalRawOrders(): Promise<OperationalRawOrder[]> {
       totalPayable: fb.totalPayable,
       status: String(fb.status || "PENDING").toUpperCase(),
       createdAt: fb.createdAt,
-      isSpam: Boolean(fbAny.isSpam || fbAny.is_spam),
+      isSpam: isQuarantinedOrder(fbAny),
       archived: Boolean(fbAny.conversionArchived || fbAny.metadata?.conversionArchived),
+      fakeOrderArchived: isFakeOrderArchived(fbAny),
       trackingCode: tracking ? String(tracking) : null,
       courierId: fb.courierId ?? fbAny.courierId ?? (tracking ? "redex" : null),
       courierName: fb.courierName ?? fbAny.courierName ?? (tracking ? "Redex / EcoTrack" : null),
@@ -1075,8 +1335,9 @@ async function loadOperationalRawOrders(): Promise<OperationalRawOrder[]> {
         totalPayable: grandNum,
         status: String(mAny.status || "PENDING").toUpperCase(),
         createdAt: String(mAny.created_at || new Date().toISOString()),
-        isSpam: Boolean(mAny.is_spam || mAny.isSpam),
+        isSpam: isQuarantinedOrder(mAny),
         archived: false,
+        fakeOrderArchived: isFakeOrderArchived(mAny),
         trackingCode: tracking ? String(tracking) : null,
         courierId: tracking ? "redex" : null,
         courierName: tracking ? "Redex / EcoTrack" : null,
@@ -1087,7 +1348,7 @@ async function loadOperationalRawOrders(): Promise<OperationalRawOrder[]> {
     }
   }
 
-  return rawOrders.filter((o) => !o.isSpam && !o.archived);
+  return rawOrders.filter((o) => !o.archived);
 }
 
 function toMentionSummary(item: {
@@ -1229,7 +1490,10 @@ export async function resolveChatMentionOrdersByCodes(params: {
   return byCode;
 }
 
-export async function listStaffOrderQueue(memberId: string): Promise<StaffOrderQueueItem[]> {
+export async function listStaffOrderQueue(
+  memberId: string,
+  scope: StaffQueueScope = "active",
+): Promise<StaffOrderQueueItem[]> {
   const revealedSet = new Set<string>();
   const outcomeByOrder = new Map<string, ConfirmationOutcomeValue>();
 
@@ -1254,12 +1518,14 @@ export async function listStaffOrderQueue(memberId: string): Promise<StaffOrderQ
     }
   }
 
-  const rawOrders = await loadOperationalRawOrders();
+  const rawOrders = filterStaffQueueScope(await loadOperationalRawOrders(), scope);
+  const memberPolicy = await resolveStaffDiscountPolicy(memberId);
+  const caps = await loadOrderDiscountCapMap();
 
   return rawOrders.map((o) => {
     const revealed = revealedSet.has(o.id) || revealedSet.has(o.orderNumber);
     const outcome = outcomeByOrder.get(o.id) || outcomeByOrder.get(o.orderNumber) || null;
-    return {
+    return stripAdSourceFields({
       id: o.id,
       orderNumber: o.orderNumber,
       customerName: o.customerName,
@@ -1284,8 +1550,84 @@ export async function listStaffOrderQueue(memberId: string): Promise<StaffOrderQ
       carrierStatus: o.carrierStatus,
       carrierStatusAr: o.carrierStatusAr,
       remarks: sanitizeRemarksForStaff(o.remarks, revealed),
+      isSpam: o.isSpam,
+      staffDiscountMaxPercent: staffMaxPercentForOrder(memberPolicy.maxPercent, caps, o.id, o.orderNumber),
+      staffDiscountBaseDzd: memberPolicy.baseDzd,
+    });
+  });
+}
+
+async function collectStaffRevealSets(memberId: string): Promise<{
+  revealedSet: Set<string>;
+  outcomeByOrder: Map<string, ConfirmationOutcomeValue>;
+}> {
+  const revealedSet = new Set<string>();
+  const outcomeByOrder = new Map<string, ConfirmationOutcomeValue>();
+  if (await ensureMysqlReady()) {
+    const rRows = await queryRows<{ order_id: string }>(
+      "SELECT order_id FROM confirmation_phone_reveals WHERE member_id = ?",
+      [memberId],
+    );
+    for (const r of rRows) revealedSet.add(r.order_id);
+    const oRows = await queryRows<{ order_id: string; outcome: ConfirmationOutcomeValue }>(
+      "SELECT order_id, outcome FROM confirmation_outcomes WHERE member_id = ?",
+      [memberId],
+    );
+    for (const o of oRows) outcomeByOrder.set(o.order_id, o.outcome);
+  } else {
+    for (const r of memState.reveals) {
+      if (r.memberId === memberId) revealedSet.add(r.orderId);
+    }
+    for (const o of memState.outcomes) {
+      if (o.memberId === memberId) outcomeByOrder.set(o.orderId, o.outcome);
+    }
+  }
+  return { revealedSet, outcomeByOrder };
+}
+
+export async function listStaffManagementOrders(
+  memberId: string,
+  scope: StaffManagementScope = "active",
+): Promise<Record<string, unknown>[]> {
+  const { revealedSet } = await collectStaffRevealSets(memberId);
+  const rawOrders = await loadOperationalRawOrders({ limit: null });
+  const memberPolicy = await resolveStaffDiscountPolicy(memberId);
+  const caps = await loadOrderDiscountCapMap();
+  const mapped = rawOrders.map((order) => {
+    const revealed = revealedSet.has(order.id) || revealedSet.has(order.orderNumber);
+    const maxPercent = staffMaxPercentForOrder(memberPolicy.maxPercent, caps, order.id, order.orderNumber);
+    return {
+      ...toStaffManagementRawOrder({
+        id: order.id,
+        orderNumber: order.orderNumber,
+        customerName: order.customerName,
+        phone: revealed ? order.customerPhone : maskPhoneNumber(order.customerPhone),
+        wilaya: order.wilaya,
+        commune: order.commune,
+        deliveryType: order.deliveryType,
+        productName: order.productName,
+        quantity: order.quantity,
+        productPrice: order.productPrice,
+        shippingFee: order.shippingFee,
+        totalPayable: order.totalPayable,
+        status: order.status,
+        createdAt: order.createdAt,
+        trackingCode: order.trackingCode,
+        courierId: order.courierId,
+        courierName: order.courierName,
+        carrierStatus: order.carrierStatus,
+        carrierStatusAr: order.carrierStatusAr,
+        remarks: sanitizeRemarksForStaff(order.remarks, revealed),
+        isSpam: order.isSpam,
+        archived: order.archived,
+        phoneRevealed: revealed,
+      }),
+      fakeOrderArchived: order.fakeOrderArchived,
+      staffDiscountMaxPercent: maxPercent,
+      staffDiscountBaseDzd: memberPolicy.baseDzd,
     };
   });
+  return filterManagementScope(mapped, scope);
 }
 
 export async function listStaffCouriersPublic() {
@@ -1397,7 +1739,7 @@ export async function pushStaffOrderToCourier(params: {
   let itemLockKey: string | null = null;
 
   try {
-    const queue = await listStaffOrderQueue(params.memberId);
+    const queue = await listStaffOrderQueue(params.memberId, "all");
     const item = queue.find((o) => o.id === cleanOrder || o.orderNumber === cleanOrder);
     if (!item) throw new TeamValidationError("الطلبية غير متاحة في قائمة التأكيد النشطة.", 404);
 
@@ -1643,7 +1985,7 @@ export async function syncStaffOrderTracking(params: {
   memberId: string;
   orderId: string;
 }): Promise<{ trackingCode: string; carrierStatus: string; carrierStatusAr: string }> {
-  const queue = await listStaffOrderQueue(params.memberId);
+  const queue = await listStaffOrderQueue(params.memberId, "all");
   const item = queue.find((o) => o.id === params.orderId || o.orderNumber === params.orderId);
   if (!item?.trackingCode) {
     throw new TeamValidationError("لا يوجد رقم تتبع مسجل لهذه الطلبية.", 404);
@@ -1744,4 +2086,493 @@ export async function syncStaffOrderTracking(params: {
   }
 
   return { trackingCode: item.trackingCode, carrierStatus: rawStatus, carrierStatusAr: statusAr };
+}
+
+export function getConfirmationPayoutRate(): number {
+  const rate = memState.payoutRateDzd;
+  return typeof rate === "number" && Number.isFinite(rate) && rate >= 0
+    ? Math.round(rate)
+    : DEFAULT_CONFIRMATION_PAYOUT_DZD;
+}
+
+export function setConfirmationPayoutRate(rateDzd: number): number {
+  if (!Number.isFinite(rateDzd) || rateDzd < 0 || rateDzd > 100000) {
+    throw new TeamValidationError("سعر التأكيد غير صالح.", 400);
+  }
+  memState.payoutRateDzd = Math.round(rateDzd);
+  return memState.payoutRateDzd;
+}
+
+export async function getMemberPayoutRate(memberId: string): Promise<number> {
+  const member = await getConfirmationMemberById(memberId);
+  if (member?.payoutRateDzd != null) return member.payoutRateDzd;
+  return getConfirmationPayoutRate();
+}
+
+export async function updateConfirmationMemberSettings(
+  id: string,
+  patch: { payoutRateDzd?: number | null; maxDiscountPercent?: number },
+): Promise<PublicConfirmationMember> {
+  const cleanId = String(id || "").trim();
+  if (!cleanId) throw new TeamValidationError("معرّف العضو مطلوب.", 400);
+  const nextPayout =
+    patch.payoutRateDzd === undefined ? undefined : patch.payoutRateDzd == null ? null : Number(patch.payoutRateDzd);
+  if (
+    nextPayout !== undefined &&
+    nextPayout !== null &&
+    (!Number.isFinite(nextPayout) || nextPayout < 0 || nextPayout > 100000)
+  ) {
+    throw new TeamValidationError("سعر التأكيد للعضو غير صالح.", 400);
+  }
+  const nextMax =
+    patch.maxDiscountPercent === undefined ? undefined : normalizeMaxDiscountPercent(patch.maxDiscountPercent);
+
+  if (await ensureMysqlReady()) {
+    const current = await getConfirmationMemberById(cleanId);
+    if (!current) throw new TeamValidationError("العضو غير موجود.", 404);
+    const payout = nextPayout === undefined ? current.payoutRateDzd : nextPayout;
+    const maxPercent = nextMax ?? current.maxDiscountPercent;
+    const res = await executeSql(
+      "UPDATE confirmation_members SET payout_rate_dzd = ?, max_discount_percent = ? WHERE id = ?",
+      [payout, maxPercent, cleanId],
+    );
+    if (res.affectedRows === 0) throw new TeamValidationError("العضو غير موجود.", 404);
+    return { ...current, payoutRateDzd: payout, maxDiscountPercent: maxPercent };
+  }
+
+  const member = memState.members.find((item) => item.id === cleanId);
+  if (!member) throw new TeamValidationError("العضو غير موجود.", 404);
+  if (nextPayout !== undefined) member.payoutRateDzd = nextPayout;
+  if (nextMax !== undefined) member.maxDiscountPercent = nextMax;
+  return toPublicMember(member);
+}
+
+export async function setOrderDiscountCap(
+  orderId: string,
+  maxPercent: number,
+): Promise<{ orderId: string; maxPercent: number }> {
+  const clean = String(orderId || "").trim();
+  if (!clean) throw new TeamValidationError("معرّف الطلبية مطلوب.", 400);
+  const cap = normalizeMaxDiscountPercent(maxPercent);
+  const now = new Date().toISOString();
+  if (await ensureMysqlReady()) {
+    await executeSql(
+      "INSERT INTO confirmation_order_discount_caps (order_id, max_discount_percent, updated_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE max_discount_percent = VALUES(max_discount_percent), updated_at = VALUES(updated_at)",
+      [clean, cap, now],
+    );
+  } else {
+    memState.orderDiscountCaps[clean] = cap;
+  }
+  return { orderId: clean, maxPercent: cap };
+}
+
+export async function getOrderDiscountCap(orderId: string): Promise<number | null> {
+  const clean = String(orderId || "").trim();
+  if (!clean) return null;
+  if (await ensureMysqlReady()) {
+    const rows = await queryRows<{ max_discount_percent: number }>(
+      "SELECT max_discount_percent FROM confirmation_order_discount_caps WHERE order_id = ? LIMIT 1",
+      [clean],
+    );
+    if (!rows[0]) return null;
+    return normalizeMaxDiscountPercent(rows[0].max_discount_percent);
+  }
+  const stored = memState.orderDiscountCaps[clean];
+  return stored == null ? null : normalizeMaxDiscountPercent(stored);
+}
+
+export async function resolveStaffDiscountPolicy(memberId: string, orderId?: string) {
+  const member = await getConfirmationMemberById(memberId);
+  const memberMax = member?.maxDiscountPercent ?? 10;
+  const orderCap = orderId ? await getOrderDiscountCap(orderId) : null;
+  const maxPercent = orderCap == null ? memberMax : Math.min(memberMax, orderCap);
+  return {
+    baseDzd: STAFF_DISCOUNT_BASE_DZD,
+    maxPercent,
+    options: staffDiscountOptions(maxPercent),
+  };
+}
+
+export async function appendTeamAudit(entry: {
+  memberId: string;
+  orderId?: string;
+  action: string;
+  detail?: string;
+}): Promise<void> {
+  const item: TeamAuditEntry = {
+    id: crypto.randomUUID(),
+    memberId: String(entry.memberId || "").trim(),
+    orderId: String(entry.orderId || "").trim(),
+    action: String(entry.action || "").trim() || "note",
+    detail: String(entry.detail || "").slice(0, 500),
+    createdAt: new Date().toISOString(),
+  };
+  if (!item.memberId) return;
+  memState.audit = [item, ...memState.audit].slice(0, 500);
+  if (await ensureMysqlReady()) {
+    try {
+      await executeSql(
+        "INSERT INTO confirmation_audit (id, member_id, order_id, action, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        [item.id, item.memberId, item.orderId, item.action, item.detail, item.createdAt],
+      );
+    } catch {
+      // Audit must not block the original action.
+    }
+  }
+}
+
+export async function listTeamAudit(memberId?: string, limit = 80): Promise<TeamAuditEntry[]> {
+  const cap = Math.min(Math.max(Number(limit) || 80, 1), 200);
+  const members = await listConfirmationMembers();
+  const nameById = new Map(members.map((m) => [m.id, m.name]));
+  if (await ensureMysqlReady()) {
+    const rows = memberId
+      ? await queryRows<{
+          id: string;
+          member_id: string;
+          order_id: string;
+          action: string;
+          detail: string;
+          created_at: string;
+        }>(
+          "SELECT id, member_id, order_id, action, detail, created_at FROM confirmation_audit WHERE member_id = ? ORDER BY created_at DESC LIMIT ?",
+          [memberId, cap],
+        )
+      : await queryRows<{
+          id: string;
+          member_id: string;
+          order_id: string;
+          action: string;
+          detail: string;
+          created_at: string;
+        }>(
+          "SELECT id, member_id, order_id, action, detail, created_at FROM confirmation_audit ORDER BY created_at DESC LIMIT ?",
+          [cap],
+        );
+    return rows.map((row) => ({
+      id: row.id,
+      memberId: row.member_id,
+      memberName: nameById.get(row.member_id),
+      orderId: row.order_id,
+      action: row.action,
+      detail: row.detail,
+      createdAt: row.created_at,
+    }));
+  }
+  return memState.audit
+    .filter((item) => !memberId || item.memberId === memberId)
+    .slice(0, cap)
+    .map((item) => ({ ...item, memberName: nameById.get(item.memberId) }));
+}
+
+export async function summarizeMemberPayout(memberId: string, orders: StaffOrderQueueItem[]) {
+  const rate = await getMemberPayoutRate(memberId);
+  const touched = orders.filter((order) => order.phoneRevealed || order.myOutcome);
+  const summary = confirmationPayout(rate, touched);
+  return { ...summary, rateDzd: rate };
+}
+
+async function findStaffOperationalOrder(orderId: string): Promise<OperationalRawOrder> {
+  const rawOrders = await loadOperationalRawOrders();
+  const match = rawOrders.find((order) => order.id === orderId || order.orderNumber === orderId);
+  if (!match) throw new TeamValidationError("الطلبية غير موجودة.", 404);
+  return match;
+}
+
+export async function trackStaffOrder(orderId: string) {
+  const match = await findStaffOperationalOrder(String(orderId || "").trim());
+  return stripMetaAdFields({
+    orderNumber: match.orderNumber,
+    status: match.status,
+    trackingCode: match.trackingCode,
+    carrierStatus: match.carrierStatus,
+    carrierStatusAr: match.carrierStatusAr,
+    courierName: match.courierName,
+    isSpam: match.isSpam,
+  });
+}
+
+async function persistStaffOrderTotals(
+  order: OperationalRawOrder,
+  patch: {
+    productName: string;
+    quantity: number;
+    productPrice: number;
+    shippingFee: number;
+    totalPayable: number;
+    discountDzd: number;
+    items?: unknown;
+  },
+): Promise<void> {
+  if (isDatabaseConfigured()) {
+    try {
+      const db = getDatabaseClient() as any;
+      const idPairs = [
+        ["id", order.id],
+        ["order_id", order.orderNumber],
+        ["order_number", order.orderNumber],
+      ] as Array<[string, string]>;
+      let metadata: Record<string, unknown> | undefined;
+      try {
+        const { data: existing } = await applyOrEquals(db.from("orders").select("id, metadata"), idPairs)
+          .limit(1)
+          .maybeSingle();
+        const current =
+          existing?.metadata && typeof existing.metadata === "object" && !Array.isArray(existing.metadata)
+            ? { ...(existing.metadata as Record<string, unknown>) }
+            : {};
+        if (patch.items !== undefined) current.orderItems = patch.items;
+        if (patch.discountDzd > 0) {
+          current.orderDiscount = {
+            amountDzd: patch.discountDzd,
+            originalTotalDzd: patch.productPrice + patch.shippingFee,
+            finalTotalDzd: patch.totalPayable,
+          };
+        } else {
+          delete current.orderDiscount;
+        }
+        metadata = current;
+      } catch {
+        metadata = undefined;
+      }
+      const { error } = await applyOrEquals(
+        db.from("orders").update({
+          product_name: patch.productName,
+          product_title: patch.productName,
+          quantity: patch.quantity,
+          subtotal: patch.productPrice,
+          delivery_fee: patch.shippingFee,
+          total: patch.totalPayable,
+          total_payable: patch.totalPayable,
+          grand_total: `${patch.totalPayable} د.ج`,
+          ...(metadata ? { metadata } : {}),
+        }),
+        idPairs,
+      );
+      if (error) throwUnlessDevMysqlConnectionError(error, "تعذر حفظ تعديل الطلبية.");
+    } catch (err) {
+      if (err instanceof TeamValidationError) throw err;
+      throwUnlessDevMysqlConnectionError(err, "تعذر حفظ تعديل الطلبية.");
+    }
+  }
+  const all = getStoredFallbackOrders();
+  let updated = false;
+  for (const fb of all) {
+    if (fb.id === order.id || fb.orderNumber === order.orderNumber) {
+      fb.productName = patch.productName;
+      fb.productPrice = patch.productPrice;
+      fb.shippingFee = patch.shippingFee;
+      fb.totalPayable = patch.totalPayable;
+      const fbAny = fb as { quantity?: number; metadata?: Record<string, unknown> };
+      fbAny.quantity = patch.quantity;
+      const nextMeta: Record<string, unknown> = { ...(fbAny.metadata ?? {}) };
+      if (patch.items !== undefined) nextMeta.orderItems = patch.items;
+      if (patch.discountDzd > 0) {
+        nextMeta.orderDiscount = {
+          amountDzd: patch.discountDzd,
+          originalTotalDzd: patch.productPrice + patch.shippingFee,
+          finalTotalDzd: patch.totalPayable,
+        };
+      } else {
+        delete nextMeta.orderDiscount;
+      }
+      fbAny.metadata = nextMeta;
+      updated = true;
+    }
+  }
+  if (updated && process.env.NODE_ENV !== "production") saveAllFallbackOrders(all);
+}
+
+export async function applyStaffOrderDiscount(orderId: string, discountDzd: number) {
+  if (!Number.isFinite(discountDzd) || discountDzd < 0) {
+    throw new TeamValidationError("قيمة الخصم غير صالحة.", 400);
+  }
+  const order = await findStaffOperationalOrder(String(orderId || "").trim());
+  const subtotalDzd =
+    order.productPrice > 0 ? order.productPrice : Math.max(0, order.totalPayable - Math.max(0, order.shippingFee));
+  const priced = recalculateOrderTotalsWithItems({
+    subtotalDzd,
+    shippingFeeDzd: order.shippingFee,
+    discountDzd,
+  });
+  await persistStaffOrderTotals(order, {
+    productName: order.productName,
+    quantity: order.quantity,
+    productPrice: priced.subtotalDzd,
+    shippingFee: priced.shippingFeeDzd,
+    totalPayable: priced.finalTotalDzd,
+    discountDzd: priced.discountDzd,
+  });
+  return stripMetaAdFields({
+    orderNumber: order.orderNumber,
+    discountDzd: priced.discountDzd,
+    totalPayable: priced.finalTotalDzd,
+    finalTotalDzd: priced.finalTotalDzd,
+    originalTotalDzd: priced.originalTotalDzd,
+    status: order.status,
+  });
+}
+
+export async function applyStaffMemberDiscount(memberId: string, orderId: string, discountPercent: unknown) {
+  const policy = await resolveStaffDiscountPolicy(memberId, orderId);
+  let choice: { percent: number; dzd: number };
+  try {
+    choice = resolveStaffDiscountChoice(discountPercent, policy.maxPercent, policy.baseDzd);
+  } catch (err) {
+    throw new TeamValidationError(err instanceof Error ? err.message : "نسبة الخصم غير مسموحة.", 400);
+  }
+  const result = await applyStaffOrderDiscount(orderId, choice.dzd);
+  await appendTeamAudit({
+    memberId,
+    orderId,
+    action: "discount",
+    detail: choice.percent === 0 ? "إلغاء الخصم" : `خصم ${choice.percent}% = ${choice.dzd} د.ج`,
+  });
+  return { ...result, discountPercent: choice.percent, staffDiscount: policy };
+}
+
+export async function updateStaffOrderItems(orderId: string, items: unknown, discountDzd?: number) {
+  const order = await findStaffOperationalOrder(String(orderId || "").trim());
+  const summary = normalizeOrderItemsPayload(items);
+  const existingDiscount = Math.max(0, order.productPrice + order.shippingFee - order.totalPayable);
+  const priced = recalculateOrderTotalsWithItems({
+    subtotalDzd: summary.subtotalDzd,
+    shippingFeeDzd: order.shippingFee,
+    discountDzd: discountDzd == null || !Number.isFinite(discountDzd) ? existingDiscount : discountDzd,
+  });
+  await persistStaffOrderTotals(order, {
+    productName: summary.productName,
+    quantity: summary.totalQuantity,
+    productPrice: priced.subtotalDzd,
+    shippingFee: priced.shippingFeeDzd,
+    totalPayable: priced.finalTotalDzd,
+    discountDzd: priced.discountDzd,
+    items: summary.items,
+  });
+  return stripMetaAdFields({
+    orderNumber: order.orderNumber,
+    productName: summary.productName,
+    quantity: summary.totalQuantity,
+    totalPayable: priced.finalTotalDzd,
+    discountDzd: priced.discountDzd,
+    status: order.status,
+  });
+}
+
+export async function updateStaffCustomerName(orderId: string, customerName: unknown, operatorLabel: string) {
+  const cleanName = parseStrictCustomerName(customerName);
+  if (!cleanName) {
+    throw new TeamValidationError("اسم الزبون غير صالح.", 400);
+  }
+  const order = await findStaffOperationalOrder(String(orderId || "").trim());
+  if (isDatabaseConfigured()) {
+    try {
+      const db = getDatabaseClient() as any;
+      const { error } = await applyOrEquals(
+        db.from("orders").update({
+          customer_name: cleanName,
+          full_name: cleanName,
+          updated_at: new Date().toISOString(),
+        }),
+        [
+          ["id", order.id],
+          ["order_id", order.orderNumber],
+          ["order_number", order.orderNumber],
+        ],
+      );
+      if (error) throwUnlessDevMysqlConnectionError(error, "تعذر حفظ اسم الزبون.");
+    } catch (err) {
+      if (err instanceof TeamValidationError) throw err;
+      throwUnlessDevMysqlConnectionError(err, "تعذر حفظ اسم الزبون.");
+    }
+  }
+  const all = getStoredFallbackOrders();
+  let updated = false;
+  for (const fb of all) {
+    if (fb.id === order.id || fb.orderNumber === order.orderNumber) {
+      fb.customerName = cleanName;
+      updated = true;
+    }
+  }
+  if (updated && process.env.NODE_ENV !== "production") saveAllFallbackOrders(all);
+  await addStaffOrderRemark(order.id, operatorLabel, `تعديل اسم الزبون إلى ${cleanName}`);
+  return stripAdSourceFields({ orderNumber: order.orderNumber, customerName: cleanName });
+}
+
+export async function updateStaffOrderStatus(orderId: string, status: string, operatorLabel: string) {
+  const normalized = String(status || "")
+    .trim()
+    .toUpperCase();
+  if (!STAFF_MANUAL_STATUSES.has(normalized)) {
+    throw new TeamValidationError("لا يمكن تعيين هذه الحالة يدوياً.", 400);
+  }
+  const order = await findStaffOperationalOrder(String(orderId || "").trim());
+  if (isDatabaseConfigured()) {
+    try {
+      const db = getDatabaseClient() as any;
+      const { error } = await applyOrEquals(
+        db.from("orders").update({
+          status: normalized,
+          updated_at: new Date().toISOString(),
+        }),
+        [
+          ["id", order.id],
+          ["order_id", order.orderNumber],
+          ["order_number", order.orderNumber],
+        ],
+      );
+      if (error) throwUnlessDevMysqlConnectionError(error, "تعذر حفظ حالة الطلبية.");
+    } catch (err) {
+      if (err instanceof TeamValidationError) throw err;
+      throwUnlessDevMysqlConnectionError(err, "تعذر حفظ حالة الطلبية.");
+    }
+  }
+  const all = getStoredFallbackOrders();
+  let updated = false;
+  for (const fb of all) {
+    if (fb.id === order.id || fb.orderNumber === order.orderNumber) {
+      fb.status = normalizeFallbackStatus(normalized);
+      updated = true;
+    }
+  }
+  if (updated && process.env.NODE_ENV !== "production") saveAllFallbackOrders(all);
+  await addStaffOrderRemark(order.id, operatorLabel, `تحديث الحالة إلى ${normalized}`);
+  return stripAdSourceFields({
+    orderNumber: order.orderNumber,
+    status: normalized.toLowerCase(),
+  });
+}
+
+export async function bulkUpdateStaffOrderStatus(orderIds: string[], status: string, operatorLabel: string) {
+  const updatedOrderIds: string[] = [];
+  const failed: { orderId: string; error: string }[] = [];
+  for (const id of orderIds) {
+    try {
+      const result = await updateStaffOrderStatus(id, status, operatorLabel);
+      updatedOrderIds.push(String(result.orderNumber || id));
+    } catch (err) {
+      failed.push({ orderId: id, error: err instanceof Error ? err.message : "تعذر التحديث" });
+    }
+  }
+  return {
+    updatedCount: updatedOrderIds.length,
+    failedCount: failed.length,
+    updatedOrderIds,
+    failed,
+  };
+}
+
+export async function syncStaffAllActiveTracking(memberId: string) {
+  const queue = await listStaffOrderQueue(memberId, "all");
+  const tracked = queue.filter((item) => Boolean(item.trackingCode));
+  let updatedCount = 0;
+  for (const item of tracked) {
+    try {
+      await syncStaffOrderTracking({ memberId, orderId: item.id });
+      updatedCount += 1;
+    } catch {
+      // continue remaining parcels
+    }
+  }
+  return { checkedCount: tracked.length, updatedCount };
 }

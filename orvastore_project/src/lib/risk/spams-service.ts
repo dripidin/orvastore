@@ -22,10 +22,13 @@ import type {
   RiskDisposition,
   RiskLevel,
   RiskOrderMutationAction,
+  SpamAiJudgment,
+  SpamAiReport,
   SpamQuarantineItem,
   SpamsListQuery,
   SpamsListResponse,
 } from "@/lib/risk/contracts";
+import { isFakeOrderArchived, isQuarantinedOrder } from "@/lib/risk/order-list-visibility";
 import { updateCustomerRiskReputation } from "@/lib/risk/order-risk-engine";
 import { getAdminSettingsInternal } from "@/lib/settings/server";
 
@@ -41,6 +44,9 @@ interface DemoRiskOverride {
   riskDecision?: RiskDisposition;
   riskReasons?: string[];
   aiRiskVerdict?: string | null;
+  aiJudgment?: SpamAiJudgment | null;
+  aiReport?: SpamAiReport | null;
+  fakeOrderArchived?: boolean;
 }
 
 const demoRiskOverrides = new Map<string, DemoRiskOverride>();
@@ -105,15 +111,24 @@ function normalizeRiskDisposition(raw: unknown, isSpam: boolean, score: number):
 }
 
 export function extractRowIsSpam(row: Record<string, unknown>): boolean {
-  if (row.is_spam === true || row.is_spam === 1 || row.isSpam === true) return true;
-  if (row.is_spam === false || row.is_spam === 0 || row.isSpam === false) return false;
-  const meta = asRecord(row.metadata);
-  const metaRisk = asRecord(meta.risk);
-  if (metaRisk.isSpam === true) return true;
-  const dec = String(row.risk_decision ?? row.riskDecision ?? "")
+  return isQuarantinedOrder(row);
+}
+
+function readStoredJudgment(value: unknown): SpamAiJudgment | null {
+  const upper = String(value ?? "")
     .trim()
     .toUpperCase();
-  return dec === "SPAM" || dec === "BLOCK";
+  if (upper === "SPAM" || upper === "SUSPICIOUS" || upper === "ALLOW") return upper;
+  return null;
+}
+
+function readStoredReport(value: unknown): SpamAiReport | null {
+  const record = asRecord(value);
+  const summary = String(record.summary ?? "").trim();
+  const recommendation = String(record.recommendation ?? "").trim();
+  const reasons = parseStringArray(record.reasons);
+  if (!summary && reasons.length === 0 && !recommendation) return null;
+  return { summary, reasons, recommendation };
 }
 
 function mapDbRowToSpamItem(row: Record<string, unknown>): SpamQuarantineItem {
@@ -159,6 +174,9 @@ function mapDbRowToSpamItem(row: Record<string, unknown>): SpamQuarantineItem {
       typeof (row.ai_risk_verdict ?? row.aiRiskVerdict ?? metaRisk.aiRiskVerdict) === "string"
         ? String(row.ai_risk_verdict ?? row.aiRiskVerdict ?? metaRisk.aiRiskVerdict)
         : null,
+    aiJudgment: readStoredJudgment(row.aiJudgment ?? row.ai_judgment ?? metaRisk.aiJudgment),
+    aiReport: readStoredReport(row.aiReport ?? row.ai_report ?? metaRisk.aiReport),
+    fakeOrderArchived: isFakeOrderArchived(row),
     deviceId:
       typeof (row.device_id ?? row.deviceId ?? behavioralSignals?.deviceId) === "string"
         ? String(row.device_id ?? row.deviceId ?? behavioralSignals?.deviceId)
@@ -229,7 +247,8 @@ export async function listQuarantinedSpams(
     todaySpamsCount: allSpamRows.filter((item) => item.createdAt.startsWith(todayPrefix)).length,
   };
 
-  let filtered = allSpamRows;
+  const section = query.section === "archived" ? "archived" : "active";
+  let filtered = allSpamRows.filter((item) => (section === "archived" ? item.fakeOrderArchived : !item.fakeOrderArchived));
   if (query.level !== "ALL") {
     filtered = filtered.filter((item) => item.riskLevel === query.level);
   }
@@ -263,9 +282,15 @@ export async function listQuarantinedSpams(
   };
 }
 
-function normalizeMutationAction(
-  action: RiskOrderMutationAction,
-): "MOVE_TO_ORDERS" | "MOVE_TO_SPAMS" | "BLOCK_SENDER" | "TRUST_SENDER" {
+type CanonicalRiskAction =
+  | "MOVE_TO_ORDERS"
+  | "MOVE_TO_SPAMS"
+  | "BLOCK_SENDER"
+  | "TRUST_SENDER"
+  | "ARCHIVE_FAKE_ORDER"
+  | "UNARCHIVE_FAKE_ORDER";
+
+function normalizeMutationAction(action: RiskOrderMutationAction): CanonicalRiskAction {
   switch (action) {
     case "TRUST":
     case "TRUST_SENDER":
@@ -278,7 +303,50 @@ function normalizeMutationAction(
       return "MOVE_TO_ORDERS";
     case "MOVE_TO_SPAMS":
       return "MOVE_TO_SPAMS";
+    case "ARCHIVE_FAKE_ORDER":
+      return "ARCHIVE_FAKE_ORDER";
+    case "UNARCHIVE":
+    case "UNARCHIVE_FAKE_ORDER":
+      return "UNARCHIVE_FAKE_ORDER";
   }
+}
+
+function stampFakeArchive(metadata: Record<string, unknown>, archived: boolean): Record<string, unknown> {
+  const risk = asRecord(metadata.risk);
+  return {
+    ...metadata,
+    fakeOrderArchived: archived,
+    risk: {
+      ...risk,
+      fakeOrderArchived: archived,
+    },
+  };
+}
+
+type RiskMutationResult = {
+  found: boolean;
+  orderId: string;
+  isSpam: boolean;
+  riskScore: number;
+  riskLevel: RiskLevel;
+  riskDecision: RiskDisposition;
+  leadSignalDispatched: boolean;
+  rejectedCode?: "NOT_SPAM";
+  fakeOrderArchived?: boolean;
+};
+
+function notSpamArchiveResult(orderId: string): RiskMutationResult {
+  return {
+    found: true,
+    orderId,
+    isSpam: false,
+    riskScore: 0,
+    riskLevel: "LOW",
+    riskDecision: "ALLOW",
+    leadSignalDispatched: false,
+    rejectedCode: "NOT_SPAM",
+    fakeOrderArchived: false,
+  };
 }
 
 export async function findOrderInDb(orderId: string): Promise<Record<string, unknown> | null> {
@@ -311,15 +379,8 @@ export async function mutateOrderRiskDisposition(params: {
   actor: string;
   demoMode?: boolean;
   metaOptions?: MetaDispatchOptions;
-}): Promise<{
-  found: boolean;
-  orderId: string;
-  isSpam: boolean;
-  riskScore: number;
-  riskLevel: RiskLevel;
-  riskDecision: RiskDisposition;
-  leadSignalDispatched: boolean;
-}> {
+  skipAdLead?: boolean;
+}): Promise<RiskMutationResult> {
   const canonicalAction = normalizeMutationAction(params.action);
   const useDemo = Boolean(params.demoMode || isServerDemoMode());
 
@@ -339,6 +400,32 @@ export async function mutateOrderRiskDisposition(params: {
     const mockKey = String(mock.orderId || mock.id || params.orderId);
     const prevOverride = demoRiskOverrides.get(mockKey);
     const prevScore = Number(prevOverride?.riskScore ?? (mock as any).riskScore ?? (mock as any).risk_score ?? 0);
+    if (canonicalAction === "ARCHIVE_FAKE_ORDER" || canonicalAction === "UNARCHIVE_FAKE_ORDER") {
+      const wasSpam = extractRowIsSpam({ ...mock, order_id: mockKey, ...(prevOverride ?? {}) } as Record<string, unknown>);
+      if (!wasSpam) return notSpamArchiveResult(mockKey);
+      const nextArchived = canonicalAction === "ARCHIVE_FAKE_ORDER";
+      const keptLevel = (prevOverride?.riskLevel ??
+        normalizeRiskLevel((mock as any).riskLevel ?? (mock as any).risk_level, prevScore)) as RiskLevel;
+      const keptDecision = (prevOverride?.riskDecision ?? "SPAM") as RiskDisposition;
+      demoRiskOverrides.set(mockKey, {
+        ...prevOverride,
+        isSpam: true,
+        riskScore: prevScore,
+        riskLevel: keptLevel,
+        riskDecision: keptDecision,
+        fakeOrderArchived: nextArchived,
+      });
+      return {
+        found: true,
+        orderId: mockKey,
+        isSpam: true,
+        riskScore: prevScore,
+        riskLevel: keptLevel,
+        riskDecision: keptDecision,
+        leadSignalDispatched: false,
+        fakeOrderArchived: nextArchived,
+      };
+    }
     const nextIsSpam = canonicalAction === "MOVE_TO_SPAMS" || canonicalAction === "BLOCK_SENDER";
     const nextScore =
       canonicalAction === "TRUST_SENDER"
@@ -393,6 +480,34 @@ export async function mutateOrderRiskDisposition(params: {
         leadSignalDispatched: false,
       };
     }
+    if (canonicalAction === "ARCHIVE_FAKE_ORDER" || canonicalAction === "UNARCHIVE_FAKE_ORDER") {
+      const wasSpam = extractRowIsSpam(fbTarget as unknown as Record<string, unknown>);
+      if (!wasSpam) return notSpamArchiveResult(fbTarget.orderNumber || fbTarget.id);
+      const nextArchived = canonicalAction === "ARCHIVE_FAKE_ORDER";
+      const meta = stampFakeArchive(asRecord((fbTarget as any).metadata), nextArchived);
+      (fbTarget as any).isSpam = true;
+      (fbTarget as any).is_spam = true;
+      (fbTarget as any).fakeOrderArchived = nextArchived;
+      (fbTarget as any).metadata = meta;
+      saveAllFallbackOrders(fbAll);
+      const keptScore = Number((fbTarget as any).riskScore ?? (fbTarget as any).risk_score ?? 0) || 0;
+      const keptLevel = normalizeRiskLevel((fbTarget as any).riskLevel ?? (fbTarget as any).risk_level, keptScore);
+      const keptDecision = normalizeRiskDisposition(
+        (fbTarget as any).riskDecision ?? (fbTarget as any).risk_decision,
+        true,
+        keptScore,
+      );
+      return {
+        found: true,
+        orderId: fbTarget.orderNumber || fbTarget.id,
+        isSpam: true,
+        riskScore: keptScore,
+        riskLevel: keptLevel,
+        riskDecision: keptDecision,
+        leadSignalDispatched: false,
+        fakeOrderArchived: nextArchived,
+      };
+    }
     const nextIsSpam = canonicalAction === "MOVE_TO_SPAMS" || canonicalAction === "BLOCK_SENDER";
     const nextScore = canonicalAction === "BLOCK_SENDER" ? 95 : nextIsSpam ? 50 : 0;
     const nextLevel: RiskLevel = canonicalAction === "BLOCK_SENDER" ? "CRITICAL" : nextIsSpam ? "MEDIUM" : "LOW";
@@ -417,6 +532,43 @@ export async function mutateOrderRiskDisposition(params: {
   const wasSpam = extractRowIsSpam(dbRow);
   const prevScore = Number(dbRow.risk_score ?? 0) || 0;
   const prevReasons = parseStringArray(dbRow.risk_reasons);
+  if (canonicalAction === "ARCHIVE_FAKE_ORDER" || canonicalAction === "UNARCHIVE_FAKE_ORDER") {
+    const canonicalOrderNumber = String(dbRow.order_id ?? dbRow.order_number ?? params.orderId).trim();
+    if (!wasSpam) return notSpamArchiveResult(canonicalOrderNumber);
+    const nextArchived = canonicalAction === "ARCHIVE_FAKE_ORDER";
+    const nowIso = new Date().toISOString();
+    const db = getDatabaseClient() as any;
+    const nextMetadata = stampFakeArchive(asRecord(dbRow.metadata), nextArchived);
+    const keptLevel = normalizeRiskLevel(dbRow.risk_level, prevScore);
+    const keptDecision = normalizeRiskDisposition(dbRow.risk_decision, true, prevScore);
+    const primaryPatch: Record<string, unknown> = {
+      is_spam: true,
+      risk_score: prevScore,
+      risk_level: keptLevel,
+      risk_decision: keptDecision,
+      metadata: nextMetadata,
+      updated_at: nowIso,
+    };
+    const targetRowId = String(dbRow.id ?? "");
+    const updRes = targetRowId
+      ? await db.from("orders").update(primaryPatch).eq("id", targetRowId)
+      : await db.from("orders").update(primaryPatch).eq("order_id", canonicalOrderNumber);
+    if (updRes?.error) {
+      const { is_spam: _omitSpam, ...legacyPatch } = primaryPatch;
+      if (targetRowId) await db.from("orders").update(legacyPatch).eq("id", targetRowId);
+      else await db.from("orders").update(legacyPatch).eq("order_id", canonicalOrderNumber);
+    }
+    return {
+      found: true,
+      orderId: canonicalOrderNumber,
+      isSpam: true,
+      riskScore: prevScore,
+      riskLevel: keptLevel,
+      riskDecision: keptDecision,
+      leadSignalDispatched: false,
+      fakeOrderArchived: nextArchived,
+    };
+  }
   const nextIsSpam = canonicalAction === "MOVE_TO_SPAMS" || canonicalAction === "BLOCK_SENDER";
 
   let nextScore = prevScore;
@@ -553,7 +705,7 @@ export async function mutateOrderRiskDisposition(params: {
 
   // Rescue deferred Meta CAPI `Lead` signal when moving an order OUT of Spams into Orders Management
   let leadSignalDispatched = false;
-  if (wasSpam && !nextIsSpam) {
+  if (wasSpam && !nextIsSpam && !params.skipAdLead) {
     try {
       const metaAttribution = asRecord(meta.attribution);
       const leadRes = await onOrderCreatedMetaCapi(
@@ -651,14 +803,75 @@ function buildDeterministicDirectVerdict(item: SpamQuarantineItem): string {
   return `القرار: طلب طبيعي منخفض الخطورة (${item.riskScore}/100) — السبب: سلوك التصفح والملء بشري وسليم — التوصية: معالجة الطلبية بشكل اعتيادي.`;
 }
 
+const AD_CLICK_KEY = /^(ttclid|ttp|fbclid|fbc|fbp|fb_?campaign_?id|fb_?adset_?id|fb_?ad_?id|campaign_?id|utm_campaign)$/i;
+
+export function redactAdClickIds<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((entry) => redactAdClickIds(entry)) as T;
+  if (!value || typeof value !== "object") return value;
+  const next: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (AD_CLICK_KEY.test(key)) continue;
+    next[key] = redactAdClickIds(entry);
+  }
+  return next as T;
+}
+
+export function buildDirectAiVerdictUserPayload(
+  item: SpamQuarantineItem,
+  options?: { omitAdClickIds?: boolean },
+): Record<string, unknown> {
+  const payload = {
+    orderId: item.orderId,
+    customerName: item.customerName,
+    phone: item.phone,
+    wilaya: item.wilaya,
+    totalDzd: item.totalDzd,
+    riskScore: item.riskScore,
+    riskLevel: item.riskLevel,
+    riskReasons: item.riskReasons,
+    wilayaDeliveryRatePct: item.wilayaDeliveryRate,
+    behavioralSignals: item.behavioralSignals,
+  };
+  return options?.omitAdClickIds ? redactAdClickIds(payload) : payload;
+}
+
+export function deriveSpamAiJudgment(item: Pick<SpamQuarantineItem, "riskScore" | "riskDecision">, verdict: string): SpamAiJudgment {
+  if (item.riskScore >= 75 || item.riskDecision === "BLOCK" || /سبام مؤكد|حظر الرقم/.test(verdict)) return "SPAM";
+  if (item.riskScore >= 40 || item.riskDecision === "SPAM" || /مشبوه/.test(verdict)) return "SUSPICIOUS";
+  return "ALLOW";
+}
+
+export function deriveSpamAiReport(item: SpamQuarantineItem, verdict: string): SpamAiReport {
+  const reason = verdict.match(/السبب:\s*(.+?)(?:\s+—|$)/)?.[1]?.trim();
+  const recommendation = verdict.match(/التوصية:\s*(.+)$/)?.[1]?.trim();
+  const summary = verdict.match(/القرار:\s*(.+?)(?:\s+\(|\s+—|$)/)?.[1]?.trim() || verdict;
+  return {
+    summary,
+    reasons: reason ? [reason] : item.riskReasons.slice(0, 3),
+    recommendation: recommendation || "راجع الطلبية قبل أي إجراء.",
+  };
+}
+
+export type DirectAiVerdictResult = {
+  found: boolean;
+  orderId: string;
+  verdict: string;
+  notSpam?: boolean;
+  judgment?: SpamAiJudgment;
+  report?: SpamAiReport;
+};
+
 export async function generateDirectAiRiskVerdict(params: {
   orderId: string;
   demoMode?: boolean;
   fetchImpl?: typeof fetch;
-}): Promise<{ found: boolean; orderId: string; verdict: string }> {
+  requireSpam?: boolean;
+  omitAdClickIds?: boolean;
+}): Promise<DirectAiVerdictResult> {
   const useDemo = Boolean(params.demoMode || isServerDemoMode());
 
   let targetItem: SpamQuarantineItem | null = null;
+  let rowIsSpam = false;
   let dbRowId: string | null = null;
   let existingMetadata: Record<string, unknown> = {};
 
@@ -667,16 +880,20 @@ export async function generateDirectAiRiskVerdict(params: {
     if (!mock) return { found: false, orderId: params.orderId, verdict: "" };
     const mockKey = String(mock.orderId || mock.id || params.orderId);
     const override = demoRiskOverrides.get(mockKey);
-    targetItem = mapDbRowToSpamItem({ ...mock, order_id: mockKey, ...(override ?? {}) });
+    const merged = { ...mock, order_id: mockKey, ...(override ?? {}) } as Record<string, unknown>;
+    rowIsSpam = extractRowIsSpam(merged);
+    targetItem = mapDbRowToSpamItem(merged);
   } else {
     const dbRow = await findOrderInDb(params.orderId);
     if (dbRow) {
       dbRowId = typeof dbRow.id === "string" ? dbRow.id : null;
       existingMetadata = asRecord(dbRow.metadata);
+      rowIsSpam = extractRowIsSpam(dbRow);
       targetItem = mapDbRowToSpamItem(dbRow);
     } else {
       const fb = getStoredFallbackOrders().find((o) => o.id === params.orderId || o.orderNumber === params.orderId);
       if (fb) {
+        rowIsSpam = extractRowIsSpam(fb as unknown as Record<string, unknown>);
         targetItem = mapDbRowToSpamItem(fb as unknown as Record<string, unknown>);
       }
     }
@@ -684,6 +901,10 @@ export async function generateDirectAiRiskVerdict(params: {
 
   if (!targetItem) {
     return { found: false, orderId: params.orderId, verdict: "" };
+  }
+
+  if (params.requireSpam && !rowIsSpam) {
+    return { found: true, orderId: targetItem.orderId, verdict: "", notSpam: true };
   }
 
   const fallbackVerdict = buildDeterministicDirectVerdict(targetItem);
@@ -710,18 +931,9 @@ export async function generateDirectAiRiskVerdict(params: {
       "القرار: [التصنيف المختصر] (الدرجة/100) — السبب: [السبب الحاسم باختصار] — التوصية: [الإجراء المباشر للأدمين].",
     ].join("\n");
 
-    const userPrompt = JSON.stringify({
-      orderId: targetItem.orderId,
-      customerName: targetItem.customerName,
-      phone: targetItem.phone,
-      wilaya: targetItem.wilaya,
-      totalDzd: targetItem.totalDzd,
-      riskScore: targetItem.riskScore,
-      riskLevel: targetItem.riskLevel,
-      riskReasons: targetItem.riskReasons,
-      wilayaDeliveryRatePct: targetItem.wilayaDeliveryRate,
-      behavioralSignals: targetItem.behavioralSignals,
-    });
+    const userPrompt = JSON.stringify(
+      buildDirectAiVerdictUserPayload(targetItem, { omitAdClickIds: params.omitAdClickIds }),
+    );
 
     const fetchFn = params.fetchImpl ?? globalThis.fetch;
     for (const model of GEMINI_VERDICT_MODELS) {
@@ -764,12 +976,17 @@ export async function generateDirectAiRiskVerdict(params: {
     }
   }
 
+  const judgment = deriveSpamAiJudgment(targetItem, finalVerdict);
+  const report = deriveSpamAiReport(targetItem, finalVerdict);
+
   // Persist verdict
   if (useDemo) {
     const prev = demoRiskOverrides.get(targetItem.orderId) ?? {};
     demoRiskOverrides.set(targetItem.orderId, {
       ...prev,
       aiRiskVerdict: finalVerdict,
+      aiJudgment: judgment,
+      aiReport: report,
     });
   } else if (isDatabaseConfigured()) {
     try {
@@ -780,6 +997,8 @@ export async function generateDirectAiRiskVerdict(params: {
         risk: {
           ...asRecord(existingMetadata.risk),
           aiRiskVerdict: finalVerdict,
+          aiJudgment: judgment,
+          aiReport: report,
         },
       };
       const upd = dbRowId
@@ -807,6 +1026,8 @@ export async function generateDirectAiRiskVerdict(params: {
     found: true,
     orderId: targetItem.orderId,
     verdict: finalVerdict,
+    judgment,
+    report,
   };
 }
 

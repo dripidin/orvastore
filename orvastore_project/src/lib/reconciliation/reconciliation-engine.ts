@@ -18,6 +18,7 @@ import { getReturnFeesByWilayaMap } from "@/lib/geo/coverage";
 import { notifyOrderLifecycleStatusChange } from "@/lib/integrations/order-lifecycle-signals";
 import { getStoredFallbackOrders, saveAllFallbackOrders } from "@/lib/orders-store";
 import { normalizeOrvaOrder, type OrvaOrder } from "@/lib/orva-api";
+import { isFakeOrderArchived, isQuarantinedOrder } from "@/lib/risk/order-list-visibility";
 
 import type { ParsedCourierFileResult, ParsedCourierRow } from "./excel-parser";
 
@@ -457,7 +458,7 @@ export async function loadAllStoreOrdersForReconciliation(): Promise<OrvaOrder[]
     }
   }
 
-  return out;
+  return out.filter((order) => !isFakeOrderArchived(order.raw) && !isQuarantinedOrder(order.raw));
 }
 
 export async function listStoredAiFiles(): Promise<StoredAiFileRecord[]> {

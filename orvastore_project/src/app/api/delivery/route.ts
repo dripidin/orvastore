@@ -14,6 +14,7 @@ import {
 } from "@/lib/couriers/delivery-reconciliation";
 import { cleanAlgerianPhone, ECOTRACK_STATUS_MAP_AR, getEcoTrackClient } from "@/lib/couriers/ecotrack-client";
 import { applyOrEquals, getDatabaseClient } from "@/lib/db";
+import { isFakeOrderArchived, isQuarantinedOrder } from "@/lib/risk/order-list-visibility";
 import { mapCourierStatusRich } from "@/lib/delivery/courier-status-mapper";
 import { computeCourierStatusBridgeUpdate } from "@/lib/delivery/status-bridge";
 import { getDeliveryOffices, normalizeCommuneKey } from "@/lib/delivery-offices";
@@ -1101,7 +1102,8 @@ export async function GET(request: NextRequest) {
             row.is_spam === 1 ||
             metaRiskObj.isSpam === true ||
             String(row.risk_decision || "").toUpperCase() === "SPAM" ||
-            String(row.risk_decision || "").toUpperCase() === "BLOCK";
+            String(row.risk_decision || "").toUpperCase() === "BLOCK" ||
+            String(row.risk_decision || metaRiskObj.decision || "").toUpperCase() === "QUARANTINE";
           const resolvedRiskReasons = Array.isArray(row.risk_reasons)
             ? row.risk_reasons
             : Array.isArray(metaRiskObj.reasons)
@@ -1259,14 +1261,15 @@ export async function GET(request: NextRequest) {
         order.metadata && typeof order.metadata === "object" ? (order.metadata as Record<string, unknown>) : {};
       return Boolean(order.conversionArchived || meta.conversionArchived);
     };
+    const notFake = combinedOrders.filter((order) => !isFakeOrderArchived(order));
     const scopedOrders =
       scope === "all"
-        ? combinedOrders
+        ? notFake.filter((order) => !isQuarantinedOrder(order))
         : scope === "converted"
-          ? combinedOrders.filter((o) => isArchived(o))
+          ? notFake.filter((order) => isArchived(order) && !isQuarantinedOrder(order))
           : scope === "spams"
-            ? combinedOrders.filter((o) => Boolean(o.is_spam || o.isSpam))
-            : combinedOrders.filter((o) => !o.is_spam && !o.isSpam && !isArchived(o));
+            ? notFake.filter((order) => isQuarantinedOrder(order))
+            : notFake.filter((order) => !isQuarantinedOrder(order) && !isArchived(order));
 
     return NextResponse.json({
       success: true,
