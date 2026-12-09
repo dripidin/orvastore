@@ -74,13 +74,36 @@ async function runTests() {
         showFeatures: true,
         showBenefits: true,
         galleryStudioBackground: "pure_white",
+        showCommuneOfficeNotice: false,
+        showTitleBadge: false,
+        showTitleRating: false,
+        showTitleSubtitle: false,
+        showTitlePriceBox: false,
+        showTitleTrustStrip: false,
+        showTitleQuickCta: false,
         updatedAt: new Date().toISOString(),
       },
     },
     "p1",
   );
   assert.equal(normalizedLayout.galleryStudioBackground, "pure_white");
-  console.log("  [PASS] 03. Layout config preserves pure_white studio background mode");
+  assert.equal(normalizedLayout.showCommuneOfficeNotice, false);
+  assert.equal(normalizedLayout.showTitleBadge, false);
+  assert.equal(normalizedLayout.showTitleRating, false);
+  assert.equal(normalizedLayout.showTitleSubtitle, false);
+  assert.equal(normalizedLayout.showTitlePriceBox, false);
+  assert.equal(normalizedLayout.showTitleTrustStrip, false);
+  assert.equal(normalizedLayout.showTitleQuickCta, false);
+
+  const defaultLayout = normalizeProductPageLayout(undefined, "p1");
+  assert.equal(defaultLayout.showCommuneOfficeNotice, true);
+  assert.equal(defaultLayout.showTitleBadge, true);
+  assert.equal(defaultLayout.showTitleRating, true);
+  assert.equal(defaultLayout.showTitleSubtitle, true);
+  assert.equal(defaultLayout.showTitlePriceBox, true);
+  assert.equal(defaultLayout.showTitleTrustStrip, true);
+  assert.equal(defaultLayout.showTitleQuickCta, true);
+  console.log("  [PASS] 03. Layout config preserves pure_white studio mode, delivery notice & header element toggles");
 
   // 4. AI Image Studio angle suggestions & custom idea prompt composition
   const angles = buildDeterministicStudioAngles({

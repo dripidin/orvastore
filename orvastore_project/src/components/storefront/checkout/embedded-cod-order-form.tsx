@@ -145,6 +145,7 @@ export interface EmbeddedCodOrderFormProps {
   selectedVariantId?: string;
   selectedVariantLabel?: string;
   variantFreeShippingOverride?: boolean;
+  showCommuneOfficeNotice?: boolean;
   onOrderSuccess?: (result: { orderNumber: string }) => void;
   className?: string;
 }
@@ -164,6 +165,7 @@ export function EmbeddedCodOrderForm({
   selectedVariantId,
   selectedVariantLabel,
   variantFreeShippingOverride = false,
+  showCommuneOfficeNotice = true,
   onOrderSuccess,
   className = "",
 }: EmbeddedCodOrderFormProps) {
@@ -819,15 +821,17 @@ export function EmbeddedCodOrderForm({
         </div>
 
         {/* Illustrator-Style Visual Notice for Selected Commune Office Availability */}
-        <CommuneOfficeStatusBanner
-          communeName={communeName}
-          wilayaName={currentWilaya.nameAr}
-          communeHasOffice={communeHasOffice}
-          status={deliveryOffices.status}
-          offices={deliveryOffices.offices}
-          selectedDeliveryType={deliveryType}
-          onSelectDeliveryType={handleDeliveryTypeToggle}
-        />
+        {showCommuneOfficeNotice && (
+          <CommuneOfficeStatusBanner
+            communeName={communeName}
+            wilayaName={currentWilaya.nameAr}
+            communeHasOffice={communeHasOffice}
+            status={deliveryOffices.status}
+            offices={deliveryOffices.offices}
+            selectedDeliveryType={deliveryType}
+            onSelectDeliveryType={handleDeliveryTypeToggle}
+          />
+        )}
 
         {/* 4. Delivery Mode Toggle: Domicile vs Stop-Desk (Illustrator Cards) */}
         <fieldset className="space-y-2.5 pt-1">

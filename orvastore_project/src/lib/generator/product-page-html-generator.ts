@@ -132,13 +132,17 @@ export function generateProductPageHtml(options: GeneratorOptions): string {
   // Section builders
   const renderTitleSection = () => `
     <div class="product-title-block" style="margin-bottom:16px;">
-        <span class="pack-badge-simple">${safeSubtitle}</span>
+        ${layoutConfig.showTitleSubtitle !== false ? `<span class="pack-badge-simple">${safeSubtitle}</span>` : ""}
         <h1 class="hero-main-title" style="margin-top:8px; font-size:24px; font-weight:800; color:#fff;">${safeTitle}</h1>
-        <div class="price-display-banner" style="margin-top:10px; display:flex; align-items:baseline; gap:12px;">
+        ${
+          layoutConfig.showTitlePriceBox !== false
+            ? `<div class="price-display-banner" style="margin-top:10px; display:flex; align-items:baseline; gap:12px;">
             <span class="price-num" style="font-size:26px; font-weight:800; color:#d4a373;">${formatPriceDzd(sellingPrice)}</span>
             <span class="price-old" style="font-size:15px; color:#888; text-decoration:line-through;">${formatPriceDzd(comparePrice)}</span>
             <span style="font-size:11px; padding:2px 6px; border-radius:4px; background:#38271d; color:#e09f67; font-weight:700;">توفير كبير</span>
-        </div>
+        </div>`
+            : ""
+        }
     </div>`;
 
   const resolveImageSrc = (src: string): string => {

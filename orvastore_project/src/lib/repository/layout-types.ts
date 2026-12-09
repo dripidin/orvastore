@@ -175,6 +175,13 @@ export interface ProductPageLayoutConfig {
   showPromoBanner?: boolean;
   showReviews?: boolean;
   showFaq?: boolean;
+  showCommuneOfficeNotice?: boolean;
+  showTitleBadge?: boolean;
+  showTitleRating?: boolean;
+  showTitleSubtitle?: boolean;
+  showTitlePriceBox?: boolean;
+  showTitleTrustStrip?: boolean;
+  showTitleQuickCta?: boolean;
   galleryStudioBackground?: "default" | "pure_white";
   landingBlocks?: LandingRichBlock[];
   reviews?: ProductReviewItem[];
@@ -229,6 +236,13 @@ export function createDefaultLayoutConfig(productId = "global_default"): Product
     showPromoBanner: true,
     showReviews: true,
     showFaq: true,
+    showCommuneOfficeNotice: true,
+    showTitleBadge: true,
+    showTitleRating: true,
+    showTitleSubtitle: true,
+    showTitlePriceBox: true,
+    showTitleTrustStrip: true,
+    showTitleQuickCta: true,
     galleryStudioBackground: "default",
     landingBlocks: [],
     reviews: [],
@@ -341,6 +355,13 @@ export function normalizeProductPageLayout(
     showPromoBanner: raw.showPromoBanner !== false,
     showReviews: raw.showReviews !== false,
     showFaq: raw.showFaq !== false,
+    showCommuneOfficeNotice: raw.showCommuneOfficeNotice !== false,
+    showTitleBadge: raw.showTitleBadge !== false,
+    showTitleRating: raw.showTitleRating !== false,
+    showTitleSubtitle: raw.showTitleSubtitle !== false,
+    showTitlePriceBox: raw.showTitlePriceBox !== false,
+    showTitleTrustStrip: raw.showTitleTrustStrip !== false,
+    showTitleQuickCta: raw.showTitleQuickCta !== false,
     galleryStudioBackground: raw.galleryStudioBackground === "pure_white" ? "pure_white" : "default",
     landingBlocks: sanitizeBlockList(raw.landingBlocks),
     reviews: Array.isArray(raw.reviews) ? raw.reviews.slice(0, 20) : [],

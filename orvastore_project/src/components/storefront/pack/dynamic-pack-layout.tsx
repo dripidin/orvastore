@@ -181,62 +181,75 @@ export function DynamicPackLayout({
     />
   );
 
+  const showTitleBadge = layoutConfig.showTitleBadge !== false;
+  const showTitleRating = layoutConfig.showTitleRating !== false;
+  const showTitleSubtitle = layoutConfig.showTitleSubtitle !== false;
+  const showTitlePriceBox = layoutConfig.showTitlePriceBox !== false;
+  const showTitleTrustStrip = layoutConfig.showTitleTrustStrip !== false;
+  const showTitleQuickCta = layoutConfig.showTitleQuickCta !== false;
+
   const renderTitleCard = () => (
     <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-sm space-y-5 text-right">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-800 border border-amber-200/80 rounded-full px-3 py-1 text-xs font-bold shadow-2xs">
-          {pack.badgeAr}
-        </span>
-        {pack.reviewsCount > 0 && (
-          <div className="flex items-center gap-1.5 text-xs text-slate-500">
-            <div className="flex text-amber-500">
-              {[...Array(5)].map((_, i) => (
-                <Star key={i} className="size-4 fill-amber-500 text-amber-500" />
-              ))}
+      {(showTitleBadge || (showTitleRating && pack.reviewsCount > 0)) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {showTitleBadge && (
+            <span className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-800 border border-amber-200/80 rounded-full px-3 py-1 text-xs font-bold shadow-2xs">
+              {pack.badgeAr}
+            </span>
+          )}
+          {showTitleRating && pack.reviewsCount > 0 && (
+            <div className="flex items-center gap-1.5 text-xs text-slate-500">
+              <div className="flex text-amber-500">
+                {[...Array(5)].map((_, i) => (
+                  <Star key={i} className="size-4 fill-amber-500 text-amber-500" />
+                ))}
+              </div>
+              <span className="font-bold text-slate-900 font-mono">{pack.rating} / 5</span>
+              <span>({pack.reviewsCount} تقييم زبون حقيقي)</span>
             </div>
-            <span className="font-bold text-slate-900 font-mono">{pack.rating} / 5</span>
-            <span>({pack.reviewsCount} تقييم زبون حقيقي)</span>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-900 leading-tight">{pack.nameAr}</h1>
 
-      <p className="text-sm sm:text-base text-slate-600 leading-relaxed">{pack.subtitleAr}</p>
+      {showTitleSubtitle && <p className="text-sm sm:text-base text-slate-600 leading-relaxed">{pack.subtitleAr}</p>}
 
       {/* Sleek Pricing Section */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-baseline gap-3">
-          <span className="text-2xl sm:text-3xl font-black text-amber-600 font-mono">
-            {new Intl.NumberFormat("fr-DZ").format(activePriceDzd)} د.ج
-          </span>
-          {hasDiscount && activeOrigPriceDzd && (
-            <>
-              <span className="text-sm line-through text-slate-400 font-mono">
-                {new Intl.NumberFormat("fr-DZ").format(activeOrigPriceDzd)} د.ج
-              </span>
-              <span className="text-[10px] bg-red-50 text-red-700 border border-red-200 px-2 py-0.5 rounded font-bold">
-                توفير {new Intl.NumberFormat("fr-DZ").format(activeSavingsDzd)} د.ج
-              </span>
-            </>
-          )}
+      {showTitlePriceBox && (
+        <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-baseline gap-3">
+            <span className="text-2xl sm:text-3xl font-black text-amber-600 font-mono">
+              {new Intl.NumberFormat("fr-DZ").format(activePriceDzd)} د.ج
+            </span>
+            {hasDiscount && activeOrigPriceDzd && (
+              <>
+                <span className="text-sm line-through text-slate-400 font-mono">
+                  {new Intl.NumberFormat("fr-DZ").format(activeOrigPriceDzd)} د.ج
+                </span>
+                <span className="text-[10px] bg-red-50 text-red-700 border border-red-200 px-2 py-0.5 rounded font-bold">
+                  توفير {new Intl.NumberFormat("fr-DZ").format(activeSavingsDzd)} د.ج
+                </span>
+              </>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {shippingBadgeAr && (
+              <div className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1 font-bold text-xs text-emerald-800">
+                <Truck className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>{shippingBadgeAr}</span>
+              </div>
+            )}
+            {showOutOfStock ? (
+              <div className="text-xs text-white font-bold bg-slate-900 px-3 py-1 rounded-lg">نفدت الكمية مؤقتاً</div>
+            ) : (
+              <div className="text-xs text-amber-800 font-medium bg-amber-100 border border-amber-300 px-3 py-1 rounded-lg">
+                الدفع عند الاستلام
+              </div>
+            )}
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {shippingBadgeAr && (
-            <div className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1 font-bold text-xs text-emerald-800">
-              <Truck className="size-3.5 shrink-0" aria-hidden="true" />
-              <span>{shippingBadgeAr}</span>
-            </div>
-          )}
-          {showOutOfStock ? (
-            <div className="text-xs text-white font-bold bg-slate-900 px-3 py-1 rounded-lg">نفدت الكمية مؤقتاً</div>
-          ) : (
-            <div className="text-xs text-amber-800 font-medium bg-amber-100 border border-amber-300 px-3 py-1 rounded-lg">
-              الدفع عند الاستلام
-            </div>
-          )}
-        </div>
-      </div>
+      )}
 
       {/* Interactive Variants, Bundle Offers & Options */}
       <VariantOfferPicker
@@ -264,35 +277,39 @@ export function DynamicPackLayout({
       )}
 
       {/* High-Contrast Reassurance Mini Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t border-slate-200 text-xs">
-        <div className="flex min-w-0 items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
-          <ShieldCheck className="size-4 text-emerald-600 shrink-0" />
-          <div className="min-w-0">
-            <div className="font-bold text-slate-900">المعاينة قبل الدفع</div>
-            <div className="text-slate-500 text-[10px]">افحص محتوى الطرد يداً بيد</div>
+      {showTitleTrustStrip && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t border-slate-200 text-xs">
+          <div className="flex min-w-0 items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <ShieldCheck className="size-4 text-emerald-600 shrink-0" />
+            <div className="min-w-0">
+              <div className="font-bold text-slate-900">المعاينة قبل الدفع</div>
+              <div className="text-slate-500 text-[10px]">افحص محتوى الطرد يداً بيد</div>
+            </div>
+          </div>
+          <div className="flex min-w-0 items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <Truck className="size-4 text-amber-600 shrink-0" />
+            <div className="min-w-0">
+              <div className="font-bold text-slate-900">توصيل سريع لجميع الولايات</div>
+              <div className="text-slate-500 text-[10px]">خلال 24 إلى 48 ساعة</div>
+            </div>
           </div>
         </div>
-        <div className="flex min-w-0 items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
-          <Truck className="size-4 text-amber-600 shrink-0" />
-          <div className="min-w-0">
-            <div className="font-bold text-slate-900">توصيل سريع لجميع الولايات</div>
-            <div className="text-slate-500 text-[10px]">خلال 24 إلى 48 ساعة</div>
-          </div>
-        </div>
-      </div>
+      )}
 
       {/* Mobile CTA Button */}
-      <div className="pt-2 lg:hidden">
-        <a
-          href="#order-form-container"
-          className="w-full min-w-0 inline-flex flex-wrap items-center justify-center gap-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black text-sm sm:text-base rounded-xl px-4 py-3.5 shadow-md transition active:scale-[0.99] text-center"
-        >
-          <span>اطلب الآن — الدفع عند الاستلام</span>
-          <span className="rounded-lg bg-slate-950/15 px-2 py-0.5 font-mono text-xs font-black whitespace-nowrap">
-            {new Intl.NumberFormat("fr-DZ").format(activePriceDzd)} د.ج
-          </span>
-        </a>
-      </div>
+      {showTitleQuickCta && (
+        <div className="pt-2 lg:hidden">
+          <a
+            href="#order-form-container"
+            className="w-full min-w-0 inline-flex flex-wrap items-center justify-center gap-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black text-sm sm:text-base rounded-xl px-4 py-3.5 shadow-md transition active:scale-[0.99] text-center"
+          >
+            <span>اطلب الآن — الدفع عند الاستلام</span>
+            <span className="rounded-lg bg-slate-950/15 px-2 py-0.5 font-mono text-xs font-black whitespace-nowrap">
+              {new Intl.NumberFormat("fr-DZ").format(activePriceDzd)} د.ج
+            </span>
+          </a>
+        </div>
+      )}
     </div>
   );
 
@@ -335,6 +352,7 @@ export function DynamicPackLayout({
       selectedVariantId={selection.selectedVariantId}
       selectedVariantLabel={selection.selectedVariantLabel}
       variantFreeShippingOverride={selection.variantFreeShippingOverride}
+      showCommuneOfficeNotice={layoutConfig.showCommuneOfficeNotice !== false}
     />
   );
 
@@ -416,8 +434,8 @@ export function DynamicPackLayout({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
             {/* Visual Stage & Details Column */}
             <div className="min-w-0 lg:col-span-7 space-y-6">
-              {renderGallery()}
-              {renderTitleCard()}
+              {isSectionVisible("gallery") && renderGallery()}
+              {isSectionVisible("title") && renderTitleCard()}
             </div>
 
             {/* Sticky Order Form Column */}

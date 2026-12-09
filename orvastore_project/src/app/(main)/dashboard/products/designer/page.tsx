@@ -18,6 +18,7 @@ import {
   LayoutTemplate,
   ListOrdered,
   Loader2,
+  MapPin,
   Monitor,
   Package,
   Phone,
@@ -26,6 +27,7 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Star,
   Tablet,
   Truck,
   Wand2,
@@ -78,6 +80,57 @@ const ALGERIA_WILAYAS = [
   "25 - قسنطينة",
   "31 - وهران",
   "35 - بومرداس",
+];
+
+type DesignerElementToggleKey =
+  | "showCommuneOfficeNotice"
+  | "showTitleBadge"
+  | "showTitleRating"
+  | "showTitleSubtitle"
+  | "showTitlePriceBox"
+  | "showTitleTrustStrip"
+  | "showTitleQuickCta";
+
+const HEADER_AND_DELIVERY_TOGGLES: readonly {
+  key: DesignerElementToggleKey;
+  titleAr: string;
+  descriptionAr: string;
+}[] = [
+  {
+    key: "showCommuneOfficeNotice",
+    titleAr: "إشعار توفر أو عدم توفر مكتب الاستلام في البلدية",
+    descriptionAr: "يظهر أسفل الولاية والبلدية داخل الاستمارة لتنبيه الزبون بمكتب Stop-Desk",
+  },
+  {
+    key: "showTitleBadge",
+    titleAr: "شارة العرض في العنوان",
+    descriptionAr: "الشارة العلوية البارزة أعلى اسم المنتج مثل «باقة متكاملة»",
+  },
+  {
+    key: "showTitleRating",
+    titleAr: "تقييم الزبائن والنجوم",
+    descriptionAr: "عرض النجوم الذهبية ومتوسط التقييم وعدد تقييمات العملاء في العنوان",
+  },
+  {
+    key: "showTitleSubtitle",
+    titleAr: "الوصف الفرعي تحت العنوان",
+    descriptionAr: "السطر التوضيحي الموجز أسفل عنوان المنتج الرئيسي",
+  },
+  {
+    key: "showTitlePriceBox",
+    titleAr: "بطاقة السعر والخصم والتوصيل في العنوان",
+    descriptionAr: "السعر، السعر المشطوب، التوفير، وشارتا التوصيل والدفع عند الاستلام",
+  },
+  {
+    key: "showTitleTrustStrip",
+    titleAr: "بطاقتا المعاينة والتوصيل السريع",
+    descriptionAr: "بطاقتا «المعاينة قبل الدفع» و«توصيل سريع لجميع الولايات» أسفل السعر",
+  },
+  {
+    key: "showTitleQuickCta",
+    titleAr: "زر «اطلب الآن» السريع تحت العنوان",
+    descriptionAr: "الزر البرتقالي للانتقال السريع نحو استمارة الطلب",
+  },
 ];
 
 export default function ProductPageDesigner() {
@@ -763,6 +816,30 @@ export default function ProductPageDesigner() {
                   />
                 </div>
 
+                {/* Header Elements & Delivery Availability Notice Toggles */}
+                <div className="border-t pt-3 space-y-2.5">
+                  <div className="text-xs font-bold text-foreground">إشعار التوصيل ومكونات عنوان المنتج:</div>
+                  {HEADER_AND_DELIVERY_TOGGLES.map((toggle) => (
+                    <div
+                      key={toggle.key}
+                      className="flex items-center justify-between gap-2 p-2 rounded-lg bg-muted/20 border text-xs"
+                    >
+                      <Label htmlFor={`designer-toggle-${toggle.key}`} className="block cursor-pointer space-y-0.5">
+                        <span className="block font-medium">{toggle.titleAr}</span>
+                        <span className="block text-[10px] font-normal text-muted-foreground">
+                          {toggle.descriptionAr}
+                        </span>
+                      </Label>
+                      <Switch
+                        id={`designer-toggle-${toggle.key}`}
+                        aria-label={toggle.titleAr}
+                        checked={currentConfig[toggle.key] !== false}
+                        onCheckedChange={(val) => setCurrentConfig((prev) => ({ ...prev, [toggle.key]: Boolean(val) }))}
+                      />
+                    </div>
+                  ))}
+                </div>
+
                 {/* Checkout Protection Notice */}
                 <div className="bg-emerald-500/10 border border-emerald-500/30 p-2.5 rounded-lg flex items-start gap-2 text-xs text-emerald-900 dark:text-emerald-300">
                   <ShieldCheck className="h-4 w-4 flex-shrink-0 mt-0.5 text-emerald-600" />
@@ -855,7 +932,7 @@ export default function ProductPageDesigner() {
                     <div className="col-span-6 min-w-0 space-y-3">
                       {isSectionVisible("gallery") &&
                         renderGallerySection(selectedProduct, currentConfig.galleryStudioBackground)}
-                      {isSectionVisible("title") && renderTitleSection(selectedProduct)}
+                      {isSectionVisible("title") && renderTitleSection(selectedProduct, currentConfig)}
                       {isSectionVisible("subtitle") && renderSubtitleSection(selectedProduct)}
                       {isSectionVisible("description") && renderDescriptionSection(selectedProduct)}
                     </div>
@@ -873,6 +950,7 @@ export default function ProductPageDesigner() {
                         demoDeliveryType,
                         setDemoDeliveryType,
                         handleDemoSubmit,
+                        currentConfig,
                       )}
                     </div>
                   </div>
@@ -895,7 +973,11 @@ export default function ProductPageDesigner() {
 
                     switch (secId) {
                       case "title":
-                        return <React.Fragment key={secId}>{renderTitleSection(selectedProduct)}</React.Fragment>;
+                        return (
+                          <React.Fragment key={secId}>
+                            {renderTitleSection(selectedProduct, currentConfig)}
+                          </React.Fragment>
+                        );
                       case "subtitle":
                         return <React.Fragment key={secId}>{renderSubtitleSection(selectedProduct)}</React.Fragment>;
                       case "gallery":
@@ -918,6 +1000,7 @@ export default function ProductPageDesigner() {
                               demoDeliveryType,
                               setDemoDeliveryType,
                               handleDemoSubmit,
+                              currentConfig,
                             )}
                           </React.Fragment>
                         );
@@ -969,22 +1052,91 @@ export default function ProductPageDesigner() {
 
 // ── Render Helpers for Storefront Preview Sections ──────────────────────────
 
-function renderTitleSection(product: Product | null) {
+function renderTitleSection(product: Product | null, config?: ProductPageLayoutConfig) {
   if (!product) return null;
+  const showBadge = config?.showTitleBadge !== false;
+  const showRating = config?.showTitleRating !== false;
+  const showSubtitle = config?.showTitleSubtitle !== false;
+  const showPriceBox = config?.showTitlePriceBox !== false;
+  const showTrustStrip = config?.showTitleTrustStrip !== false;
+  const showQuickCta = config?.showTitleQuickCta !== false;
+
   return (
-    <div className="p-3 bg-white rounded-xl border border-slate-200 shadow-xs">
+    <div className="p-3.5 bg-white rounded-2xl border border-slate-200 shadow-xs space-y-2.5 text-right">
+      {(showBadge || showRating) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {showBadge && (
+            <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+              باقة متكاملة
+            </span>
+          )}
+          {showRating && (
+            <div className="flex items-center gap-1 text-[10px] text-slate-500">
+              <div className="flex text-amber-500">
+                {[0, 1, 2, 3, 4].map((idx) => (
+                  <Star key={idx} className="size-3 fill-amber-500 text-amber-500" />
+                ))}
+              </div>
+              <span className="font-bold text-slate-900 font-mono">4.9 / 5</span>
+              <span>(142 تقييم)</span>
+            </div>
+          )}
+        </div>
+      )}
+
       <h2 className="text-lg font-black text-slate-900 leading-snug">{product.title}</h2>
-      <div className="mt-1 flex items-baseline gap-2">
-        <span className="text-xl font-black text-amber-600 font-mono">
-          {new Intl.NumberFormat("fr-DZ").format(product.sellingPrice)} د.ج
-        </span>
-        <span className="text-xs line-through text-slate-400 font-mono">
-          {new Intl.NumberFormat("fr-DZ").format(product.sellingPrice + 4500)} د.ج
-        </span>
-        <span className="text-[10px] bg-red-50 text-red-600 border border-red-200 px-1.5 py-0.5 rounded font-bold">
-          عرض خاص
-        </span>
-      </div>
+
+      {showSubtitle && product.subtitle && <p className="text-[11px] text-slate-600">{product.subtitle}</p>}
+
+      {showPriceBox && (
+        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <span className="text-lg font-black text-amber-600 font-mono">
+              {new Intl.NumberFormat("fr-DZ").format(product.sellingPrice)} د.ج
+            </span>
+            <span className="text-[11px] line-through text-slate-400 font-mono">
+              {new Intl.NumberFormat("fr-DZ").format(product.sellingPrice + 4500)} د.ج
+            </span>
+            <span className="text-[10px] bg-red-50 text-red-600 border border-red-200 px-1.5 py-0.5 rounded font-bold">
+              توفير 4500 د.ج
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+              <Truck className="size-3" />
+              توصيل سريع
+            </span>
+            <span className="rounded border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+              الدفع عند الاستلام
+            </span>
+          </div>
+        </div>
+      )}
+
+      {showTrustStrip && (
+        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200 text-[10px]">
+          <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 p-2">
+            <ShieldCheck className="size-3.5 text-emerald-600 shrink-0" />
+            <div>
+              <div className="font-bold text-slate-900">المعاينة قبل الدفع</div>
+              <div className="text-slate-500 text-[9px]">افحص محتوى الطرد يداً بيد</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 p-2">
+            <Truck className="size-3.5 text-amber-600 shrink-0" />
+            <div>
+              <div className="font-bold text-slate-900">توصيل سريع لجميع الولايات</div>
+              <div className="text-slate-500 text-[9px]">خلال 24 إلى 48 ساعة</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showQuickCta && (
+        <div className="rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-3 py-2 text-center text-[11px] font-black text-slate-950">
+          اطلب الآن — الدفع عند الاستلام ({new Intl.NumberFormat("fr-DZ").format(product.sellingPrice)} د.ج)
+        </div>
+      )}
     </div>
   );
 }
@@ -1032,13 +1184,7 @@ function renderGallerySection(product: Product | null, studioBackground: "defaul
                 i === 0 ? "border-amber-500 ring-1 ring-amber-500" : "border-slate-200 opacity-70"
               }`}
             >
-              <Image
-                src={img}
-                alt="Thumb"
-                fill
-                className="object-cover"
-                unoptimized={shouldUseUnoptimizedImage(img)}
-              />
+              <Image src={img} alt="Thumb" fill className="object-cover" unoptimized={shouldUseUnoptimizedImage(img)} />
             </div>
           ))}
         </div>
@@ -1058,6 +1204,7 @@ function renderOrderFormSection(
   delivery: "home" | "desk",
   setDelivery: (v: "home" | "desk") => void,
   onSubmit: (e: React.FormEvent) => void,
+  config?: ProductPageLayoutConfig,
 ) {
   const price = product?.sellingPrice ?? 4950;
   const shipping = delivery === "home" ? 500 : 350;
@@ -1118,6 +1265,21 @@ function renderOrderFormSection(
             ))}
           </select>
         </div>
+
+        {config?.showCommuneOfficeNotice !== false && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5 text-[10px] text-emerald-900 space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[9px] font-bold text-white">
+                <MapPin className="size-2.5" />
+                مكتب استلام متوفر في بلديتك
+              </span>
+              <span className="font-bold">بلدية الجزائر الوسطى</span>
+            </div>
+            <p className="text-emerald-800/90 leading-relaxed">
+              تتوفر البلدية على مكتب استلام مباشر (Stop-Desk) بسعر أقل أو التوصيل لباب المنزل.
+            </p>
+          </div>
+        )}
 
         <div>
           <span className="text-[11px] font-semibold text-slate-700 block mb-1">مكان الاستلام:</span>
