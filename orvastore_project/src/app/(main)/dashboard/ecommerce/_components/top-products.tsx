@@ -35,7 +35,7 @@ function TopProductsView({ items, isLoading, showAll }: TopProductsViewProps) {
 
   const displayedShareTotal = visibleItems.reduce((sum, item) => sum + item.sharePct, 0);
   const totalCollectedDzd = items.reduce((sum, item) => sum + item.collectedRevenueDzd, 0);
-  let headlineText = `${Math.min(100, displayedShareTotal)}% of sales`;
+  let headlineText = `${Math.min(100, displayedShareTotal)}% من المبيعات`;
   if (isLoading) {
     headlineText = "…";
   } else if (items.length === 0) {
@@ -48,16 +48,16 @@ function TopProductsView({ items, isLoading, showAll }: TopProductsViewProps) {
     <Card className="h-full">
       <CardHeader>
         <CardTitle className="font-normal text-muted-foreground text-sm">
-          {showAll ? "All Store Products Performance" : "Top Products"}
+          {showAll ? "أداء جميع المنتجات" : "الأكثر مبيعاً"}
         </CardTitle>
         <CardDescription className="text-foreground text-xl tabular-nums leading-none">{headlineText}</CardDescription>
         <CardAction>
           {!showAll ? (
-            <Link href="/dashboard/top-products" aria-label="Open Top Products">
+            <Link href="/dashboard/top-products" aria-label="عرض الأكثر مبيعاً">
               <ArrowUpRight className="size-4" />
             </Link>
           ) : (
-            <Link href="/dashboard/ecommerce" aria-label="Back to Store Overview">
+            <Link href="/dashboard/ecommerce" aria-label="العودة للرئيسية">
               <ArrowUpRight className="size-4" />
             </Link>
           )}
@@ -107,14 +107,12 @@ function TopProductsView({ items, isLoading, showAll }: TopProductsViewProps) {
         <Separator />
 
         {visibleItems.length === 0 && !isLoading ? (
-          <div className="py-6 text-center text-muted-foreground text-xs">
-            No product sales recorded for this filter yet.
-          </div>
+          <div className="py-6 text-center text-muted-foreground text-xs">لا توجد مبيعات مسجلة ضمن هذه التصفية.</div>
         ) : (
           <div className="grid grid-cols-[1fr_auto_auto] gap-x-4 gap-y-3">
-            <div className="text-muted-foreground text-xs">Products</div>
-            <div className="text-muted-foreground text-xs">Share</div>
-            <div className="text-muted-foreground text-xs">Sales (Delivered)</div>
+            <div className="text-muted-foreground text-xs">المنتج</div>
+            <div className="text-muted-foreground text-xs">الحصة</div>
+            <div className="text-muted-foreground text-xs">المبيعات المسلمة</div>
 
             {visibleItems.map((product) => (
               <div className="contents text-sm" key={product.id}>
@@ -123,15 +121,15 @@ function TopProductsView({ items, isLoading, showAll }: TopProductsViewProps) {
                     {product.name}
                   </div>
                   <div className="text-muted-foreground text-xs">
-                    {product.totalOrders} orders • {product.deliveredOrders} delivered
+                    {product.totalOrders} طلبية • {product.deliveredOrders} مسلمة
                   </div>
                 </div>
                 <div className="self-center text-muted-foreground tabular-nums">{product.sharePct}%</div>
-                <div className="self-center text-right font-medium tabular-nums">
+                <div className="self-center text-end font-medium tabular-nums" dir="ltr">
                   {formatDzd(product.collectedRevenueDzd)}
                   {product.collectedRevenueDzd === 0 && product.pipelineRevenueDzd > 0 && (
-                    <div className="font-normal text-[10px] text-muted-foreground">
-                      Active: {formatDzd(product.pipelineRevenueDzd)}
+                    <div className="font-normal text-xs text-muted-foreground">
+                      نشط: {formatDzd(product.pipelineRevenueDzd)}
                     </div>
                   )}
                 </div>

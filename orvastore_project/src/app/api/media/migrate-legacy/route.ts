@@ -10,6 +10,7 @@ import {
   uploadMediaBuffer,
 } from "@/lib/media/hostinger-media";
 import { rewriteMediaUrlReferences } from "@/lib/media/usage-scanner";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 
 import path from "node:path";
 
@@ -92,6 +93,7 @@ async function scanLegacyMediaState(supabase: any): Promise<LegacyMediaScanState
   // 1. Products table
   const { data: products, error: productsError } = await supabase.from("products").select("id, name, slug, metadata");
   if (productsError) {
+    console.error("[API /api/media/migrate-legacy] Products scan error:", productsError);
     throw new Error(`تعذر فحص جدول المنتجات: ${productsError.message}`);
   }
 
@@ -174,7 +176,11 @@ async function checkHostingerAssetExists(
 ): Promise<boolean> {
   if (/^https?:\/\//i.test(candidateUrl)) {
     try {
-      const head = await fetch(candidateUrl, { method: "HEAD", cache: "no-store" });
+      const head = await fetch(candidateUrl, {
+        method: "HEAD",
+        cache: "no-store",
+        signal: AbortSignal.timeout(15_000),
+      });
       const contentType = (head.headers.get("content-type") || "").toLowerCase();
       if (head.ok && contentType.startsWith("image/")) {
         return true;
@@ -203,10 +209,11 @@ export async function GET(request: NextRequest) {
       ...toPublicPayload(state),
     });
   } catch (err) {
+    console.error("[API /api/media/migrate-legacy] GET error:", err);
     return NextResponse.json(
       {
         success: false,
-        error: err instanceof Error ? err.message : "تعذر فحص روابط الوسائط القديمة.",
+        error: safePublicErrorMessage(err, "تعذر فحص روابط الوسائط القديمة."),
       },
       { status: 500 },
     );
@@ -264,7 +271,10 @@ export async function POST(request: NextRequest) {
         newUrl = candidateUrl;
         skippedReupload = true;
       } else {
-        const downloadRes = await fetch(oldUrl, { cache: "no-store" });
+        const downloadRes = await fetch(oldUrl, {
+          cache: "no-store",
+          signal: AbortSignal.timeout(15_000),
+        });
         if (!downloadRes.ok) {
           throw new Error(`تعذر تحميل الصورة القديمة (${downloadRes.status}): ${oldUrl}`);
         }
@@ -278,7 +288,11 @@ export async function POST(request: NextRequest) {
         });
 
         if (/^https?:\/\//i.test(uploaded.url)) {
-          const verifyHead = await fetch(uploaded.url, { method: "HEAD", cache: "no-store" });
+          const verifyHead = await fetch(uploaded.url, {
+            method: "HEAD",
+            cache: "no-store",
+            signal: AbortSignal.timeout(15_000),
+          });
           if (!verifyHead.ok) {
             throw new Error(`فشل التحقق من وصول الصورة الجديدة (${verifyHead.status}): ${uploaded.url}`);
           }
@@ -305,10 +319,11 @@ export async function POST(request: NextRequest) {
       ...toPublicPayload(afterState),
     });
   } catch (err) {
+    console.error("[API /api/media/migrate-legacy] POST error:", err);
     return NextResponse.json(
       {
         success: false,
-        error: err instanceof Error ? err.message : "فشل ترحيل الصور القديمة.",
+        error: safePublicErrorMessage(err, "فشل ترحيل الصور القديمة."),
       },
       { status: 500 },
     );

@@ -1,8 +1,9 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { verifyAdminSession } from "@/lib/auth/admin-auth";
+import { verifyAdminSessionOrLocalDevDemo } from "@/lib/auth/admin-auth";
 import { revalidateStore } from "@/lib/catalog/revalidate";
 import { adminDeleteProduct, adminGetProduct, adminUpdateProduct } from "@/lib/catalog/server";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 
 export const dynamic = "force-dynamic";
 
@@ -13,14 +14,12 @@ function unauthorized() {
 }
 
 function errorResponse(err: unknown, status = 400) {
-  return NextResponse.json(
-    { success: false, error: err instanceof Error ? err.message : "Unexpected error" },
-    { status },
-  );
+  console.error("[API /api/store-products/[id]] error:", err);
+  return NextResponse.json({ success: false, error: safePublicErrorMessage(err, "Unexpected error") }, { status });
 }
 
 export async function GET(request: NextRequest, { params }: Ctx) {
-  if (!(await verifyAdminSession(request))) return unauthorized();
+  if (!(await verifyAdminSessionOrLocalDevDemo(request))) return unauthorized();
   try {
     const product = await adminGetProduct((await params).id);
     if (!product) return NextResponse.json({ success: false, error: "Not found" }, { status: 404 });
@@ -32,7 +31,7 @@ export async function GET(request: NextRequest, { params }: Ctx) {
 
 /** Admin: partial update (fields, status/publish, landing content or page layout). */
 export async function PATCH(request: NextRequest, { params }: Ctx) {
-  if (!(await verifyAdminSession(request))) return unauthorized();
+  if (!(await verifyAdminSessionOrLocalDevDemo(request))) return unauthorized();
   try {
     const product = await adminUpdateProduct((await params).id, await request.json());
     revalidateStore([product.publicUrl ?? ""].filter(Boolean));
@@ -44,7 +43,7 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
 
 /** Admin: delete (or archive when orders reference the product). */
 export async function DELETE(request: NextRequest, { params }: Ctx) {
-  if (!(await verifyAdminSession(request))) return unauthorized();
+  if (!(await verifyAdminSessionOrLocalDevDemo(request))) return unauthorized();
   try {
     const result = await adminDeleteProduct((await params).id);
     revalidateStore();

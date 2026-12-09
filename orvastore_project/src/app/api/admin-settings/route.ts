@@ -2,17 +2,20 @@ import { type NextRequest, NextResponse } from "next/server";
 
 import { runGeminiSettingsTestReport } from "@/lib/ai/store-ai-context";
 import { resolveVercelAnalyticsRuntimeConfig, testVercelAnalyticsConnection } from "@/lib/analytics/vercel-server";
-import { verifyAdminSession } from "@/lib/auth/admin-auth";
+import { verifyAdminSessionOrLocalDevDemo } from "@/lib/auth/admin-auth";
 import { getServerMetaConfig, sendTestMetaEvent } from "@/lib/integrations/meta/capi-service";
 import { uploadMediaBuffer, uploadMediaDataUrl } from "@/lib/media/hostinger-media";
 import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 import { assertSafeExternalHttpsUrl, validateExternalHttpsUrlSyntax } from "@/lib/security/url-guard";
 import {
+  deleteAppsWebhookSecretInternal,
   deleteGeminiApiKeyInternal,
+  deleteImageStudioTokenInternal,
   deleteMetaCapiTokenInternal,
   deleteRedexTokenInternal,
   deleteTelegramBotTokenInternal,
   deleteVercelTokenInternal,
+  deleteWhatsappCloudTokenInternal,
   getAdminSettingsInternal,
   getRedexSettingsInternal,
   isMaskedSecret,
@@ -23,7 +26,7 @@ import {
 import { maskSecret, sanitizeSettingsForClient, sanitizeTikTokPixelId } from "@/lib/settings/settings-store";
 
 export async function GET(request: NextRequest) {
-  if (!(await verifyAdminSession(request))) {
+  if (!(await verifyAdminSessionOrLocalDevDemo(request))) {
     return NextResponse.json({ success: false, error: "Unauthorized: Admin session required" }, { status: 401 });
   }
 
@@ -136,12 +139,16 @@ export async function GET(request: NextRequest) {
         status: isVercelTokenConfigured ? (vercelRuntime.enabled ? "operational" : "not_connected") : "not_configured",
         updatedAt: settings.updatedAt || null,
       },
+      whatsapp: settings.whatsapp,
+      upsell: settings.upsell,
+      appsExtensions: settings.appsExtensions,
+      imageStudio: settings.imageStudio,
     },
   });
 }
 
 export async function POST(request: NextRequest) {
-  if (!(await verifyAdminSession(request))) {
+  if (!(await verifyAdminSessionOrLocalDevDemo(request))) {
     return NextResponse.json({ success: false, error: "Unauthorized: Admin session required" }, { status: 401 });
   }
 
@@ -356,6 +363,67 @@ export async function POST(request: NextRequest) {
         });
       }
 
+      if (integration === "whatsapp") {
+        const settings = await getAdminSettingsInternal();
+        const phoneId = String(body.cloudPhoneNumberId ?? settings.whatsapp.cloudPhoneNumberId ?? "").replace(
+          /[^\d]/g,
+          "",
+        );
+        const hasToken = Boolean(
+          (typeof body.cloudAccessToken === "string" &&
+            !isMaskedSecret(body.cloudAccessToken) &&
+            body.cloudAccessToken.trim()) ||
+            settings.whatsapp.cloudAccessToken?.trim(),
+        );
+        return NextResponse.json({
+          success: true,
+          testResult: {
+            configured: Boolean(/^\d{6,30}$/.test(phoneId) && hasToken),
+            message:
+              /^\d{6,30}$/.test(phoneId) && hasToken
+                ? `إعدادات WhatsApp Cloud API (${phoneId}) سليمة وجاهزة للإرسال التلقائي.`
+                : "وضع روابط wa.me المجانية يعمل دائماً. لاستخدام Cloud API أضف معرّف الرقم ورمز Meta الدائم.",
+          },
+        });
+      }
+
+      if (integration === "appsWebhook") {
+        const settings = await getAdminSettingsInternal();
+        const targetUrl = String(body.url ?? settings.appsExtensions.outgoingWebhookUrl ?? "").trim();
+        if (!targetUrl) {
+          return NextResponse.json({ success: false, error: "يرجى إدخال رابط HTTPS صالح للويب هوك." }, { status: 400 });
+        }
+        try {
+          const { dispatchSafeWebhookPost } = await import("@/lib/integrations/outbound-webhooks");
+          const check = await dispatchSafeWebhookPost({
+            url: targetUrl,
+            payload: {
+              event: "orva.webhook.test",
+              timestamp: new Date().toISOString(),
+              store: settings.store.brandName,
+            },
+            hmacSecret: settings.appsExtensions.outgoingWebhookSecret,
+          });
+          return NextResponse.json({
+            success: check.success,
+            testResult: {
+              configured: check.success,
+              message: check.success
+                ? `تم إرسال حدث اختباري للويب هوك بنجاح (HTTP ${check.status ?? 200}).`
+                : `فشل الاتصال بالويب هوك: ${check.error ?? `HTTP ${check.status ?? 400}`}`,
+            },
+          });
+        } catch (err: unknown) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: err instanceof Error ? err.message : "رابط الويب هوك مرفوض لأسباب أمنية (SSRF Guard).",
+            },
+            { status: 400 },
+          );
+        }
+      }
+
       // Generic integration test fallback
       return NextResponse.json({
         success: true,
@@ -391,6 +459,14 @@ export async function POST(request: NextRequest) {
         await deleteGeminiApiKeyInternal();
       } else if (integration === "vercelAnalytics") {
         await deleteVercelTokenInternal();
+      } else if (integration === "whatsapp") {
+        await deleteWhatsappCloudTokenInternal();
+      } else if (integration === "appsWebhook") {
+        await deleteAppsWebhookSecretInternal();
+      } else if (integration === "imageStudio") {
+        await deleteImageStudioTokenInternal(
+          field === "openaiCompatibleApiKey" ? "openaiCompatibleApiKey" : "cloudflareApiToken",
+        );
       }
       return NextResponse.json({
         success: true,

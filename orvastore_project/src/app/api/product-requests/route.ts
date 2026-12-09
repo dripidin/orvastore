@@ -8,6 +8,7 @@ import {
   markProductRequestsRead,
 } from "@/lib/product-requests-store";
 import { extractTrustedClientIp } from "@/lib/security/client-ip";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 import { isValidAlgerianPhone, normalizeAlgerianPhone } from "@/lib/types/checkout";
 
 export const dynamic = "force-dynamic";
@@ -95,7 +96,8 @@ export async function GET(request: NextRequest) {
     if (onlyCount) return NextResponse.json({ success: true, unread });
     return NextResponse.json({ success: true, unread, data });
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Lookup failed", 500);
+    console.error("[API /api/product-requests] GET error:", err);
+    return fail(safePublicErrorMessage(err, "Lookup failed"), 500);
   }
 }
 
@@ -106,7 +108,8 @@ export async function PATCH(request: NextRequest) {
   try {
     await markProductRequestsRead(body.all ? "all" : (body.ids ?? []));
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Update failed", 500);
+    console.error("[API /api/product-requests] PATCH error:", err);
+    return fail(safePublicErrorMessage(err, "Update failed"), 500);
   }
   return NextResponse.json({ success: true });
 }
@@ -119,7 +122,8 @@ export async function DELETE(request: NextRequest) {
   try {
     await deleteProductRequest(id);
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Delete failed", 500);
+    console.error("[API /api/product-requests] DELETE error:", err);
+    return fail(safePublicErrorMessage(err, "Delete failed"), 500);
   }
   return NextResponse.json({ success: true });
 }

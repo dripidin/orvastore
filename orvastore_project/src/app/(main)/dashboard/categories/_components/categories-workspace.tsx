@@ -50,6 +50,7 @@ import type {
   CategoryRecord,
   CategorySchemaCapabilities,
 } from "@/lib/categories/types";
+import { shouldUseUnoptimizedImage } from "@/lib/media/image-utils";
 import { orvaFetch } from "@/lib/orva-api";
 import type { Product } from "@/lib/repository/product-types";
 import { sanitizeCsvCell } from "@/lib/security/html-csv-sanitize";
@@ -1086,7 +1087,14 @@ export function CategoriesWorkspace() {
 
                         <div className="relative size-11 shrink-0 overflow-hidden rounded-lg border bg-muted/40">
                           {thumb ? (
-                            <Image src={thumb} alt={prod.title} fill sizes="44px" className="object-cover" />
+                            <Image
+                              src={thumb}
+                              alt={prod.title}
+                              fill
+                              sizes="44px"
+                              unoptimized={shouldUseUnoptimizedImage(thumb)}
+                              className="object-cover"
+                            />
                           ) : (
                             <div className="flex size-full items-center justify-center text-[10px] text-muted-foreground">
                               بلا صورة

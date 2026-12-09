@@ -2,10 +2,24 @@
 
 import * as React from "react";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
-import { Search } from "lucide-react";
+import {
+  BarChart3,
+  Bot,
+  Cable,
+  ExternalLink,
+  LayoutTemplate,
+  MessageSquare,
+  PackagePlus,
+  Palette,
+  Search,
+  ShoppingBag,
+  Truck,
+  Webhook,
+} from "lucide-react";
 
+import { Kbd } from "@/components/caliper/kbd";
 import { Button } from "@/components/ui/button";
 import {
   Command,
@@ -16,35 +30,121 @@ import {
   CommandItem,
   CommandList,
   CommandSeparator,
+  CommandShortcut,
 } from "@/components/ui/command";
 import type { NavMainItem } from "@/navigation/sidebar/sidebar-items";
 import { sidebarItems } from "@/navigation/sidebar/sidebar-items";
 
-type SearchItem = {
+type SearchActionItem = {
   id: string;
   group: string;
   label: string;
-  url: string;
+  hint?: string;
+  url?: string;
+  eventName?: string;
   icon?: NavMainItem["icon"];
   disabled?: boolean;
   newTab?: boolean;
 };
 
-const sidebarGroupLabels = new Set(sidebarItems.flatMap((group) => (group.label ? [group.label] : [])));
+const QUICK_ACTION_ITEMS: SearchActionItem[] = [
+  {
+    id: "act-quick-order",
+    group: "إجراءات سريعة",
+    label: "إضافة طلبية جديدة",
+    hint: "نافذة سريعة",
+    eventName: "orva:quick-order",
+    icon: ShoppingBag,
+  },
+  {
+    id: "act-new-product",
+    group: "إجراءات سريعة",
+    label: "إضافة منتج جديد",
+    hint: "الكتالوج",
+    url: "/dashboard/products?create=1",
+    eventName: "orva:new-product",
+    icon: PackagePlus,
+  },
+  {
+    id: "act-open-gateways",
+    group: "إجراءات سريعة",
+    label: "فتح نافذة البوابات السريعة",
+    hint: "معاينة فورية",
+    eventName: "orva:open-gateways-window",
+    icon: Cable,
+  },
+  {
+    id: "act-open-spree",
+    group: "إجراءات سريعة",
+    label: "تخصيص قالب سبري (Spree)",
+    hint: "المظهر والفورم",
+    url: "/dashboard/settings?tab=spree",
+    icon: Palette,
+  },
+  {
+    id: "act-designer",
+    group: "إجراءات سريعة",
+    label: "فتح مصمم صفحات الهبوط",
+    url: "/dashboard/products/designer",
+    icon: LayoutTemplate,
+  },
+  {
+    id: "act-live-store",
+    group: "إجراءات سريعة",
+    label: "زيارة المتجر المباشر",
+    url: "/",
+    newTab: true,
+    icon: ExternalLink,
+  },
+];
 
-function getSubItemGroup(groupLabel: string | undefined, itemTitle: string) {
-  return sidebarGroupLabels.has(itemTitle) ? (groupLabel ?? "Other") : itemTitle;
-}
+const GATEWAY_ITEMS: SearchActionItem[] = [
+  {
+    id: "gw-delivery",
+    group: "البوابات",
+    label: "بوابة الشحن والتوصيل (69 ولاية)",
+    url: "/dashboard/settings?tab=gateways&gw=delivery",
+    icon: Truck,
+  },
+  {
+    id: "gw-analytics",
+    group: "البوابات",
+    label: "بوابة الإعلانات والبكسل",
+    url: "/dashboard/settings?tab=gateways&gw=analytics",
+    icon: BarChart3,
+  },
+  {
+    id: "gw-messaging",
+    group: "البوابات",
+    label: "بوابة التواصل والفريق (تيليجرام وواتساب)",
+    url: "/dashboard/settings?tab=gateways&gw=notifications",
+    icon: MessageSquare,
+  },
+  {
+    id: "gw-ai",
+    group: "البوابات",
+    label: "بوابة الذكاء الاصطناعي واستوديو الصور",
+    url: "/dashboard/settings?tab=gateways&gw=gemini",
+    icon: Bot,
+  },
+  {
+    id: "gw-apps",
+    group: "البوابات",
+    label: "بوابة التطبيقات والربط الخارجي",
+    url: "/dashboard/settings?tab=gateways&gw=apps",
+    icon: Webhook,
+  },
+];
 
-const searchItems: SearchItem[] = sidebarItems.flatMap((group) =>
+const SIDEBAR_SEARCH_ITEMS: SearchActionItem[] = sidebarItems.flatMap((group) =>
   group.items.flatMap((item) => {
     if (item.subItems) {
       return item.subItems.map((sub) => ({
         id: sub.id,
-        group: getSubItemGroup(group.label, item.title),
+        group: group.label ?? "الصفحات",
         label: sub.title,
         url: sub.url,
-        icon: item.icon,
+        icon: sub.icon ?? item.icon,
         disabled: sub.disabled,
         newTab: sub.newTab,
       }));
@@ -52,7 +152,7 @@ const searchItems: SearchItem[] = sidebarItems.flatMap((group) =>
     return [
       {
         id: item.id,
-        group: group.label ?? "Other",
+        group: group.label ?? "الصفحات",
         label: item.title,
         url: item.url,
         icon: item.icon,
@@ -63,13 +163,13 @@ const searchItems: SearchItem[] = sidebarItems.flatMap((group) =>
   }),
 );
 
-function getAvailableItems(items: SearchItem[]) {
-  return items.filter((item) => !item.disabled && !item.url.includes("coming-soon"));
-}
+const ALL_COMMAND_ITEMS: SearchActionItem[] = [
+  ...QUICK_ACTION_ITEMS,
+  ...GATEWAY_ITEMS,
+  ...SIDEBAR_SEARCH_ITEMS.filter((item) => !item.disabled && !item.url?.includes("coming-soon")),
+];
 
-const recommendations = getAvailableItems(searchItems);
-
-function groupBy(items: SearchItem[]) {
+function groupBy(items: SearchActionItem[]) {
   const groups = [...new Set(items.map((item) => item.group))];
   return groups.map((group) => ({
     group,
@@ -81,10 +181,12 @@ export function SearchDialog() {
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const router = useRouter();
+  const pathname = usePathname();
 
   React.useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (e.key === "j" && (e.metaKey || e.ctrlKey)) {
+      const key = e.key.toLowerCase();
+      if ((key === "k" || key === "j") && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         setOpen((prev) => !prev);
       }
@@ -98,9 +200,21 @@ export function SearchDialog() {
     if (!value) setQuery("");
   };
 
-  const handleSelect = (item: SearchItem) => {
+  const handleSelect = (item: SearchActionItem) => {
     if (item.disabled) return;
     handleOpenChange(false);
+
+    if (item.eventName === "orva:new-product") {
+      if (pathname.replace(/\/$/, "") === "/dashboard/products") {
+        window.dispatchEvent(new CustomEvent("orva:new-product"));
+        return;
+      }
+    } else if (item.eventName && !item.url) {
+      window.dispatchEvent(new CustomEvent(item.eventName));
+      return;
+    }
+
+    if (!item.url) return;
     if (item.newTab) {
       window.open(item.url, "_blank", "noopener,noreferrer");
     } else {
@@ -108,7 +222,7 @@ export function SearchDialog() {
     }
   };
 
-  const renderGroups = (items: SearchItem[]) =>
+  const renderGroups = (items: SearchActionItem[]) =>
     groupBy(items).map(({ group, items: groupItems }, index) => (
       <React.Fragment key={group}>
         {index > 0 && <CommandSeparator />}
@@ -117,13 +231,16 @@ export function SearchDialog() {
             <CommandItem
               disabled={item.disabled}
               key={`${group}-${item.id}`}
-              value={`${item.group} ${item.label}`}
+              value={`${item.group} ${item.label} ${item.hint ?? ""}`}
               onSelect={() => handleSelect(item)}
             >
               <span className="flex min-w-0 items-center gap-2">
-                {item.icon && <item.icon />}
+                {item.icon && <item.icon className="size-4 text-muted-foreground" />}
                 <span className="truncate">{item.label}</span>
               </span>
+              {item.hint ? (
+                <CommandShortcut className="ms-auto me-0 tracking-normal">{item.hint}</CommandShortcut>
+              ) : null}
             </CommandItem>
           ))}
         </CommandGroup>
@@ -134,21 +251,26 @@ export function SearchDialog() {
     <>
       <Button
         onClick={() => handleOpenChange(true)}
-        variant="link"
-        className="px-0! font-normal text-muted-foreground hover:no-underline"
+        variant="outline"
+        size="sm"
+        className="h-8 gap-2 px-2.5 font-normal text-muted-foreground"
+        aria-keyshortcuts="Meta+K Control+K"
       >
-        <Search data-icon="inline-start" />
-        Search
-        <kbd className="inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-medium text-[10px]">
-          <span className="text-xs">⌘</span>J
-        </kbd>
+        <Search data-icon="inline-start" className="size-3.5" />
+        <span className="hidden text-xs sm:inline">بحث واختصارات...</span>
+        <Kbd keys="mod+k" size="sm" />
       </Button>
-      <CommandDialog open={open} onOpenChange={handleOpenChange}>
-        <Command>
-          <CommandInput placeholder="Search dashboards, users, and more…" value={query} onValueChange={setQuery} />
+      <CommandDialog
+        open={open}
+        onOpenChange={handleOpenChange}
+        title="الأوامر والاختصارات"
+        description="انتقل بسرعة إلى أي صفحة أو بوابة أو إجراء في متجر أورفا"
+      >
+        <Command dir="rtl">
+          <CommandInput placeholder="ابحث عن صفحة، بوابة، أو إجراء سريع..." value={query} onValueChange={setQuery} />
           <CommandList>
-            <CommandEmpty>No results found.</CommandEmpty>
-            {query ? renderGroups(searchItems) : renderGroups(recommendations)}
+            <CommandEmpty>لا توجد نتائج مطابقة.</CommandEmpty>
+            {renderGroups(ALL_COMMAND_ITEMS)}
           </CommandList>
         </Command>
       </CommandDialog>

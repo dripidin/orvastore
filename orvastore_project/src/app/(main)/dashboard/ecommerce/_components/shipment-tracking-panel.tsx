@@ -23,6 +23,8 @@ import { toast } from "@/components/ui/toast";
 import type { CourierRemarkItem, ParcelLocationStage } from "@/lib/couriers/types";
 import { getLocationStageLabelAr } from "@/lib/delivery/courier-status-mapper";
 import { orvaFetch } from "@/lib/orva-api";
+import { workspaceOrdersApi } from "@/lib/workspace/workspace-api";
+import { useWorkspaceAudience } from "@/lib/workspace/workspace-audience";
 
 interface Activity {
   date?: string;
@@ -71,6 +73,7 @@ export function ShipmentTrackingPanel({
   courierId?: string | null;
   onSwitchOrder?: () => void;
 }) {
+  const ordersApi = workspaceOrdersApi(useWorkspaceAudience());
   const [open, setOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
   const [data, setData] = React.useState<TrackingResult | null>(null);
@@ -86,7 +89,7 @@ export function ShipmentTrackingPanel({
         tracking: trackingCode,
       });
       if (courierId) qs.set("courierId", courierId);
-      const res = await orvaFetch(`/api/delivery?${qs.toString()}`, {
+      const res = await orvaFetch(`${ordersApi}?${qs.toString()}`, {
         cache: "no-store",
         credentials: "same-origin",
       });
@@ -96,7 +99,7 @@ export function ShipmentTrackingPanel({
     } finally {
       setLoading(false);
     }
-  }, [trackingCode, courierId]);
+  }, [trackingCode, courierId, ordersApi]);
 
   const toggle = () => {
     const next = !open;
@@ -110,7 +113,7 @@ export function ShipmentTrackingPanel({
     if (!content) return;
     setSendingRemark(true);
     try {
-      const res = await orvaFetch("/api/delivery", {
+      const res = await orvaFetch(ordersApi, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -144,7 +147,7 @@ export function ShipmentTrackingPanel({
       };
       if (action === "validate_order") payload.askCollection = 0;
 
-      const res = await orvaFetch("/api/delivery", {
+      const res = await orvaFetch(ordersApi, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),

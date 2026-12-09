@@ -9,6 +9,7 @@ import { getServerMetaConfig } from "@/lib/integrations/meta/capi-service";
 import { getStoredFallbackOrders } from "@/lib/orders-store";
 import { normalizeOrvaOrder, type OrvaOrder } from "@/lib/orva-api";
 import { computeWeightedProductCpa, type ProductMetaAdLink } from "@/lib/repository/product-types";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 import { getAdminSettingsInternal } from "@/lib/settings/server";
 
 export const dynamic = "force-dynamic";
@@ -307,10 +308,11 @@ export async function GET(request: NextRequest) {
       })),
     });
   } catch (err) {
+    console.error("[API /api/integrations/meta-ads] GET error:", err);
     return NextResponse.json(
       {
         success: false,
-        error: err instanceof Error ? err.message : "تعذر تحميل بيانات Meta Ads.",
+        error: safePublicErrorMessage(err, "تعذر تحميل بيانات Meta Ads."),
       },
       { status: 500 },
     );
@@ -361,7 +363,7 @@ export async function POST(request: NextRequest) {
       }
 
       return {
-        id: linkInput.id || `lnk-${Date.now()}-${idx}`,
+        id: linkInput.id ?? `lnk-${Date.now()}-${idx}`,
         enabled: linkInput.enabled !== false,
         campaignId: linkInput.campaignId?.trim() || null,
         campaignName: linkInput.campaignName?.trim() || null,
@@ -430,10 +432,11 @@ export async function POST(request: NextRequest) {
       message: `تم ربط المنتج بالحملة الإعلانية وتحديد تكلفة التسويق تلقائياً بـ ${singleLink.computedCpaDzd} د.ج لكل طلب.`,
     });
   } catch (err) {
+    console.error("[API /api/integrations/meta-ads] POST error:", err);
     return NextResponse.json(
       {
         success: false,
-        error: err instanceof Error ? err.message : "تعذر حفظ ربط الإعلان بالمنتج.",
+        error: safePublicErrorMessage(err, "تعذر حفظ ربط الإعلان بالمنتج."),
       },
       { status: 500 },
     );

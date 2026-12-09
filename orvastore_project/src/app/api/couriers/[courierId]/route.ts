@@ -14,6 +14,7 @@ import {
   upsertCourierConfig,
 } from "@/lib/couriers";
 import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 import { assertSafeExternalHttpsUrl, validateExternalHttpsUrlSyntax } from "@/lib/security/url-guard";
 
 export const dynamic = "force-dynamic";
@@ -91,8 +92,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
     return NextResponse.json({ success: true, courier: saved });
   } catch (err: unknown) {
+    console.error("[API /api/couriers/[courierId]] PATCH error:", err);
     return NextResponse.json(
-      { success: false, error: err instanceof Error ? err.message : "تعذر تحديث إعدادات شركة التوصيل" },
+      { success: false, error: safePublicErrorMessage(err, "تعذر تحديث إعدادات شركة التوصيل") },
       { status: 400 },
     );
   }
@@ -124,14 +126,17 @@ export async function POST(request: NextRequest, context: RouteContext) {
     try {
       syntaxChecked = validateExternalHttpsUrlSyntax(String(body.baseUrl));
     } catch (urlErr: unknown) {
+      console.error("[API /api/couriers/[courierId]] POST invalid baseUrl syntax:", urlErr);
       return NextResponse.json(
-        { success: false, error: urlErr instanceof Error ? urlErr.message : "عنوان الخادم (baseUrl) غير صالح" },
+        { success: false, error: safePublicErrorMessage(urlErr, "عنوان الخادم (baseUrl) غير صالح") },
         { status: 400 },
       );
     }
 
     const officialOrigin = getOfficialCourierOrigin(cleanCourierId, resolved.config?.family);
-    const storedOrigin = safeUrlOrigin(resolved.credentials.baseUrl || resolved.config?.baseUrl || officialOrigin);
+    const storedOrigin = safeUrlOrigin(
+      resolved.credentials.baseUrl || resolved.config?.baseUrl || (officialOrigin ?? ""),
+    );
     const incomingOrigin = new URL(syntaxChecked).origin;
     const differsFromStored = !storedOrigin || incomingOrigin !== storedOrigin;
     const differsFromOfficial = Boolean(officialOrigin && incomingOrigin !== officialOrigin);
@@ -151,8 +156,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
     try {
       validatedBodyBaseUrl = await assertSafeExternalHttpsUrl(syntaxChecked);
     } catch (dnsErr: unknown) {
+      console.error("[API /api/couriers/[courierId]] POST external URL guard failed:", dnsErr);
       return NextResponse.json(
-        { success: false, error: dnsErr instanceof Error ? dnsErr.message : "تعذر التحقق من عنوان الخادم الخارجي" },
+        { success: false, error: safePublicErrorMessage(dnsErr, "تعذر التحقق من عنوان الخادم الخارجي") },
         { status: 400 },
       );
     }

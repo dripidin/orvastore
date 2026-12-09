@@ -1,3 +1,10 @@
+import type {
+  ProductCustomField,
+  ProductOptionGroup,
+  ProductShippingPolicy,
+  ProductVariantOffer,
+} from "@/lib/delivery/shipping-policy";
+
 /**
  * ORVA Storefront Packs Data Model
  * Authoritative typed metadata for Pack 1, Pack 2, and Pack 3
@@ -40,10 +47,15 @@ export interface StorefrontPack {
   reviewsCount: number;
   heroImage: string;
   allProductsImage: string;
+  galleryImages?: string[];
   heroImageAlt: string;
   descriptionAr: string;
   highlightsAr: string[];
   boxItems: PackBoxItem[];
+  shippingPolicy?: ProductShippingPolicy;
+  optionGroups?: ProductOptionGroup[];
+  variants?: ProductVariantOffer[];
+  customFields?: ProductCustomField[];
   crossSellTargetId: string;
   crossSellHeading: string;
   crossSellSubtitle: string;

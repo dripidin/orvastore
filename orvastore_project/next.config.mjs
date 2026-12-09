@@ -12,12 +12,18 @@ export default function nextConfig(phase) {
     distDir: isDev ? ".next-dev" : ".next",
     outputFileTracingRoot: __dirname,
     ...(isDev ? {} : { output: "standalone" }),
+    compress: true,
+    experimental: {
+      optimizePackageImports: ["lucide-react", "recharts", "date-fns", "@tanstack/react-table"],
+    },
     images: {
-      unoptimized: true,
+      unoptimized: false,
+      formats: ["image/avif", "image/webp"],
       remotePatterns: [
         { protocol: "https", hostname: "media.orva-store.com" },
         { protocol: "https", hostname: "www.media.orva-store.com" },
         { protocol: "https", hostname: "orva-store.com" },
+        { protocol: "https", hostname: "www.orva-store.com" },
       ],
     },
     trailingSlash: true,
@@ -67,6 +73,16 @@ export default function nextConfig(phase) {
         {
           source: "/admin",
           destination: "/dashboard/ecommerce/",
+          permanent: false,
+        },
+        {
+          source: "/confirm-desk/delivery",
+          destination: "/confirm-desk/logistics/",
+          permanent: false,
+        },
+        {
+          source: "/confirm-desk/delivery/",
+          destination: "/confirm-desk/logistics/",
           permanent: false,
         },
       ];

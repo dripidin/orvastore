@@ -15,6 +15,7 @@ import {
   listStoredAiFiles,
   storeUploadedAiFile,
 } from "@/lib/reconciliation/reconciliation-engine";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 
 export const dynamic = "force-dynamic";
 
@@ -153,7 +154,11 @@ export async function POST(request: NextRequest) {
       freshness,
     });
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err?.message || "تعذرت قراءة وحفظ الملف" }, { status: 400 });
+    console.error("[API /api/ai-agent/files] POST error:", err);
+    return NextResponse.json(
+      { success: false, error: safePublicErrorMessage(err, "تعذرت قراءة وحفظ الملف") },
+      { status: 400 },
+    );
   }
 }
 

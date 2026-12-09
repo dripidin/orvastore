@@ -34,6 +34,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "@/components/ui/toast";
 import { ALGERIA_WILAYAS } from "@/data/algeria-locations";
@@ -43,8 +44,16 @@ import {
   playNewOrderNotificationSound,
   setOrderSoundMuted,
 } from "@/lib/notifications/order-sound-notifier";
-import { fetchOrvaOrders, formatDzd, getOrdersRepository, normalizeOrvaOrder, orvaRequestJson } from "@/lib/orva-api";
+import {
+  fetchOrvaOrders,
+  formatDzd,
+  getOrdersRepository,
+  normalizeOrvaOrder,
+  orvaFetch,
+  orvaRequestJson,
+} from "@/lib/orva-api";
 import { sanitizeCsvCell } from "@/lib/security/html-csv-sanitize";
+import { getWorkspaceOrdersRepository } from "@/lib/workspace/workspace-api";
 
 import { CustomerNameEditDialog } from "./customer-name-edit-dialog";
 import { OrderDetailsDrawer } from "./order-details-drawer";
@@ -355,7 +364,9 @@ export function RecentOrders() {
           }
         };
       }
-    } catch (_) {}
+    } catch {
+      /* BroadcastChannel unsupported or closed in this browser context */
+    }
 
     // Visibility-aware soft poll (classic panel used 20s; keep quieter)
     const pollId = window.setInterval(() => {
@@ -368,7 +379,9 @@ export function RecentOrders() {
       if (channel) {
         try {
           channel.close();
-        } catch (_) {}
+        } catch {
+          /* ignore channel close error */
+        }
       }
       window.removeEventListener("orva:orders-updated", handleSync);
       window.removeEventListener("orva:repository-mode-changed", handleSync);
@@ -828,6 +841,133 @@ export function RecentOrders() {
     }
   };
 
+  // Bulk Courier Dispatch ("الشحن المجمع")
+  const handleBulkPushToCourier = async () => {
+    if (isBulkUpdating) return;
+    const selectedOrders = orders.filter((order) => rowSelection[order.id]);
+    const eligible = selectedOrders.filter(
+      (o) =>
+        !o.in_redex &&
+        !o.redex_tracking_code &&
+        o.status !== "cancelled" &&
+        o.status !== "deleted" &&
+        o.status !== "delivered" &&
+        o.status !== "returned",
+    );
+    if (eligible.length === 0) {
+      toast.add({
+        title: "لا توجد طلبيات قابلة للشحن",
+        description: "جميع الطلبيات المحددة مُرسلة بالفعل لشركة التوصيل أو في حالة نهائية.",
+        type: "error",
+      });
+      return;
+    }
+
+    setIsBulkUpdating(true);
+    try {
+      const couriersRes = await orvaFetch("/api/couriers");
+      const couriersData = (await couriersRes.json()) as {
+        success?: boolean;
+        couriers?: Array<{
+          id: string;
+          name: string;
+          nameAr?: string;
+          baseUrl?: string;
+          isActive?: boolean;
+          isDefault?: boolean;
+          isExternalExcelOnly?: boolean;
+          hasApiToken?: boolean;
+          hasApiKey?: boolean;
+          hasApiSecret?: boolean;
+        }>;
+      };
+      const ready = (couriersData.couriers ?? []).filter(
+        (c) => c.isActive && !c.isExternalExcelOnly && (c.hasApiToken || c.hasApiKey || c.hasApiSecret),
+      );
+      const activeCourier = ready.find((c) => c.isDefault) ?? ready[0];
+      if (!activeCourier) {
+        toast.add({
+          title: "لا توجد شركة توصيل مفعّلة",
+          description: "يرجى ربط وتفعيل شركة توصيل أولاً من صفحة إعدادات التوصيل.",
+          type: "error",
+        });
+        return;
+      }
+
+      const confirmed = await confirmAction({
+        title: "الشحن المجمّع للتوصيل",
+        description: `إرسال ${eligible.length} طلبية دفعة واحدة عبر ${activeCourier.nameAr ?? activeCourier.name}؟`,
+        confirmLabel: `إرسال ${eligible.length} طلبية`,
+      });
+      if (!confirmed) return;
+
+      const pushRepo = getWorkspaceOrdersRepository("admin");
+      let pushedCount = 0;
+      let failedCount = 0;
+
+      for (const order of eligible) {
+        try {
+          const wilayaMatch = (order.wilaya || "").match(/\b(\d{1,2})\b/);
+          const wilayaCode = wilayaMatch ? Number.parseInt(wilayaMatch[1], 10) : undefined;
+          const parsedTotal =
+            typeof order.total === "string" ? Number.parseInt(order.total.replace(/[^\d]/g, ""), 10) : undefined;
+          const deliveryType =
+            order.deliveryType.includes("مكتب") || order.deliveryType.includes("STOP") ? "desk" : "home";
+
+          await pushRepo.pushOrder({
+            orderId: order.id,
+            sendToStation: false,
+            courierId: activeCourier.id,
+            courierName: activeCourier.nameAr ?? activeCourier.name,
+            deliveryType,
+            freeShipping: false,
+            notes: "",
+            codAmountDzd: Number.isFinite(parsedTotal) ? parsedTotal : (order.priceNum ?? undefined),
+            fullName: order.customer,
+            phone: order.phone,
+            wilaya: order.wilaya,
+            wilayaCode,
+            commune: order.commune,
+            address: order.commune || order.wilaya || "Centre Ville",
+            productName: order.items,
+            price: typeof order.priceNum === "number" ? order.priceNum : undefined,
+            baseUrl: activeCourier.baseUrl || undefined,
+          });
+          pushedCount += 1;
+        } catch {
+          failedCount += 1;
+        }
+      }
+
+      await fetchOrders();
+      if (pushedCount > 0) {
+        setRowSelection({});
+        toast.add({
+          title: "اكتمل الشحن المجمّع",
+          description: `تم إرسال ${pushedCount} طلبية بنجاح${failedCount > 0 ? ` وتعذّر ${failedCount}` : ""}.`,
+          type: failedCount > 0 ? "info" : "success",
+        });
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("orva:orders-updated"));
+        }
+      } else {
+        toast.add({
+          title: "فشل الشحن المجمّع",
+          description: `تعذّر إرسال الطلبيات المحددة (${failedCount}).`,
+          type: "error",
+        });
+      }
+    } catch (err) {
+      toast.add({
+        title: "تعذر تنفيذ الشحن المجمّع",
+        description: err instanceof Error ? err.message : "خطأ غير متوقع.",
+        type: "error",
+      });
+    } finally {
+      setIsBulkUpdating(false);
+    }
+  };
+
   // Permanent deletion (single row or bulk selection across every page)
   const deleteOrders = React.useCallback(
     async (ids: string[]) => {
@@ -1275,6 +1415,17 @@ export function RecentOrders() {
 
               <Button
                 size="xs"
+                variant="default"
+                disabled={isBulkUpdating}
+                onClick={() => void handleBulkPushToCourier()}
+                className="h-7 text-xs gap-1 bg-emerald-600 text-white hover:bg-emerald-700"
+              >
+                <Truck className="size-3" />
+                <span>شحن مجمّع ({selectedCount})</span>
+              </Button>
+
+              <Button
+                size="xs"
                 variant="outline"
                 disabled={isBulkUpdating}
                 onClick={() => {
@@ -1429,10 +1580,21 @@ export function RecentOrders() {
                 </article>
               );
             })
+          ) : isLoading ? (
+            <div data-testid="orva-skeleton" aria-busy="true" className="space-y-3 py-2">
+              {["mob-sk-1", "mob-sk-2", "mob-sk-3"].map((k) => (
+                <div key={k} className="space-y-2 rounded-xl border p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <Skeleton className="h-4 w-28 rounded" />
+                    <Skeleton className="h-5 w-16 rounded-full" />
+                  </div>
+                  <Skeleton className="h-3.5 w-44 rounded" />
+                  <Skeleton className="h-8 w-full rounded-md" />
+                </div>
+              ))}
+            </div>
           ) : (
-            <p className="py-8 text-center text-sm text-muted-foreground">
-              {isLoading ? "جارٍ تحميل الطلبات..." : "لا توجد طلبات مطابقة للفلاتر."}
-            </p>
+            <p className="py-8 text-center text-sm text-muted-foreground">لا توجد طلبات مطابقة للفلاتر.</p>
           )}
         </div>
         <div className="hidden overflow-x-auto md:block">
@@ -1467,24 +1629,31 @@ export function RecentOrders() {
                     ))}
                   </TableRow>
                 ))
+              ) : isLoading ? (
+                ["ord-sk-1", "ord-sk-2", "ord-sk-3", "ord-sk-4", "ord-sk-5"].map((rowKey) => (
+                  <TableRow key={rowKey} data-testid="orva-skeleton">
+                    <TableCell colSpan={columns.length} className="py-3 px-3">
+                      <div className="flex items-center justify-between gap-4">
+                        <Skeleton className="h-4 w-24 rounded" />
+                        <Skeleton className="h-4 w-32 rounded" />
+                        <Skeleton className="h-4 w-24 rounded" />
+                        <Skeleton className="h-5 w-20 rounded-full" />
+                        <Skeleton className="h-4 w-16 rounded" />
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))
               ) : (
                 <TableRow>
                   <TableCell colSpan={columns.length} className="h-32 text-center text-muted-foreground text-xs">
-                    {isLoading ? (
-                      <div className="flex flex-col items-center justify-center gap-2">
-                        <RefreshCw className="size-5 animate-spin text-primary" />
-                        <span>جاري تحميل قائمة الطلبيات...</span>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col items-center justify-center gap-1.5">
-                        <Package className="size-6 text-muted-foreground/60" />
-                        <span className="font-medium">
-                          {loadError
-                            ? "لم نعرض بيانات تجريبية. أعد المحاولة بعد استعادة الاتصال بمصدر الطلبات."
-                            : "لم يتم العثور على أي طلبيات تطابق الفلتر أو البحث."}
-                        </span>
-                      </div>
-                    )}
+                    <div className="flex flex-col items-center justify-center gap-1.5">
+                      <Package className="size-6 text-muted-foreground/60" />
+                      <span className="font-medium">
+                        {loadError
+                          ? "لم نعرض بيانات تجريبية. أعد المحاولة بعد استعادة الاتصال بمصدر الطلبات."
+                          : "لم يتم العثور على أي طلبيات تطابق الفلتر أو البحث."}
+                      </span>
+                    </div>
                   </TableCell>
                 </TableRow>
               )}

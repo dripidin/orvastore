@@ -7,7 +7,7 @@ import Link from "next/link";
 
 import {
   AlertTriangle,
-  ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   Columns,
   Eye,
@@ -17,9 +17,8 @@ import {
   Layers,
   LayoutTemplate,
   ListOrdered,
+  Loader2,
   Monitor,
-  MoveDown,
-  MoveUp,
   Package,
   Phone,
   RotateCcw,
@@ -29,8 +28,13 @@ import {
   Sparkles,
   Tablet,
   Truck,
+  Wand2,
 } from "lucide-react";
 
+import { Badge as AffectBadge } from "@/components/affectui/badge";
+import { SegmentedControl } from "@/components/affectui/segmented-control-clean";
+import { Badge as ReuiBadge } from "@/components/reui/badge";
+import { PromoBlocksSection } from "@/components/storefront/pack/landing-rich-blocks";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,6 +43,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { visitorTracker } from "@/lib/analytics/visitor-tracker";
+import { formatShippingBadgeAr } from "@/lib/delivery/shipping-policy";
+import { shouldUseUnoptimizedImage } from "@/lib/media/image-utils";
 import { orvaFetch } from "@/lib/orva-api";
 import { getApiProductsRepository } from "@/lib/repository/api-products-repository";
 import { getApiLayoutRepository, getApiStorePagesRepository } from "@/lib/repository/api-store-pages-repository";
@@ -51,6 +57,9 @@ import {
 } from "@/lib/repository/layout-types";
 import type { Product } from "@/lib/repository/product-types";
 import type { StorePage } from "@/lib/repository/store-pages-types";
+
+import { LandingContentBuilderCard } from "../_components/landing-content-builder-card";
+import { SortableSectionList } from "../_components/sortable-section-list";
 
 // Algerian Wilayas list for realistic preview
 const ALGERIA_WILAYAS = [
@@ -92,6 +101,8 @@ export default function ProductPageDesigner() {
   const [viewport, setViewport] = useState<"desktop" | "tablet" | "mobile">("desktop");
   const [activeOrderTab, setActiveOrderTab] = useState<"desktop" | "mobile">("desktop");
   const [feedback, setFeedback] = useState<{ type: "success" | "info" | "error"; text: string } | null>(null);
+  const [aiDesigning, setAiDesigning] = useState(false);
+  const [aiDesignGoal, setAiDesignGoal] = useState("");
 
   // ── State: Interactive Demo Order in Preview ───────────────────────────────
   const [demoCustomerName, setDemoCustomerName] = useState<string>("");
@@ -116,20 +127,26 @@ export default function ProductPageDesigner() {
   // Load layout config when selected product changes
   useEffect(() => {
     if (selectedProductId.startsWith("prod_pack_")) return; // legacy mock id: wait for real products
-    layoutRepo.getLayoutConfig(selectedProductId).then((cfg) => {
-      setSavedConfig(cfg);
-      setCurrentConfig(JSON.parse(JSON.stringify(cfg)));
-    });
+    void layoutRepo
+      .getLayoutConfig(selectedProductId)
+      .then((cfg) => {
+        setSavedConfig(cfg);
+        setCurrentConfig(JSON.parse(JSON.stringify(cfg)));
+      })
+      .catch(() => undefined);
     if (selectedProductId && selectedProductId !== "global_default") {
-      visitorTracker.trackProductView(selectedProductId);
+      void visitorTracker.trackProductView(selectedProductId);
     }
     if (selectedProductId === "global_default") {
       setCurrentPage(null);
       return;
     }
-    storePagesRepo.getPageByProductId(selectedProductId).then((p) => {
-      setCurrentPage(p);
-    });
+    void storePagesRepo
+      .getPageByProductId(selectedProductId)
+      .then((p) => {
+        setCurrentPage(p);
+      })
+      .catch(() => undefined);
   }, [layoutRepo, storePagesRepo, selectedProductId]);
 
   const selectedProduct = useMemo(() => {
@@ -239,6 +256,70 @@ export default function ProductPageDesigner() {
     });
   };
 
+  const handleAiDesignPage = async () => {
+    setAiDesigning(true);
+    setFeedback(null);
+    try {
+      const targetName = selectedProduct?.title ?? "منتج ORVA الاحترافي";
+      const res = await orvaFetch("/api/store-products/design-landing/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productName: targetName,
+          subtitle: selectedProduct?.subtitle,
+          priceDzd: selectedProduct?.sellingPrice,
+          originalPriceDzd: selectedProduct?.originalPrice,
+          highlights: selectedProduct?.highlights,
+          freeShippingBadge: formatShippingBadgeAr(selectedProduct?.shippingPolicy),
+          templateStyle: currentConfig.templateStyle ?? "cod_landing",
+          goal: aiDesignGoal.trim() || "رفع نسبة التحويل والطلبيات اليومية مع الدفع عند الاستلام",
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        success?: boolean;
+        error?: string;
+        blueprint?: {
+          desktopSectionOrder?: ProductPageSectionId[];
+          mobileSectionOrder?: ProductPageSectionId[];
+          landingBlocks?: ProductPageLayoutConfig["landingBlocks"];
+          reviews?: ProductPageLayoutConfig["reviews"];
+          faqItems?: ProductPageLayoutConfig["faqItems"];
+          promoCountdownTextAr?: string;
+          recommendedGalleryBackground?: "default" | "pure_white";
+          designRationaleAr?: string;
+        };
+      } | null;
+      if (!res.ok || !data?.success || !data.blueprint) {
+        throw new Error(data?.error ?? "تعذر توليد تصميم صفحة الهبوط.");
+      }
+      const bp = data.blueprint;
+      setCurrentConfig((prev) => ({
+        ...prev,
+        desktopSectionOrder: bp.desktopSectionOrder ?? prev.desktopSectionOrder,
+        mobileSectionOrder: bp.mobileSectionOrder ?? prev.mobileSectionOrder,
+        landingBlocks: bp.landingBlocks ?? prev.landingBlocks,
+        reviews: prev.reviews && prev.reviews.length > 0 ? prev.reviews : (bp.reviews ?? prev.reviews),
+        faqItems: prev.faqItems && prev.faqItems.length > 0 ? prev.faqItems : (bp.faqItems ?? prev.faqItems),
+        promoCountdownTextAr: bp.promoCountdownTextAr ?? prev.promoCountdownTextAr,
+        galleryStudioBackground: bp.recommendedGalleryBackground ?? prev.galleryStudioBackground,
+        showPromoBanner: true,
+        showReviews: true,
+        showFaq: true,
+      }));
+      setFeedback({
+        type: "success",
+        text: `✨ جهّز وكيل التصميم الصفحة ببلوكات متماسكة: ${bp.designRationaleAr ?? "تحقق من المعاينة ثم احفظ أو انشر."}`,
+      });
+    } catch (err: unknown) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "فشل تصميم الصفحة بالذكاء الاصطناعي.",
+      });
+    } finally {
+      setAiDesigning(false);
+    }
+  };
+
   const handleDemoSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!demoCustomerName.trim() || !demoPhone.trim()) {
@@ -247,7 +328,7 @@ export default function ProductPageDesigner() {
     }
     const mockOrderId = `ORD_DEMO_${Math.floor(10000 + Math.random() * 90000)}`;
     if (selectedProductId && selectedProductId !== "global_default") {
-      visitorTracker.trackOrderCreated(selectedProductId, mockOrderId, demoWilaya, true);
+      void visitorTracker.trackOrderCreated(selectedProductId, mockOrderId, demoWilaya, true);
     }
     setDemoOrderSubmitted(true);
     setTimeout(() => {
@@ -266,6 +347,14 @@ export default function ProductPageDesigner() {
         return currentConfig.showFeatures;
       case "benefits":
         return currentConfig.showBenefits;
+      case "specs":
+        return currentConfig.showSpecs !== false;
+      case "promoBanner":
+        return currentConfig.showPromoBanner !== false;
+      case "reviews":
+        return currentConfig.showReviews !== false;
+      case "faq":
+        return currentConfig.showFaq !== false;
       default:
         return true;
     }
@@ -276,7 +365,7 @@ export default function ProductPageDesigner() {
 
   return (
     <div className="space-y-6" dir="rtl">
-      {/* ── Page Header ────────────────────────────────────────────────────── */}
+      {/* ── المنطقة الحارة: العنوان وحالة النشر وإجراءات التنفيذ ─────────────── */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-5">
         <div>
           <div className="flex items-center gap-2">
@@ -284,37 +373,36 @@ export default function ProductPageDesigner() {
               href="/dashboard/products"
               className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
             >
-              <ArrowLeft className="h-3 w-3" />
-              العودة إلى الكتالوج والمخزون
+              <ArrowRight className="h-3.5 w-3.5" />
+              العودة إلى المنتجات
             </Link>
           </div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2 mt-1">
             <LayoutTemplate className="h-6 w-6 text-primary" />
-            محرر صفحات المنتجات
+            مصمم صفحات الهبوط
           </h1>
           <p className="text-xs text-muted-foreground mt-0.5">
-            التحكم البصري في ترتيب معرض الصور، نموذج الطلب، المميزات والمنتجات المقترحة مع محاكي متجر آمن 100%.
+            رتّب أقسام صفحة المنتج ومعرض الصور ونموذج الطلب مع معاينة فورية.
           </p>
         </div>
 
-        {/* Global Action Bar */}
+        {/* شريط الإجراءات العام */}
         <div className="flex items-center flex-wrap gap-2">
           {currentPage?.status === "published" && (
-            <Badge className="bg-emerald-600 text-white text-[11px] py-1">منشور (Live)</Badge>
+            <ReuiBadge variant="success-light" size="sm">
+              منشور الآن
+            </ReuiBadge>
           )}
           {currentPage?.status === "preview_ready" && (
-            <Badge variant="secondary" className="bg-blue-500/15 text-blue-700 dark:text-blue-300 text-[11px] py-1">
+            <ReuiBadge variant="info-light" size="sm">
               جاهز للمعاينة
-            </Badge>
+            </ReuiBadge>
           )}
 
           {isDirty && (
-            <Badge
-              variant="outline"
-              className="bg-amber-500/10 text-amber-600 border-amber-300 dark:border-amber-700 animate-pulse text-xs py-1"
-            >
+            <AffectBadge tone="warning" dot live size="md">
               تغييرات غير محفوظة
-            </Badge>
+            </AffectBadge>
           )}
 
           {currentPage && (
@@ -376,6 +464,25 @@ export default function ProductPageDesigner() {
         </div>
       </div>
 
+      {/* Polaris-style Sticky Contextual Save Bar when Unsaved Changes Exist */}
+      {isDirty && (
+        <div className="sticky top-14 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/70 bg-amber-50 px-4 py-2.5 text-amber-950 shadow-md dark:border-amber-600/60 dark:bg-amber-950/90 dark:text-amber-100">
+          <div className="flex items-center gap-2 text-xs font-bold">
+            <AlertTriangle className="size-4 text-amber-600 dark:text-amber-400" />
+            <span>لديك تغييرات غير محفوظة في تصميم صفحة الهبوط</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={handleResetDraft} className="h-7 text-xs">
+              تراجع
+            </Button>
+            <Button type="button" size="sm" onClick={handleSaveDraft} className="h-7 gap-1 text-xs font-bold">
+              <Save className="size-3.5" />
+              حفظ التغييرات الآن
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* Feedback Toast */}
       {feedback && (
         <Alert
@@ -415,47 +522,22 @@ export default function ProductPageDesigner() {
           </select>
         </div>
 
-        {/* Viewport Switcher */}
+        {/* مبدل حجم الشاشة */}
         <div className="lg:col-span-6 flex flex-wrap items-center justify-start lg:justify-end gap-2">
-          <span className="text-xs text-muted-foreground me-2">حجم المعاينة:</span>
-          <div className="inline-flex max-w-full flex-wrap rounded-lg border bg-muted/30 p-1">
-            <button
-              type="button"
-              onClick={() => setViewport("desktop")}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded text-xs font-medium transition-all ${
-                viewport === "desktop"
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Monitor className="h-3.5 w-3.5" />
-              <span>Desktop</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewport("tablet")}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded text-xs font-medium transition-all ${
-                viewport === "tablet"
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Tablet className="h-3.5 w-3.5" />
-              <span>Tablet (768px)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewport("mobile")}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded text-xs font-medium transition-all ${
-                viewport === "mobile"
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Smartphone className="h-3.5 w-3.5" />
-              <span>Mobile (375px)</span>
-            </button>
-          </div>
+          <span className="text-xs text-muted-foreground">المعاينة:</span>
+          <SegmentedControl<"desktop" | "tablet" | "mobile">
+            kind="radio"
+            variant="tray"
+            size="sm"
+            value={viewport}
+            onChange={setViewport}
+            aria-label="حجم المعاينة"
+            options={[
+              { value: "desktop", label: "حاسوب", icon: <Monitor className="size-3.5" /> },
+              { value: "tablet", label: "لوحي", icon: <Tablet className="size-3.5" /> },
+              { value: "mobile", label: "هاتف", icon: <Smartphone className="size-3.5" /> },
+            ]}
+          />
         </div>
       </div>
 
@@ -479,137 +561,107 @@ export default function ProductPageDesigner() {
             </CardHeader>
 
             <CardContent className="p-4 space-y-4">
-              {/* Desktop vs Mobile Ordering Tabs */}
-              <div className="flex rounded-lg bg-muted p-1 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setActiveOrderTab("desktop")}
-                  className={`flex-1 py-1.5 rounded text-center font-medium transition-all ${
-                    activeOrderTab === "desktop"
-                      ? "bg-background text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  🖥️ ترتيب سطح المكتب (Desktop)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveOrderTab("mobile")}
-                  className={`flex-1 py-1.5 rounded text-center font-medium transition-all ${
-                    activeOrderTab === "mobile"
-                      ? "bg-background text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  📱 ترتيب الهاتف واللوحي (Mobile)
-                </button>
-              </div>
+              {/* تبويب ترتيب الحاسوب مقابل الهاتف */}
+              <SegmentedControl<"desktop" | "mobile">
+                kind="tabs"
+                variant="tray"
+                size="sm"
+                fullWidth
+                value={activeOrderTab}
+                onChange={setActiveOrderTab}
+                aria-label="ترتيب العناصر حسب الجهاز"
+                options={[
+                  { value: "desktop", label: "سطح المكتب", icon: <Monitor className="size-3.5" /> },
+                  { value: "mobile", label: "الهاتف واللوحي", icon: <Smartphone className="size-3.5" /> },
+                ]}
+              />
 
-              {/* Desktop Layout Mode Switcher */}
+              {/* تخطيط الحاسوب */}
               {activeOrderTab === "desktop" && (
                 <div className="bg-muted/40 p-3 rounded-lg border space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="text-xs font-bold text-foreground">تخطيط الصور ونموذج الطلب على Desktop:</div>
-                      <div className="text-[11px] text-muted-foreground">
-                        وضع النموذج والمعرض جنباً إلى جنب أم متتاليين
-                      </div>
-                    </div>
+                  <div>
+                    <div className="text-xs font-bold text-foreground">تخطيط المعرض ونموذج الطلب على الحاسوب</div>
+                    <div className="text-xs text-muted-foreground">عرض النموذج بجانب الصور أم أسفلها</div>
                   </div>
                   <div className="grid grid-cols-2 gap-2 pt-1">
                     <button
                       type="button"
                       onClick={() => handleToggleDesktopMode("split")}
-                      className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded border text-xs font-medium transition-all ${
+                      className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded border text-xs font-medium transition-colors ${
                         currentConfig.desktopLayoutMode === "split"
                           ? "bg-primary text-primary-foreground border-primary"
                           : "bg-background text-muted-foreground hover:bg-muted"
                       }`}
                     >
                       <Columns className="h-3.5 w-3.5" />
-                      قسمان متجاوران (Split)
+                      قسمان متجاوران
                     </button>
                     <button
                       type="button"
                       onClick={() => handleToggleDesktopMode("stacked")}
-                      className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded border text-xs font-medium transition-all ${
+                      className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded border text-xs font-medium transition-colors ${
                         currentConfig.desktopLayoutMode === "stacked"
                           ? "bg-primary text-primary-foreground border-primary"
                           : "bg-background text-muted-foreground hover:bg-muted"
                       }`}
                     >
                       <Layers className="h-3.5 w-3.5" />
-                      تتالي رأسي (Stacked)
+                      تتالي رأسي
                     </button>
                   </div>
                 </div>
               )}
 
-              {/* Section Ordering List */}
-              <div className="space-y-2 pt-1">
-                {(activeOrderTab === "desktop"
-                  ? currentConfig.desktopSectionOrder
-                  : currentConfig.mobileSectionOrder
-                ).map((secId, idx, arr) => {
-                  const meta = ALL_LAYOUT_SECTIONS.find((s) => s.id === secId);
-                  if (!meta) return null;
-                  const isVisible = isSectionVisible(secId);
-
-                  return (
-                    <div
-                      key={secId}
-                      className={`flex items-center justify-between p-2.5 rounded-lg border text-xs transition-all ${
-                        !isVisible
-                          ? "opacity-50 bg-muted/20 border-dashed"
-                          : "bg-background border-border hover:border-primary/40 shadow-xs"
-                      }`}
-                    >
-                      {/* Section Info */}
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="flex-shrink-0 size-5 rounded-full bg-muted text-muted-foreground flex items-center justify-center text-[10px] font-mono font-bold">
-                          {idx + 1}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="font-semibold text-foreground truncate flex items-center gap-1.5">
-                            {meta.labelAr}
-                            {meta.isEssential && (
-                              <Badge
-                                variant="secondary"
-                                className="text-[9px] px-1.5 py-0 h-4 bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
-                              >
-                                أساسي
-                              </Badge>
-                            )}
-                          </div>
-                          <div className="text-[10px] text-muted-foreground truncate">{meta.descriptionAr}</div>
-                        </div>
-                      </div>
-
-                      {/* Controls (Move Up, Move Down) */}
-                      <div className="flex items-center gap-1 flex-shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleMoveSection(idx, "up", activeOrderTab)}
-                          disabled={idx === 0}
-                          className="p-1 rounded hover:bg-muted text-muted-foreground disabled:opacity-20"
-                          title="تحريك للأعلى"
-                        >
-                          <MoveUp className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleMoveSection(idx, "down", activeOrderTab)}
-                          disabled={idx === arr.length - 1}
-                          className="p-1 rounded hover:bg-muted text-muted-foreground disabled:opacity-20"
-                          title="تحريك للأسفل"
-                        >
-                          <MoveDown className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+              {/* وكيل تصميم الهبوط الذكي */}
+              <div className="rounded-xl border border-amber-300/70 bg-amber-500/10 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-bold flex items-center gap-1.5 text-foreground">
+                    <Wand2 className="size-3.5 text-amber-600" />
+                    <span>مصمم الهبوط الذكي</span>
+                  </div>
+                  <ReuiBadge variant="outline" size="xs">
+                    بلوكات متماسكة
+                  </ReuiBadge>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  يقترح الوكيل تركيبة البلوكات (العرض، قبل/بعد، خطوات الطلب، الضمان، والأسئلة) متناسقة مع ستايل القالب
+                  دون المساس بأمان الفورم.
+                </p>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Input
+                    value={aiDesignGoal}
+                    onChange={(e) => setAiDesignGoal(e.target.value)}
+                    placeholder="هدف إضافي (اختياري): مثلاً التركيز على المعاينة أو خصم القطعتين..."
+                    className="h-8 flex-1 bg-background text-xs"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void handleAiDesignPage()}
+                    disabled={aiDesigning}
+                    className="h-8 gap-1.5 text-xs font-bold shrink-0"
+                  >
+                    {aiDesigning ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+                    <span>{aiDesigning ? "جاري التصميم..." : "تصميم الصفحة تلقائياً"}</span>
+                  </Button>
+                </div>
               </div>
+
+              {/* Section Ordering List (Drag & Drop + Accessible Buttons) */}
+              <SortableSectionList
+                order={
+                  activeOrderTab === "desktop" ? currentConfig.desktopSectionOrder : currentConfig.mobileSectionOrder
+                }
+                isVisible={isSectionVisible}
+                onReorder={(nextOrder) =>
+                  setCurrentConfig((prev) =>
+                    activeOrderTab === "desktop"
+                      ? { ...prev, desktopSectionOrder: nextOrder }
+                      : { ...prev, mobileSectionOrder: nextOrder },
+                  )
+                }
+                onMove={(idx, dir) => handleMoveSection(idx, dir, activeOrderTab)}
+              />
 
               {/* ── Section Visibility Toggles ──────────────────────────────── */}
               <div className="border-t pt-4 space-y-3">
@@ -663,6 +715,54 @@ export default function ProductPageDesigner() {
                   />
                 </div>
 
+                {/* Show/Hide Specs */}
+                <div className="flex items-center justify-between p-2 rounded-lg bg-muted/20 border text-xs">
+                  <div>
+                    <div className="font-medium">جدول المواصفات (Specs)</div>
+                    <div className="text-[10px] text-muted-foreground">الخصائص الفنية المضافة للمنتج</div>
+                  </div>
+                  <Switch
+                    checked={currentConfig.showSpecs !== false}
+                    onCheckedChange={(val) => setCurrentConfig((prev) => ({ ...prev, showSpecs: Boolean(val) }))}
+                  />
+                </div>
+
+                {/* Show/Hide Promo Banner */}
+                <div className="flex items-center justify-between p-2 rounded-lg bg-muted/20 border text-xs">
+                  <div>
+                    <div className="font-medium">بلوكات وصور الهبوط (Promo Blocks)</div>
+                    <div className="text-[10px] text-muted-foreground">شريط الندرة والبانرات الترويجية</div>
+                  </div>
+                  <Switch
+                    checked={currentConfig.showPromoBanner !== false}
+                    onCheckedChange={(val) => setCurrentConfig((prev) => ({ ...prev, showPromoBanner: Boolean(val) }))}
+                  />
+                </div>
+
+                {/* Show/Hide Reviews */}
+                <div className="flex items-center justify-between p-2 rounded-lg bg-muted/20 border text-xs">
+                  <div>
+                    <div className="font-medium">تقييمات الزبائن (Reviews)</div>
+                    <div className="text-[10px] text-muted-foreground">شهادات وتجارب العملاء</div>
+                  </div>
+                  <Switch
+                    checked={currentConfig.showReviews !== false}
+                    onCheckedChange={(val) => setCurrentConfig((prev) => ({ ...prev, showReviews: Boolean(val) }))}
+                  />
+                </div>
+
+                {/* Show/Hide FAQ */}
+                <div className="flex items-center justify-between p-2 rounded-lg bg-muted/20 border text-xs">
+                  <div>
+                    <div className="font-medium">الأسئلة الشائعة (FAQ)</div>
+                    <div className="text-[10px] text-muted-foreground">أسئلة المنتج أو الأسئلة الافتراضية</div>
+                  </div>
+                  <Switch
+                    checked={currentConfig.showFaq !== false}
+                    onCheckedChange={(val) => setCurrentConfig((prev) => ({ ...prev, showFaq: Boolean(val) }))}
+                  />
+                </div>
+
                 {/* Checkout Protection Notice */}
                 <div className="bg-emerald-500/10 border border-emerald-500/30 p-2.5 rounded-lg flex items-start gap-2 text-xs text-emerald-900 dark:text-emerald-300">
                   <ShieldCheck className="h-4 w-4 flex-shrink-0 mt-0.5 text-emerald-600" />
@@ -676,6 +776,8 @@ export default function ProductPageDesigner() {
               </div>
             </CardContent>
           </Card>
+
+          <LandingContentBuilderCard config={currentConfig} onChange={setCurrentConfig} product={selectedProduct} />
         </div>
 
         {/* ── Column 2: Live Responsive Preview (7 Cols) ───────────────────── */}
@@ -751,7 +853,8 @@ export default function ProductPageDesigner() {
                   <div className="grid grid-cols-12 gap-5 items-start">
                     {/* Left/Right Column A: Gallery */}
                     <div className="col-span-6 min-w-0 space-y-3">
-                      {isSectionVisible("gallery") && renderGallerySection(selectedProduct)}
+                      {isSectionVisible("gallery") &&
+                        renderGallerySection(selectedProduct, currentConfig.galleryStudioBackground)}
                       {isSectionVisible("title") && renderTitleSection(selectedProduct)}
                       {isSectionVisible("subtitle") && renderSubtitleSection(selectedProduct)}
                       {isSectionVisible("description") && renderDescriptionSection(selectedProduct)}
@@ -775,8 +878,12 @@ export default function ProductPageDesigner() {
                   </div>
 
                   {/* Other sequential sections below the split */}
+                  {isSectionVisible("specs") && renderSpecsPreviewSection(selectedProduct)}
+                  {isSectionVisible("promoBanner") && renderPromoBlocksPreview(currentConfig, selectedProduct)}
                   {isSectionVisible("features") && renderFeaturesSection(selectedProduct)}
                   {isSectionVisible("benefits") && renderBenefitsSection()}
+                  {isSectionVisible("reviews") && renderReviewsPreview(currentConfig)}
+                  {isSectionVisible("faq") && renderFaqPreview(currentConfig)}
                   {isSectionVisible("relatedProducts") &&
                     renderRelatedProductsSection(products, selectedProduct, setSelectedProductId)}
                 </div>
@@ -792,7 +899,11 @@ export default function ProductPageDesigner() {
                       case "subtitle":
                         return <React.Fragment key={secId}>{renderSubtitleSection(selectedProduct)}</React.Fragment>;
                       case "gallery":
-                        return <React.Fragment key={secId}>{renderGallerySection(selectedProduct)}</React.Fragment>;
+                        return (
+                          <React.Fragment key={secId}>
+                            {renderGallerySection(selectedProduct, currentConfig.galleryStudioBackground)}
+                          </React.Fragment>
+                        );
                       case "orderForm":
                         return (
                           <React.Fragment key={secId}>
@@ -812,10 +923,24 @@ export default function ProductPageDesigner() {
                         );
                       case "description":
                         return <React.Fragment key={secId}>{renderDescriptionSection(selectedProduct)}</React.Fragment>;
+                      case "specs":
+                        return (
+                          <React.Fragment key={secId}>{renderSpecsPreviewSection(selectedProduct)}</React.Fragment>
+                        );
+                      case "promoBanner":
+                        return (
+                          <React.Fragment key={secId}>
+                            {renderPromoBlocksPreview(currentConfig, selectedProduct)}
+                          </React.Fragment>
+                        );
                       case "features":
                         return <React.Fragment key={secId}>{renderFeaturesSection(selectedProduct)}</React.Fragment>;
                       case "benefits":
                         return <React.Fragment key={secId}>{renderBenefitsSection()}</React.Fragment>;
+                      case "reviews":
+                        return <React.Fragment key={secId}>{renderReviewsPreview(currentConfig)}</React.Fragment>;
+                      case "faq":
+                        return <React.Fragment key={secId}>{renderFaqPreview(currentConfig)}</React.Fragment>;
                       case "relatedProducts":
                         return (
                           <React.Fragment key={secId}>
@@ -876,20 +1001,25 @@ function renderSubtitleSection(product: Product | null) {
   );
 }
 
-function renderGallerySection(product: Product | null) {
-  const cover = product?.images[0] || "/placeholder.svg";
+function renderGallerySection(product: Product | null, studioBackground: "default" | "pure_white" = "default") {
+  const cover = product?.images[0] ?? "/placeholder.svg";
+  const isPureWhite = studioBackground === "pure_white";
   return (
     <div className="space-y-2">
-      <div className="relative aspect-4/3 w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-50 flex items-center justify-center">
+      <div
+        className={`relative aspect-4/3 w-full rounded-xl overflow-hidden border flex items-center justify-center ${
+          isPureWhite ? "border-slate-200/70 bg-white p-4 ring-1 ring-slate-100" : "border-slate-200 bg-slate-50"
+        }`}
+      >
         <Image
           src={cover}
-          alt={product?.title || "Product"}
+          alt={product?.title ?? "Product"}
           fill
-          className="object-cover"
-          unoptimized={cover.startsWith("data:")}
+          className={isPureWhite ? "object-contain p-4" : "object-cover"}
+          unoptimized={shouldUseUnoptimizedImage(cover)}
         />
-        <div className="absolute top-2 right-2 bg-white/90 backdrop-blur-xs text-amber-800 text-[10px] px-2 py-0.5 rounded-md font-bold border border-slate-200 shadow-2xs">
-          ضمان المعاينة
+        <div className="absolute top-2 right-2 bg-white/95 backdrop-blur-xs text-amber-800 text-[10px] px-2 py-0.5 rounded-md font-bold border border-slate-200 shadow-2xs">
+          {isPureWhite ? "خلفية ستوديو بيضاء" : "ضمان المعاينة"}
         </div>
       </div>
       {/* Thumbnail indicators */}
@@ -902,7 +1032,13 @@ function renderGallerySection(product: Product | null) {
                 i === 0 ? "border-amber-500 ring-1 ring-amber-500" : "border-slate-200 opacity-70"
               }`}
             >
-              <Image src={img} alt="Thumb" fill className="object-cover" unoptimized={img.startsWith("data:")} />
+              <Image
+                src={img}
+                alt="Thumb"
+                fill
+                className="object-cover"
+                unoptimized={shouldUseUnoptimizedImage(img)}
+              />
             </div>
           ))}
         </div>
@@ -923,7 +1059,7 @@ function renderOrderFormSection(
   setDelivery: (v: "home" | "desk") => void,
   onSubmit: (e: React.FormEvent) => void,
 ) {
-  const price = product?.sellingPrice || 4950;
+  const price = product?.sellingPrice ?? 4950;
   const shipping = delivery === "home" ? 500 : 350;
   const total = price + shipping;
 
@@ -936,10 +1072,11 @@ function renderOrderFormSection(
 
       <form onSubmit={onSubmit} className="space-y-2.5">
         <div>
-          <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+          <label htmlFor="designer-demo-name" className="text-[11px] font-semibold text-slate-700 block mb-1">
             الاسم واللقب الكريم <span className="text-red-500">*</span>
           </label>
           <input
+            id="designer-demo-name"
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -950,10 +1087,11 @@ function renderOrderFormSection(
         </div>
 
         <div>
-          <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+          <label htmlFor="designer-demo-phone" className="text-[11px] font-semibold text-slate-700 block mb-1">
             رقم الهاتف للتواصل <span className="text-red-500">*</span>
           </label>
           <input
+            id="designer-demo-phone"
             type="tel"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
@@ -964,10 +1102,11 @@ function renderOrderFormSection(
         </div>
 
         <div>
-          <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+          <label htmlFor="designer-demo-wilaya" className="text-[11px] font-semibold text-slate-700 block mb-1">
             الولاية (69 ولاية) <span className="text-red-500">*</span>
           </label>
           <select
+            id="designer-demo-wilaya"
             value={wilaya}
             onChange={(e) => setWilaya(e.target.value)}
             className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-amber-500 focus:bg-white"
@@ -981,7 +1120,7 @@ function renderOrderFormSection(
         </div>
 
         <div>
-          <label className="text-[11px] font-semibold text-slate-700 block mb-1">مكان الاستلام:</label>
+          <span className="text-[11px] font-semibold text-slate-700 block mb-1">مكان الاستلام:</span>
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -1126,6 +1265,81 @@ function renderRelatedProductsSection(
             </button>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+function renderSpecsPreviewSection(product: Product | null) {
+  const fields = product?.customFields ?? [];
+  if (fields.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-3 text-[11px] text-slate-500">
+        جدول المواصفات المخصص: يظهر تلقائياً عند إضافة خصائص في محرر المنتج.
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-1.5 rounded-xl border border-slate-200 bg-white p-3 text-xs">
+      <div className="font-bold text-slate-900">جدول المواصفات المخصصة ({fields.length})</div>
+      <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+        {fields.slice(0, 4).map((f) => (
+          <div key={f.id} className="flex justify-between rounded bg-slate-50 px-2 py-1">
+            <span className="text-slate-500">{f.label}:</span>
+            <span className="font-bold text-slate-900">{f.value}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function renderPromoBlocksPreview(config: ProductPageLayoutConfig, product: Product | null = null) {
+  const hasBlocks = (config.landingBlocks?.length ?? 0) > 0;
+  const hasCountdown = Boolean(config.promoCountdownTextAr?.trim());
+  if (!hasBlocks && !hasCountdown) return null;
+  const isSpreeVisual = config.templateStyle === "storefront_classic";
+  return (
+    <div className="-mx-4 sm:-mx-6">
+      <PromoBlocksSection
+        blocks={config.landingBlocks}
+        countdownTextAr={config.promoCountdownTextAr}
+        isSpreeVisual={isSpreeVisual}
+        liquidContext={{
+          productTitle: product?.title ?? "منتج ORVA",
+          productPriceDzd: product?.sellingPrice ?? 4500,
+          shippingBadgeAr: formatShippingBadgeAr(product?.shippingPolicy) ?? undefined,
+          hasFreeShipping: Boolean(product?.shippingPolicy && product.shippingPolicy.mode !== "standard"),
+        }}
+      />
+    </div>
+  );
+}
+
+function renderReviewsPreview(config: ProductPageLayoutConfig) {
+  const reviews = config.reviews ?? [];
+  if (reviews.length === 0) return null;
+  return (
+    <div className="space-y-1.5 rounded-xl border border-slate-200 bg-white p-3 text-xs">
+      <div className="font-bold text-slate-900">آراء وتقييمات الزبائن ({reviews.length})</div>
+      {reviews.slice(0, 2).map((rev) => (
+        <div key={rev.id} className="rounded bg-slate-50 p-2 text-[11px]">
+          <div className="font-bold text-slate-900">
+            {rev.author} {rev.wilaya ? `• ${rev.wilaya}` : ""} ({rev.rating}/5 ★)
+          </div>
+          <div className="text-slate-600">{rev.comment}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function renderFaqPreview(config: ProductPageLayoutConfig) {
+  const count = config.faqItems?.length ?? 0;
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-3 text-[11px]">
+      <div className="font-bold text-slate-900">
+        {count > 0 ? `الأسئلة الشائعة المخصصة (${count})` : "الأسئلة الشائعة الافتراضية لمتجر أورفا"}
       </div>
     </div>
   );

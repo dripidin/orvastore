@@ -1,0 +1,348 @@
+import Image from "next/image";
+
+import {
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  HelpCircle,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Verified,
+  XCircle,
+  Zap,
+} from "lucide-react";
+
+import { PackFaq } from "@/components/storefront/pack/pack-faq";
+import { shouldUseUnoptimizedImage } from "@/lib/media/image-utils";
+import type { LandingRichBlock, ProductFaqItem, ProductReviewItem } from "@/lib/repository/layout-types";
+import { type LiquidLiteContext, renderLiquidLite } from "@/lib/templates/liquid-lite";
+
+function renderComparisonBlock(block: LandingRichBlock, ctx: LiquidLiteContext) {
+  const beforePts =
+    block.beforePoints && block.beforePoints.length > 0 ? block.beforePoints : ["جودة غير مستقرة", "بدون معاينة مسبقة"];
+  const afterPts =
+    block.afterPoints && block.afterPoints.length > 0 ? block.afterPoints : ["جودة مجرّبة ومضمونة", "معاينة قبل الدفع"];
+  return (
+    <article
+      key={block.id}
+      className="overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-xs sm:p-7"
+    >
+      <div className="mb-4 space-y-1.5 text-center">
+        {block.badgeAr && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-0.5 font-bold text-[11px] text-amber-900">
+            <Sparkles className="size-3" aria-hidden="true" />
+            {renderLiquidLite(block.badgeAr, ctx)}
+          </span>
+        )}
+        <h3 className="font-black text-lg text-slate-950 sm:text-2xl">{renderLiquidLite(block.titleAr, ctx)}</h3>
+      </div>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="rounded-2xl border border-rose-200/80 bg-rose-50/40 p-4 space-y-2.5">
+          <div className="font-black text-sm text-rose-800">
+            {renderLiquidLite(block.beforeLabelAr ?? "قبل / البدائل التقليدية", ctx)}
+          </div>
+          <ul className="space-y-2 text-xs text-slate-700 sm:text-sm">
+            {beforePts.map((pt, idx) => (
+              <li key={idx} className="flex items-start gap-2">
+                <XCircle className="mt-0.5 size-4 shrink-0 text-rose-500" aria-hidden="true" />
+                <span>{renderLiquidLite(pt, ctx)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-2.5">
+          <div className="font-black text-sm text-emerald-900">
+            {renderLiquidLite(block.afterLabelAr ?? "بعد / اختيار {{ product.title }}", ctx)}
+          </div>
+          <ul className="space-y-2 text-xs text-slate-800 sm:text-sm">
+            {afterPts.map((pt, idx) => (
+              <li key={idx} className="flex items-start gap-2">
+                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                <span className="font-medium">{renderLiquidLite(pt, ctx)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function renderChecklistBlock(block: LandingRichBlock, ctx: LiquidLiteContext, isTrust: boolean) {
+  const items = block.items ?? [];
+  return (
+    <article
+      key={block.id}
+      className={
+        isTrust
+          ? "overflow-hidden rounded-3xl border border-emerald-200 bg-gradient-to-br from-emerald-50/80 via-white to-white p-5 shadow-xs sm:p-7"
+          : "overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-xs sm:p-7"
+      }
+    >
+      <div className="space-y-3">
+        {block.badgeAr && (
+          <span
+            className={
+              isTrust
+                ? "inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-0.5 font-bold text-[11px] text-emerald-900"
+                : "inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-0.5 font-bold text-[11px] text-slate-800"
+            }
+          >
+            {isTrust ? (
+              <ShieldCheck className="size-3" aria-hidden="true" />
+            ) : (
+              <Zap className="size-3 text-amber-600" aria-hidden="true" />
+            )}
+            {renderLiquidLite(block.badgeAr, ctx)}
+          </span>
+        )}
+        <h3 className="font-black text-lg text-slate-950 sm:text-2xl">{renderLiquidLite(block.titleAr, ctx)}</h3>
+        {block.bodyAr && (
+          <p className="whitespace-pre-line text-xs text-slate-600 leading-relaxed sm:text-sm">
+            {renderLiquidLite(block.bodyAr, ctx)}
+          </p>
+        )}
+        {items.length > 0 && (
+          <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-3">
+            {items.map((item, idx) => (
+              <div
+                key={idx}
+                className="flex items-start gap-2.5 rounded-2xl border border-slate-200/80 bg-white/90 p-3.5 text-xs text-slate-800 shadow-2xs sm:text-sm"
+              >
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-amber-500/15 font-mono font-black text-amber-800 text-xs">
+                  {idx + 1}
+                </span>
+                <span className="leading-relaxed">{renderLiquidLite(item, ctx)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
+
+export function PromoBlocksSection({
+  blocks,
+  countdownTextAr,
+  liquidContext = {},
+  isSpreeVisual = false,
+}: {
+  blocks?: LandingRichBlock[];
+  countdownTextAr?: string;
+  liquidContext?: LiquidLiteContext;
+  isSpreeVisual?: boolean;
+}) {
+  const hasBlocks = Array.isArray(blocks) && blocks.length > 0;
+  const renderedCountdown = renderLiquidLite(countdownTextAr, liquidContext);
+  const hasCountdown = renderedCountdown.length > 0;
+  if (!hasBlocks && !hasCountdown) return null;
+
+  return (
+    <section aria-label="العروض والمميزات الترويجية" className="mx-auto max-w-7xl space-y-5 px-4 sm:px-6" dir="rtl">
+      {hasCountdown && (
+        <div
+          className={
+            isSpreeVisual
+              ? "flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-200 bg-gradient-to-l from-sky-50 via-white to-white px-5 py-3.5 text-slate-900 shadow-2xs"
+              : "flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-gradient-to-l from-amber-50 via-amber-100/70 to-white px-5 py-3.5 text-slate-900 shadow-2xs"
+          }
+        >
+          <div className="flex items-center gap-2.5 text-xs font-extrabold sm:text-sm">
+            <Clock
+              className={isSpreeVisual ? "size-4 shrink-0 text-sky-700" : "size-4 shrink-0 text-amber-700"}
+              aria-hidden="true"
+            />
+            <span>{renderedCountdown}</span>
+          </div>
+          <a
+            href="#order-form-container"
+            className={
+              isSpreeVisual
+                ? "inline-flex items-center gap-1 rounded-xl bg-sky-600 px-3.5 py-1.5 font-black text-xs text-white transition hover:bg-sky-700"
+                : "inline-flex items-center gap-1 rounded-xl bg-amber-500 px-3.5 py-1.5 font-black text-xs text-slate-950 transition hover:bg-amber-600"
+            }
+          >
+            استفد من العرض الآن
+          </a>
+        </div>
+      )}
+
+      {hasBlocks && (
+        <div className="grid grid-cols-1 gap-4">
+          {blocks.map((block) => {
+            if (block.type === "before_after" || block.type === "comparison_table") {
+              return renderComparisonBlock(block, liquidContext);
+            }
+            if (block.type === "how_it_works" || block.type === "trust_guarantee") {
+              return renderChecklistBlock(block, liquidContext, block.type === "trust_guarantee");
+            }
+            const isHeroOrScarcity = block.type === "hero_offer" || block.type === "stock_scarcity";
+            const articleClass = isHeroOrScarcity
+              ? "overflow-hidden rounded-3xl border border-amber-200 bg-gradient-to-br from-amber-50/70 via-white to-white p-5 shadow-xs sm:p-7"
+              : "overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-xs sm:p-7";
+            return (
+              <article key={block.id} className={articleClass}>
+                <div className="grid grid-cols-1 items-center gap-5 md:grid-cols-12">
+                  <div className={block.imageUrl ? "space-y-2.5 md:col-span-7" : "space-y-2.5 md:col-span-12"}>
+                    {block.badgeAr && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-0.5 font-bold text-[11px] text-amber-900">
+                        <Sparkles className="size-3" aria-hidden="true" />
+                        {renderLiquidLite(block.badgeAr, liquidContext)}
+                      </span>
+                    )}
+                    <h3 className="font-black text-lg text-slate-950 sm:text-2xl">
+                      {renderLiquidLite(block.titleAr, liquidContext)}
+                    </h3>
+                    {block.bodyAr && (
+                      <p className="whitespace-pre-line text-xs text-slate-600 leading-relaxed sm:text-sm">
+                        {renderLiquidLite(block.bodyAr, liquidContext)}
+                      </p>
+                    )}
+                    {block.ctaLabelAr && (
+                      <div className="pt-1">
+                        <a
+                          href="#order-form-container"
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 font-black text-xs text-slate-950 transition hover:bg-amber-600"
+                        >
+                          {renderLiquidLite(block.ctaLabelAr, liquidContext)}
+                        </a>
+                      </div>
+                    )}
+                  </div>
+
+                  {block.imageUrl && (
+                    <div className="md:col-span-5">
+                      <div
+                        className={
+                          block.type === "studio_showcase"
+                            ? "overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs"
+                            : "overflow-hidden rounded-2xl border border-slate-200 bg-slate-50"
+                        }
+                      >
+                        <Image
+                          src={block.imageUrl}
+                          alt={renderLiquidLite(block.titleAr, liquidContext)}
+                          width={640}
+                          height={480}
+                          sizes="(max-width: 768px) 100vw, 480px"
+                          unoptimized={shouldUseUnoptimizedImage(block.imageUrl)}
+                          className={
+                            block.type === "studio_showcase"
+                              ? "h-auto max-h-80 w-full object-contain"
+                              : "h-auto max-h-80 w-full object-cover"
+                          }
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function ProductReviewsSection({ reviews }: { reviews?: ProductReviewItem[] }) {
+  if (!reviews || reviews.length === 0) return null;
+
+  return (
+    <section aria-labelledby="product-reviews-heading" className="mx-auto max-w-7xl px-4 sm:px-6" dir="rtl">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 id="product-reviews-heading" className="font-black text-lg text-slate-950 sm:text-2xl">
+              تجارب وآراء زبائننا الحقيقية
+            </h2>
+            <p className="text-xs text-slate-500">انطباعات العملاء بعد استلام الطرد ومعاينة المنتج</p>
+          </div>
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 font-bold text-xs text-amber-900">
+            <Star className="size-3.5 fill-amber-500 text-amber-500" aria-hidden="true" />
+            تقييم موثوق
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {reviews.map((review) => {
+            const starCount = Math.max(1, Math.min(5, Math.round(review.rating)));
+            return (
+              <div
+                key={review.id}
+                className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div
+                      role="img"
+                      className="flex items-center gap-0.5 text-amber-500"
+                      aria-label={`تقييم ${starCount} من 5`}
+                    >
+                      {Array.from({ length: starCount }).map((_, idx) => (
+                        <Star key={idx} className="size-3.5 fill-amber-500" aria-hidden="true" />
+                      ))}
+                    </div>
+                    {review.verified !== false && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-[10px] text-emerald-800">
+                        <Verified className="size-3" aria-hidden="true" />
+                        شراء موثق
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-700 leading-relaxed sm:text-sm">{review.comment}</p>
+                </div>
+
+                <div className="flex items-center justify-between border-t border-slate-200/70 pt-2 text-[11px]">
+                  <span className="font-extrabold text-slate-900">{review.author}</span>
+                  {review.wilaya && <span className="text-slate-500">{review.wilaya}</span>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export function ProductFaqSection({ customFaqs }: { customFaqs?: ProductFaqItem[] }) {
+  if (!customFaqs || customFaqs.length === 0) {
+    return <PackFaq />;
+  }
+
+  return (
+    <section aria-labelledby="custom-product-faq-heading" className="mx-auto max-w-4xl px-4 sm:px-6" dir="rtl">
+      <div className="space-y-5 rounded-3xl border-2 border-slate-200 bg-white p-6 shadow-xs sm:p-9">
+        <div className="space-y-1.5 text-center">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-100 px-3 py-1 font-bold text-amber-900 text-xs">
+            <HelpCircle className="size-3.5 text-amber-700" aria-hidden="true" />
+            <span>أسئلة شائعة عن هذا المنتج</span>
+          </div>
+          <h2 id="custom-product-faq-heading" className="font-black text-xl text-slate-900 sm:text-2xl">
+            كل ما يهمك قبل تأكيد الطلب
+          </h2>
+        </div>
+
+        <div className="divide-y divide-slate-100 text-right">
+          {customFaqs.map((faq, idx) => (
+            <details key={faq.id || idx} className="group pt-4 pb-2" open={idx === 0}>
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-bold text-slate-900 text-sm hover:text-amber-700 sm:text-base">
+                <span>{faq.question}</span>
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-slate-100 group-open:bg-amber-100">
+                  <ChevronDown
+                    className="size-4 text-slate-600 transition-transform group-open:rotate-180 group-open:text-amber-700"
+                    aria-hidden="true"
+                  />
+                </span>
+              </summary>
+              <p className="mt-2.5 pr-1 text-xs text-slate-600 leading-relaxed sm:text-sm">{faq.answer}</p>
+            </details>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}

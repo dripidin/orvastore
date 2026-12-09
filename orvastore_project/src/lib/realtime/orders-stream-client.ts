@@ -2,11 +2,18 @@
 
 let activeSubscribers = 0;
 let sharedSource: EventSource | null = null;
+let streamConnected = false;
 let lastKnownWatermark: string | null = null;
 
 function dispatchOrderSync(): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent("orva:orders-updated"));
+}
+
+/** Returns true when the shared SSE orders stream is currently open and receiving events. */
+export function isOrdersStreamConnected(): boolean {
+  if (typeof EventSource === "undefined" || !sharedSource) return false;
+  return streamConnected && sharedSource.readyState === EventSource.OPEN;
 }
 
 function startSharedStream(): void {
@@ -16,7 +23,16 @@ function startSharedStream(): void {
   const source = new EventSource("/api/orders/stream/", { withCredentials: true });
   sharedSource = source;
 
+  source.onopen = () => {
+    streamConnected = true;
+  };
+
+  source.onerror = () => {
+    streamConnected = false;
+  };
+
   source.addEventListener("connected", (event) => {
+    streamConnected = true;
     try {
       const payload = JSON.parse((event as MessageEvent).data || "{}") as { watermark?: string };
       if (payload.watermark) {
@@ -32,6 +48,7 @@ function startSharedStream(): void {
   });
 
   source.addEventListener("orders_changed", (event) => {
+    streamConnected = true;
     try {
       const payload = JSON.parse((event as MessageEvent).data || "{}") as { watermark?: string };
       if (payload.watermark) {
@@ -46,6 +63,7 @@ function startSharedStream(): void {
 
 function stopSharedStreamIfUnused(): void {
   if (activeSubscribers > 0 || !sharedSource) return;
+  streamConnected = false;
   try {
     sharedSource.close();
   } catch {

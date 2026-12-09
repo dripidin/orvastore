@@ -1,5 +1,14 @@
+import type {
+  ProductCustomField,
+  ProductOptionGroup,
+  ProductShippingPolicy,
+  ProductVariantOffer,
+} from "@/lib/delivery/shipping-policy";
+
 import type { ProductPageLayoutConfig } from "./layout-types";
 import type { OrderStatus } from "./types";
+
+export type { ProductCustomField, ProductOptionGroup, ProductShippingPolicy, ProductVariantOffer };
 
 /**
  * ORVA Store — Phase 7A Data Architecture & Contracts
@@ -75,10 +84,15 @@ export interface Product {
   layout?: ProductPageLayoutConfig | null; // live landing-page section layout (designer)
   layoutDraft?: ProductPageLayoutConfig | null; // unpublished designer draft
   showOutOfStock?: boolean; // admin switch: show "نفدت الكمية مؤقتاً" on cards and landing page
+  shippingPolicy?: ProductShippingPolicy;
+  optionGroups?: ProductOptionGroup[];
+  variants?: ProductVariantOffer[];
+  customFields?: ProductCustomField[];
   categoryId?: string | null;
   categoryName?: string | null;
   categoryIcon?: string | null;
   categoryPath?: string | null;
+  wms?: ProductWmsProfile;
 }
 
 export type ProductCreateInput = Omit<Product, "id" | "createdAt" | "updatedAt"> & {
@@ -164,18 +178,149 @@ export interface StockAdjustment {
   operator?: string;
 }
 
+export type WmsMovementType =
+  | "ADJUSTMENT"
+  | "CYCLE_COUNT"
+  | "FREEZE"
+  | "UNFREEZE"
+  | "ASN_RECEIVE"
+  | "ORDER_RESERVE"
+  | "ORDER_RELEASE"
+  | "ORDER_SHIP"
+  | "ORDER_RETURN"
+  | "BUNDLE_DEDUCT";
+
+export interface BundleComponentSpec {
+  componentProductId: string;
+  componentSku?: string;
+  componentTitle?: string;
+  qtyPerBundle: number;
+}
+
+export interface ProductWmsProfile {
+  storeId?: string;
+  reservedQuantity: number;
+  frozenQuantity: number;
+  asnIncomingQuantity: number;
+  leadTimeDays: number;
+  safetyStockDays: number;
+  barcodeValue: string;
+  supplierName?: string;
+  lastCycleCountAt?: string | null;
+  bundleComponents: BundleComponentSpec[];
+}
+
+export interface StockMovementRecord {
+  id: string;
+  storeId: string;
+  productId: string;
+  sku: string;
+  productTitle: string;
+  movementType: WmsMovementType;
+  deltaAvailable: number;
+  deltaReserved: number;
+  deltaFrozen: number;
+  availableBefore: number;
+  availableAfter: number;
+  reservedBefore: number;
+  reservedAfter: number;
+  frozenBefore: number;
+  frozenAfter: number;
+  unitCostDzd?: number | null;
+  reason: string;
+  referenceId?: string | null;
+  operator: string;
+  createdAt: string;
+}
+
+export interface SupplierAsnItem {
+  productId: string;
+  sku: string;
+  productTitle: string;
+  expectedQty: number;
+  receivedQty: number;
+  unitCostDzd: number;
+}
+
+export type SupplierAsnStatus = "DRAFT" | "IN_TRANSIT" | "PARTIAL" | "RECEIVED" | "CANCELLED";
+
+export interface SupplierAsnRecord {
+  id: string;
+  storeId: string;
+  referenceCode: string;
+  supplierName: string;
+  etaDate?: string | null;
+  notes?: string;
+  status: SupplierAsnStatus;
+  items: SupplierAsnItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface InventoryRecord {
   productId: string;
   sku: string;
   productTitle: string;
   availableQuantity: number;
   reservedQuantity: number; // in active pending/confirmed/shipped orders
-  totalPhysicalQuantity: number; // available + reserved
+  frozenQuantity?: number; // held/quarantined/damaged units
+  asnIncomingQuantity?: number; // ordered from supplier, in transit
+  totalPhysicalQuantity: number; // available + reserved + frozen
   lowStockThreshold: number;
   isLowStock: boolean;
+  daysOfCover?: number;
   stockAdjustments: StockAdjustment[];
   lastAdjustmentTimestamp: string | null;
   lastAdjustmentReason: string | null;
+}
+
+export interface InventorySummaryItem {
+  productId: string;
+  storeId: string;
+  sku: string;
+  barcodeValue: string;
+  productTitle: string;
+  imageUrl?: string | null;
+  status: ProductStatus;
+  sellingPriceDzd: number;
+  purchaseCostDzd: number;
+  marketingCostDzd: number;
+  availableQuantity: number;
+  reservedQuantity: number;
+  frozenQuantity: number;
+  asnIncomingQuantity: number;
+  onHandQuantity: number;
+  lowStockThreshold: number;
+  leadTimeDays: number;
+  safetyStockDays: number;
+  recentOrders30d: number;
+  dailyVelocity: number;
+  daysOfCover: number;
+  reorderPoint: number;
+  recommendedReorderQty: number;
+  riskStatus: "out" | "critical" | "reorder_now" | "healthy";
+  inventoryCapitalDzd: number;
+  retailValueDzd: number;
+  potentialProfitDzd: number;
+  isBundle: boolean;
+  bundleEffectiveAvailable: number | null;
+  bundleLimitingSku: string | null;
+  bundleComponents: BundleComponentSpec[];
+  lastCycleCountAt: string | null;
+}
+
+export interface InventoryValuationKpis {
+  totalSkus: number;
+  totalOnHandUnits: number;
+  totalAvailableUnits: number;
+  totalReservedUnits: number;
+  totalFrozenUnits: number;
+  totalAsnIncomingUnits: number;
+  totalCapitalCostDzd: number;
+  totalRetailValueDzd: number;
+  totalPotentialProfitDzd: number;
+  criticalCoverSkusCount: number; // daysOfCover <= 5 or out of stock
+  reorderNowSkusCount: number;
 }
 
 // ── 5. Delivery Tracking & Courier Adapter Contract ───────────────────────────

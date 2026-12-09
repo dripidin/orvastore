@@ -2,6 +2,8 @@
 
 import * as React from "react";
 
+import dynamic from "next/dynamic";
+
 import {
   AlertCircle,
   BarChart3,
@@ -19,7 +21,6 @@ import {
   Wallet,
   XCircle,
 } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, XAxis, YAxis } from "recharts";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -27,8 +28,84 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { type AnalyticsPeriod, getSwitchCount } from "@/lib/orva-analytics";
-import { formatDzd } from "@/lib/orva-api";
+import { formatDzd, orvaFetch } from "@/lib/orva-api";
 import { useOrvaOrders } from "@/lib/use-orva-orders";
+
+interface StatusChartDatum {
+  status: string;
+  name: string;
+  count: number;
+  fill: string;
+}
+
+interface TopWilayaDatum {
+  wilaya: string;
+  orders: number;
+}
+
+const StatusPieChart = dynamic(
+  () =>
+    import("recharts").then((recharts) => {
+      const { Cell, Pie, PieChart, ResponsiveContainer } = recharts;
+      function StatusPieChartInner({ data }: { data: StatusChartDatum[] }) {
+        return (
+          <ResponsiveContainer width="100%" height="100%">
+            <PieChart>
+              <Pie
+                data={data}
+                dataKey="count"
+                nameKey="name"
+                cx="50%"
+                cy="50%"
+                innerRadius={55}
+                outerRadius={85}
+                paddingAngle={3}
+              >
+                {data.map((entry) => (
+                  <Cell key={`cell-${entry.status}`} fill={entry.fill} />
+                ))}
+              </Pie>
+            </PieChart>
+          </ResponsiveContainer>
+        );
+      }
+      return StatusPieChartInner;
+    }),
+  {
+    ssr: false,
+    loading: () => <div className="h-[240px] w-full animate-pulse rounded-lg bg-muted/40" />,
+  },
+);
+
+const TopWilayasBarChart = dynamic(
+  () =>
+    import("recharts").then((recharts) => {
+      const { Bar, BarChart, CartesianGrid, ResponsiveContainer, XAxis, YAxis } = recharts;
+      function TopWilayasBarChartInner({ data }: { data: TopWilayaDatum[] }) {
+        return (
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={data} margin={{ top: 10, right: 16, left: -12, bottom: 32 }}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.2} />
+              <XAxis
+                dataKey="wilaya"
+                tick={{ fontSize: 11, fontFamily: "inherit" }}
+                interval={0}
+                angle={-20}
+                textAnchor="end"
+              />
+              <YAxis tick={{ fontSize: 11, fontFamily: "inherit" }} allowDecimals={false} />
+              <Bar dataKey="orders" fill="#0284c7" radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        );
+      }
+      return TopWilayasBarChartInner;
+    }),
+  {
+    ssr: false,
+    loading: () => <div className="h-[260px] w-full animate-pulse rounded-lg bg-muted/40" />,
+  },
+);
 
 const periodOptions: { value: AnalyticsPeriod; label: string }[] = [
   { value: "7d", label: "آخر 7 أيام" },
@@ -131,6 +208,34 @@ export function AnalyticsOverview() {
   const [period, setPeriod] = React.useState<AnalyticsPeriod>("30d");
   const [selectedProduct, setSelectedProduct] = React.useState<string>("all");
   const [comparisonMode, setComparisonMode] = React.useState<boolean>(true);
+  const [conversionSummary, setConversionSummary] = React.useState<{
+    abandonedOpen: number;
+    abandonedRecovered: number;
+    abandonedTotal: number;
+    recoveryRatePct: number;
+    abandonedPipelineDzd: number;
+    upsellAcceptedCount: number;
+    upsellRevenueDzd: number;
+    ga4Connected: boolean;
+    gtmConnected: boolean;
+    catalogFeedEnabled: boolean;
+    themeTemplate: string;
+  } | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    orvaFetch("/api/analytics/conversion-summary")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { success?: boolean; conversion?: typeof conversionSummary } | null) => {
+        if (active && data?.success && data.conversion) {
+          setConversionSummary(data.conversion);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Filter orders by product first
   const productFilteredOrders = React.useMemo(() => {
@@ -576,24 +681,7 @@ export function AnalyticsOverview() {
             ) : (
               <>
                 <div className="h-[240px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={statusChartData}
-                        dataKey="count"
-                        nameKey="name"
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={55}
-                        outerRadius={85}
-                        paddingAngle={3}
-                      >
-                        {statusChartData.map((entry) => (
-                          <Cell key={`cell-${entry.status}`} fill={entry.fill} />
-                        ))}
-                      </Pie>
-                    </PieChart>
-                  </ResponsiveContainer>
+                  <StatusPieChart data={statusChartData} />
                 </div>
                 {/* Chart Legend */}
                 <div className="grid grid-cols-2 gap-2 pt-3 border-t mt-2">
@@ -626,25 +714,78 @@ export function AnalyticsOverview() {
               </div>
             ) : (
               <div className="h-[260px] w-full" dir="ltr">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={topWilayasData} margin={{ top: 10, right: 16, left: -12, bottom: 32 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.2} />
-                    <XAxis
-                      dataKey="wilaya"
-                      tick={{ fontSize: 11, fontFamily: "inherit" }}
-                      interval={0}
-                      angle={-20}
-                      textAnchor="end"
-                    />
-                    <YAxis tick={{ fontSize: 11, fontFamily: "inherit" }} allowDecimals={false} />
-                    <Bar dataKey="orders" fill="#0284c7" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+                <TopWilayasBarChart data={topWilayasData} />
               </div>
             )}
           </CardContent>
         </Card>
       </div>
+
+      {/* Wave 4 Growth & Conversion Funnel Intelligence */}
+      {conversionSummary && (
+        <Card className="shadow-xs">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base font-bold">مؤشرات التحويل، السلات المتروكة و Upsell</CardTitle>
+            <CardDescription className="text-xs">
+              أداء الاسترجاع، عروض ما بعد الشراء، وجاهزية أدوات القياس (GA4 / GTM / Catalog XML)
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-xl border bg-muted/20 p-3.5 space-y-1">
+                <div className="text-xs font-semibold text-muted-foreground">سلات متروكة بانتظار الاسترجاع</div>
+                <div className="font-mono text-2xl font-extrabold text-amber-600">
+                  {conversionSummary.abandonedOpen}
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  قيمة متوقعة: {formatDzd(conversionSummary.abandonedPipelineDzd)}
+                </div>
+              </div>
+
+              <div className="rounded-xl border bg-muted/20 p-3.5 space-y-1">
+                <div className="text-xs font-semibold text-muted-foreground">استرجاع السلات المتروكة</div>
+                <div className="font-mono text-2xl font-extrabold text-emerald-600">
+                  {conversionSummary.abandonedRecovered} ({conversionSummary.recoveryRatePct}%)
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  من إجمالي {conversionSummary.abandonedTotal} سلة مسجلة
+                </div>
+              </div>
+
+              <div className="rounded-xl border bg-muted/20 p-3.5 space-y-1">
+                <div className="text-xs font-semibold text-muted-foreground">عوائد 1-Click Upsell بعد الشراء</div>
+                <div className="font-mono text-2xl font-extrabold text-primary">
+                  {formatDzd(conversionSummary.upsellRevenueDzd)}
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  {conversionSummary.upsellAcceptedCount} إضافة مقبولة لنفس الطرود
+                </div>
+              </div>
+
+              <div className="rounded-xl border bg-muted/20 p-3.5 space-y-1.5">
+                <div className="text-xs font-semibold text-muted-foreground">جاهزية القالب والتتبع</div>
+                <div className="flex flex-wrap gap-1.5">
+                  <Badge variant="outline" className="text-xs">
+                    {conversionSummary.themeTemplate === "storefront_spree" ? "قالب سبري (Spree)" : "القالب الكلاسيكي"}
+                  </Badge>
+                  <Badge variant={conversionSummary.ga4Connected ? "default" : "secondary"} className="text-[10px]">
+                    GA4 {conversionSummary.ga4Connected ? "متصل" : "غير مضبوط"}
+                  </Badge>
+                  <Badge variant={conversionSummary.gtmConnected ? "default" : "secondary"} className="text-[10px]">
+                    GTM {conversionSummary.gtmConnected ? "متصل" : "غير مضبوط"}
+                  </Badge>
+                  <Badge
+                    variant={conversionSummary.catalogFeedEnabled ? "default" : "secondary"}
+                    className="text-[10px]"
+                  >
+                    XML Feed {conversionSummary.catalogFeedEnabled ? "نشط" : "معطل"}
+                  </Badge>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Status Breakdown Summary Grid */}
       <Card className="shadow-xs">

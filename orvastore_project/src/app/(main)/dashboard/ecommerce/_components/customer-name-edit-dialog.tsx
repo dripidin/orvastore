@@ -18,6 +18,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/components/ui/toast";
 import { orvaFetch } from "@/lib/orva-api";
+import { workspaceOrdersActionUrl } from "@/lib/workspace/workspace-api";
+import { useWorkspaceAudience } from "@/lib/workspace/workspace-audience";
 
 import type { OrderRow } from "./recent-orders-table/schema";
 
@@ -42,6 +44,7 @@ export function CustomerNameEditDialog({
   onOpenChange,
   onCustomerNameUpdated,
 }: CustomerNameEditDialogProps) {
+  const audience = useWorkspaceAudience();
   const [nameInput, setNameInput] = React.useState("");
   const [reasonInput, setReasonInput] = React.useState("تعديل اسم الزبون بناءً على طلبه");
   const [isSaving, setIsSaving] = React.useState(false);
@@ -86,7 +89,7 @@ export function CustomerNameEditDialog({
 
     setIsSaving(true);
     try {
-      const response = await orvaFetch("/api/delivery?action=update_customer_name", {
+      const response = await orvaFetch(workspaceOrdersActionUrl(audience, "update_customer_name"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

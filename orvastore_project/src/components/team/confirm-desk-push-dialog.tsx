@@ -86,7 +86,7 @@ export function ConfirmDeskPushDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="md" dir="rtl">
+      <DialogContent className="sm:w-fit sm:max-w-[min(100%,28rem)]" dir="rtl">
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2 pe-6 font-bold text-base">
             <Truck className="size-4 text-primary" />

@@ -31,6 +31,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { orvaFetch } from "@/lib/orva-api";
 
 export function AdminSettingsDashboard() {
   // ── Global Status State ───────────────────────────────────────────────────
@@ -122,9 +123,8 @@ export function AdminSettingsDashboard() {
   const fetchMetaOutbox = React.useCallback(async () => {
     setMetaOutboxLoading(true);
     try {
-      const res = await fetch("/api/integrations/meta-capi?limit=20", {
+      const res = await orvaFetch("/api/integrations/meta-capi?limit=20", {
         method: "GET",
-        credentials: "same-origin",
       });
       if (!res.ok) return;
       const data = await res.json().catch(() => null);
@@ -143,10 +143,9 @@ export function AdminSettingsDashboard() {
     async function loadSettings() {
       try {
         setLoading(true);
-        const res = await fetch("/api/admin-settings", {
+        const res = await orvaFetch("/api/admin-settings/", {
           method: "GET",
           headers: { "X-Requested-With": "XMLHttpRequest" },
-          credentials: "same-origin",
         });
         if (!res.ok) {
           return;
@@ -212,10 +211,9 @@ export function AdminSettingsDashboard() {
         return;
       }
 
-      const apiRes = await fetch("/api/admin-settings", {
+      const apiRes = await orvaFetch("/api/admin-settings/", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
-        credentials: "same-origin",
         body: JSON.stringify({
           metaPixel: {
             pixelId: metaPixelId,
@@ -283,10 +281,9 @@ export function AdminSettingsDashboard() {
     setMetaTesting(true);
     setMetaTestResult(null);
     try {
-      const res = await fetch("/api/admin-settings", {
+      const res = await orvaFetch("/api/admin-settings/", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
-        credentials: "same-origin",
         body: JSON.stringify({
           action: "test",
           integration: "metaPixel",
@@ -323,10 +320,9 @@ export function AdminSettingsDashboard() {
     setSaving(true);
     setGlobalFeedback(null);
     try {
-      const res = await fetch("/api/admin-settings", {
+      const res = await orvaFetch("/api/admin-settings/", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
-        credentials: "same-origin",
         body: JSON.stringify({ action: "delete", integration: "metaPixel", field: "capiToken" }),
       });
       const data = await res.json().catch(() => null);
@@ -351,10 +347,9 @@ export function AdminSettingsDashboard() {
     setMetaOutboxBusyId(id);
     setMetaOutboxFeedback(null);
     try {
-      const res = await fetch("/api/integrations/meta-capi", {
+      const res = await orvaFetch("/api/integrations/meta-capi", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
-        credentials: "same-origin",
         body: JSON.stringify({ action: "retry", id }),
       });
       const data = await res.json().catch(() => null);
@@ -381,10 +376,9 @@ export function AdminSettingsDashboard() {
     setTelegramTesting(true);
     setTelegramTestResult(null);
     try {
-      const apiRes = await fetch("/api/admin-settings", {
+      const apiRes = await orvaFetch("/api/admin-settings/", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
-        credentials: "same-origin",
         body: JSON.stringify({
           action: "test_telegram",
           ...(telegramBotToken.trim() ? { token: telegramBotToken.trim() } : {}),
@@ -418,10 +412,9 @@ export function AdminSettingsDashboard() {
         if (zrApiSecret.trim()) creds.apiSecret = zrApiSecret.trim();
       }
 
-      const apiRes = await fetch("/api/admin-settings", {
+      const apiRes = await orvaFetch("/api/admin-settings/", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
-        credentials: "same-origin",
         body: JSON.stringify({
           action: "test_courier",
           providerId,
@@ -472,7 +465,7 @@ export function AdminSettingsDashboard() {
               variant="outline"
               className="border-emerald-300 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40"
             >
-              <ShieldCheck className="mr-1 inline size-3" /> نشط ومحمي
+              <ShieldCheck className="me-1 inline size-3" /> نشط ومحمي
             </Badge>
           </div>
           <p className="text-muted-foreground text-xs">
@@ -1154,9 +1147,10 @@ export function AdminSettingsDashboard() {
                 <Label className="font-bold text-xs">اختر شركة التوصيل الافتراضية للطلبيات:</Label>
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                   {/* Yalidine Option */}
-                  <div
+                  <button
+                    type="button"
                     onClick={() => setActiveCourier("yalidine")}
-                    className={`cursor-pointer space-y-2 rounded-xl border p-4 transition-all ${
+                    className={`w-full cursor-pointer space-y-2 rounded-xl border p-4 text-start transition-all ${
                       activeCourier === "yalidine"
                         ? "border-blue-500 bg-blue-50/50 shadow-xs dark:bg-blue-950/20"
                         : "hover:border-border hover:bg-muted/40"
@@ -1174,12 +1168,13 @@ export function AdminSettingsDashboard() {
                     <div className="font-mono text-[10px] text-blue-600 dark:text-blue-400">
                       بادئة التتبع: yal-[wilaya]-...
                     </div>
-                  </div>
+                  </button>
 
                   {/* ZR Express Option */}
-                  <div
+                  <button
+                    type="button"
                     onClick={() => setActiveCourier("zr_express")}
-                    className={`cursor-pointer space-y-2 rounded-xl border p-4 transition-all ${
+                    className={`w-full cursor-pointer space-y-2 rounded-xl border p-4 text-start transition-all ${
                       activeCourier === "zr_express"
                         ? "border-amber-500 bg-amber-50/50 shadow-xs dark:bg-amber-950/20"
                         : "hover:border-border hover:bg-muted/40"
@@ -1197,12 +1192,13 @@ export function AdminSettingsDashboard() {
                     <div className="font-mono text-[10px] text-amber-600 dark:text-amber-400">
                       بادئة التتبع: ZR...DZ
                     </div>
-                  </div>
+                  </button>
 
                   {/* Mock Provider Option */}
-                  <div
+                  <button
+                    type="button"
                     onClick={() => setActiveCourier("mock")}
-                    className={`cursor-pointer space-y-2 rounded-xl border p-4 transition-all ${
+                    className={`w-full cursor-pointer space-y-2 rounded-xl border p-4 text-start transition-all ${
                       activeCourier === "mock"
                         ? "border-emerald-500 bg-emerald-50/50 shadow-xs dark:bg-emerald-950/20"
                         : "hover:border-border hover:bg-muted/40"
@@ -1220,7 +1216,7 @@ export function AdminSettingsDashboard() {
                     <div className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400">
                       بادئة التتبع: MCK-[wilaya]-...
                     </div>
-                  </div>
+                  </button>
                 </div>
               </div>
 

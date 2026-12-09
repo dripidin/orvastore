@@ -1,5 +1,12 @@
 # ORVA Store — Workspace Rules
 
+## Project Identity: ORVA Store vs. EcoDrip SaaS
+
+- **Two Separate Projects**: **ORVA Store** (`orvastore_project/`) is an independent **personal single-merchant flagship store** where full capabilities are enabled and tested without subscription tiers or feature gates; **EcoDrip** (`e:\Websites On Line\ECODRIP/` sibling workspace) is a **separate multi-merchant SaaS store-builder platform** currently under active local development and testing before public launch.
+- **No SaaS Paywalls Inside ORVA**: Never lock features in `orvastore_project/` behind subscription plans, quotas, or SaaS billing/tier checks; ORVA receives the full, unrestricted feature set as the personal flagship store.
+- **SaaS-Ready Modularity (`store_id`)**: When designing or extending core modules in `orvastore_project/` (settings, couriers, confirmation team, integrations, extensions), keep `store_id` scoping and clean service boundaries intact so proven features can later be ported cleanly into the multi-tenant EcoDrip SaaS platform.
+- **Strict Release & Scope Separation**: Keep multi-tenant onboarding, merchant subscription plans, sub-stores, and SaaS platform controls scoped to the EcoDrip project unless explicitly asked to prototype a single-store feature first in ORVA.
+
 ## Production Hosting & Deployment (Hostinger)
 
 - **Hosting Provider**: ORVA Store (`orvastore_project/`) is hosted on **Hostinger**, **not** Vercel.

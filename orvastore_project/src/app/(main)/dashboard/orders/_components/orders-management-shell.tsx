@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 
-import { BarChart3, RefreshCw, Settings2 } from "lucide-react";
+import { BarChart3, RefreshCw, Settings2, ShoppingBag, ShoppingCart } from "lucide-react";
 
+import { AbandonedOrdersPanel } from "@/components/conversion/abandoned-orders-panel";
 import { PendingReminderKick } from "@/components/telegram/pending-reminder-kick";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import {
   EcommerceOverviewProvider,
@@ -14,32 +16,35 @@ import {
 } from "../../ecommerce/_components/ecommerce-overview-context";
 import { RecentOrders } from "../../ecommerce/_components/recent-orders";
 
-function OrdersManagementContent() {
+function OrdersManagementContent({ workspace }: { workspace: "admin" | "member" }) {
   const { allOrders, isRefreshing, refreshAll, formattedToday } = useEcommerceOverview();
+  const showAdminLinks = workspace === "admin";
 
   return (
     <div className="flex flex-col gap-4" dir="rtl">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1">
-          <h1 className="text-2xl sm:text-3xl font-bold leading-none">إدارة الطلبيات (Orders Management)</h1>
-          <p className="text-muted-foreground text-sm">
-            {formattedToday} • {allOrders.length.toLocaleString("en-US")} total orders
+          <h1 className="text-2xl sm:text-3xl font-bold leading-none">الطلبيات</h1>
+          <p className="text-muted-foreground text-xs sm:text-sm tabular-nums">
+            {formattedToday} • {allOrders.length.toLocaleString("en-US")} طلبية مسجلة
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-start sm:justify-end gap-2">
-          <Button
-            nativeButton={false}
-            render={<Link href="/dashboard/ecommerce" />}
-            size="sm"
-            variant="outline"
-            className="gap-1.5"
-          >
-            <BarChart3 className="size-3.5" />
-            <span>Store Overview</span>
-          </Button>
+        <div className="flex flex-wrap items-center justify-start gap-2 sm:justify-end">
+          {showAdminLinks ? (
+            <Button
+              nativeButton={false}
+              render={<Link href="/dashboard/ecommerce" />}
+              size="sm"
+              variant="outline"
+              className="gap-1.5"
+            >
+              <BarChart3 className="size-3.5" />
+              <span>الرئيسية</span>
+            </Button>
+          ) : null}
 
-          <Separator orientation="vertical" className="h-6" />
+          {showAdminLinks ? <Separator orientation="vertical" className="h-6" /> : null}
 
           <Button
             type="button"
@@ -47,35 +52,56 @@ function OrdersManagementContent() {
             variant="outline"
             onClick={() => void refreshAll()}
             disabled={isRefreshing}
-            title="تحديث البيانات الحية"
-            aria-label="Refresh Orders"
+            title="تحديث البيانات"
+            aria-label="تحديث الطلبيات"
           >
             <RefreshCw className={`size-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
           </Button>
 
-          <Button
-            nativeButton={false}
-            render={<Link href="/dashboard/settings" />}
-            size="icon-sm"
-            variant="outline"
-            title="إعدادات المتجر (Store Settings)"
-            aria-label="Open Store Settings"
-          >
-            <Settings2 className="size-3.5" />
-          </Button>
+          {showAdminLinks ? (
+            <Button
+              nativeButton={false}
+              render={<Link href="/dashboard/settings" />}
+              size="icon-sm"
+              variant="outline"
+              title="إعدادات المتجر"
+              aria-label="إعدادات المتجر"
+            >
+              <Settings2 className="size-3.5" />
+            </Button>
+          ) : null}
         </div>
       </div>
 
-      <RecentOrders />
+      <Tabs defaultValue="orders" className="w-full">
+        <TabsList>
+          <TabsTrigger value="orders" className="gap-1.5 text-xs">
+            <ShoppingCart className="size-3.5" aria-hidden="true" />
+            <span>الطلبيات المسجلة</span>
+          </TabsTrigger>
+          <TabsTrigger value="abandoned" className="gap-1.5 text-xs">
+            <ShoppingBag className="size-3.5 text-amber-600" aria-hidden="true" />
+            <span>الطلبيات المتروكة</span>
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="orders" className="mt-4">
+          <RecentOrders />
+        </TabsContent>
+
+        <TabsContent value="abandoned" className="mt-4">
+          <AbandonedOrdersPanel mode={workspace} />
+        </TabsContent>
+      </Tabs>
       <PendingReminderKick />
     </div>
   );
 }
 
-export function OrdersManagementShell() {
+export function OrdersManagementShell({ workspace = "admin" }: { workspace?: "admin" | "member" } = {}) {
   return (
     <EcommerceOverviewProvider>
-      <OrdersManagementContent />
+      <OrdersManagementContent workspace={workspace} />
     </EcommerceOverviewProvider>
   );
 }

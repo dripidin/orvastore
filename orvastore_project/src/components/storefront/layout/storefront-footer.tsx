@@ -1,20 +1,22 @@
+import Image from "next/image";
 import Link from "next/link";
 
 import { Mail, MapPin, PhoneCall, ShieldCheck, Truck } from "lucide-react";
 
 import { formatDzd, type NavProduct } from "@/lib/catalog/types";
 import {
-  ORVA_CONTACT_EMAIL,
-  ORVA_CONTACT_PHONE,
-  ORVA_CONTACT_PHONE_DISPLAY,
-  ORVA_WHATSAPP_URL,
-} from "@/lib/seo/storefront-schema";
-import {
   resolveStorefrontLocale,
   STOREFRONT_DICTIONARY,
   type StorefrontLanguageMode,
   type StorefrontLocale,
 } from "@/lib/i18n/storefront-dictionary";
+import { shouldUseUnoptimizedImage } from "@/lib/media/image-utils";
+import {
+  ORVA_CONTACT_EMAIL,
+  ORVA_CONTACT_PHONE,
+  ORVA_CONTACT_PHONE_DISPLAY,
+  ORVA_WHATSAPP_URL,
+} from "@/lib/seo/storefront-schema";
 import { normalizeStoreLogoUrl } from "@/lib/settings/settings-store";
 
 import { PhoneBadge } from "./phone-badge";
@@ -41,12 +43,13 @@ export function StorefrontFooter({
           {/* Col 1: Brand & Contact Links */}
           <div className="min-w-0 space-y-4">
             <div className="flex items-center gap-3">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <Image
                 src={activeLogoUrl}
                 alt="شعار متجر أورفا الجزائر — ORVA Store Algeria"
-                width={44}
-                height={44}
+                width={48}
+                height={48}
+                sizes="(max-width: 640px) 40px, 48px"
+                unoptimized={shouldUseUnoptimizedImage(activeLogoUrl)}
                 className="size-10 sm:size-12 rounded-full object-contain shrink-0 drop-shadow-md"
               />
               <div className="flex items-baseline gap-1">
@@ -59,7 +62,10 @@ export function StorefrontFooter({
             <p className="text-slate-400 text-xs leading-relaxed">{t.footerDescription}</p>
 
             <div className="space-y-2 pt-1 text-xs max-w-full">
-              <PhoneBadge phone="0798282495" className="bg-amber-500/15 text-amber-200 border-amber-400/40 hover:bg-amber-500/25" />
+              <PhoneBadge
+                phone="0798282495"
+                className="bg-amber-500/15 text-amber-200 border-amber-400/40 hover:bg-amber-500/25"
+              />
               <div className="flex flex-col items-start gap-1.5 pt-1 text-slate-300">
                 <a
                   href={`tel:${ORVA_CONTACT_PHONE}`}

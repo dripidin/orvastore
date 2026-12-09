@@ -26,6 +26,7 @@ interface TeamAdminBlockChatProps {
   members: TeamChatMemberItem[];
   messages: TeamChatMessageItem[];
   selectedMemberId: string;
+  unreadByMember?: Record<string, number>;
   onSelectMember: (memberId: string) => void;
   onSendMessage: (memberId: string, body: string) => Promise<void>;
   onToggleActive: (memberId: string, active: boolean) => Promise<void>;
@@ -42,6 +43,7 @@ export function TeamAdminBlockChat({
   members,
   messages,
   selectedMemberId,
+  unreadByMember = {},
   onSelectMember,
   onSendMessage,
   onToggleActive,
@@ -53,13 +55,15 @@ export function TeamAdminBlockChat({
 
   const filteredMembers = React.useMemo(() => {
     const q = query.trim().toLowerCase();
-    return members.filter((member) => {
-      if (filter === "active" && !member.active) return false;
-      if (filter === "paused" && member.active) return false;
-      if (!q) return true;
-      return member.name.toLowerCase().includes(q) || member.username.toLowerCase().includes(q);
-    });
-  }, [members, query, filter]);
+    return members
+      .filter((member) => {
+        if (filter === "active" && !member.active) return false;
+        if (filter === "paused" && member.active) return false;
+        if (!q) return true;
+        return member.name.toLowerCase().includes(q) || member.username.toLowerCase().includes(q);
+      })
+      .sort((a, b) => (unreadByMember[b.id] || 0) - (unreadByMember[a.id] || 0));
+  }, [filter, members, query, unreadByMember]);
 
   const activeMember = members.find((m) => m.id === selectedMemberId) ?? members[0] ?? null;
   const activeThreadMessages = React.useMemo(
@@ -134,6 +138,7 @@ export function TeamAdminBlockChat({
                 const lastTime = lastMsg
                   ? new Date(lastMsg.createdAt).toLocaleTimeString("ar-DZ", { hour: "2-digit", minute: "2-digit" })
                   : "";
+                const unread = unreadByMember[member.id] || 0;
 
                 return (
                   <button
@@ -159,12 +164,24 @@ export function TeamAdminBlockChat({
                       <div className="w-0 flex-1 overflow-hidden">
                         <div className="flex items-center justify-between gap-2">
                           <span className="truncate font-medium text-xs">{member.name}</span>
-                          {lastTime && <span className="shrink-0 text-[10px] text-muted-foreground">{lastTime}</span>}
+                          <div className="flex shrink-0 items-center gap-1">
+                            {unread > 0 ? (
+                              <Badge variant="destructive" className="font-mono text-[10px]">
+                                {unread > 99 ? "99+" : unread}
+                              </Badge>
+                            ) : null}
+                            {lastTime ? <span className="text-[10px] text-muted-foreground">{lastTime}</span> : null}
+                          </div>
                         </div>
                         <div className="truncate font-mono text-[11px] text-muted-foreground" dir="ltr">
                           @{member.username}
                         </div>
-                        <div className="mt-0.5 truncate text-muted-foreground text-xs">
+                        <div
+                          className={cn(
+                            "mt-0.5 truncate text-xs",
+                            unread > 0 ? "font-medium text-foreground" : "text-muted-foreground",
+                          )}
+                        >
                           {lastMsg ? lastMsg.body : "لا توجد رسائل بعد"}
                         </div>
                       </div>

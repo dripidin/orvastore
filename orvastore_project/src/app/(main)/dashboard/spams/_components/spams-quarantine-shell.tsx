@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "@/components/ui/toast";
 import { formatDzd, getAppRepositoryMode, getOrdersRepository, orvaFetch } from "@/lib/orva-api";
@@ -459,14 +460,43 @@ export function SpamsQuarantineShell() {
               </TableHeader>
               <TableBody className="text-xs">
                 {isLoading ? (
-                  <TableRow>
-                    <TableCell colSpan={5} className="h-32 text-center text-muted-foreground">
-                      <div className="flex flex-col items-center justify-center gap-2">
-                        <Loader2 className="size-5 animate-spin text-primary" />
-                        <span>جاري فحص الطلبيات المعزولة...</span>
-                      </div>
-                    </TableCell>
-                  </TableRow>
+                  (["spams-sk-1", "spams-sk-2", "spams-sk-3", "spams-sk-4", "spams-sk-5"] as const).map((skKey, idx) => (
+                    <TableRow key={skKey} data-testid={idx === 0 ? "orva-skeleton" : undefined}>
+                      <TableCell className="px-3 py-3">
+                        <div className="space-y-2">
+                          <Skeleton className="h-4 w-24" />
+                          <Skeleton className="h-3 w-32" />
+                          <Skeleton className="h-4 w-20" />
+                        </div>
+                      </TableCell>
+                      <TableCell className="px-3 py-3">
+                        <div className="space-y-2">
+                          <Skeleton className="h-4 w-28" />
+                          <Skeleton className="h-3.5 w-24" />
+                          <Skeleton className="h-3 w-32" />
+                        </div>
+                      </TableCell>
+                      <TableCell className="px-3 py-3">
+                        <div className="space-y-2">
+                          <Skeleton className="h-5 w-24 rounded-full" />
+                          <Skeleton className="h-3 w-44" />
+                          <Skeleton className="h-3 w-36" />
+                        </div>
+                      </TableCell>
+                      <TableCell className="px-3 py-3">
+                        <Skeleton className="h-8 w-36 rounded-md" />
+                      </TableCell>
+                      <TableCell className="px-3 py-3">
+                        <div className="space-y-1.5">
+                          <Skeleton className="h-7 w-full rounded-md" />
+                          <div className="flex gap-1.5">
+                            <Skeleton className="h-7 flex-1 rounded-md" />
+                            <Skeleton className="h-7 flex-1 rounded-md" />
+                          </div>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))
                 ) : items.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={5} className="h-36 text-center text-muted-foreground">

@@ -5,6 +5,13 @@
  * and background workers can read/write decrypted secrets without exposing Next-Action RPC endpoints.
  */
 
+import { cache } from "react";
+
+import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
+
+import { sanitizeImageStudioConfig } from "@/lib/ai/image-studio-config";
+import { sanitizeUpsellSettings } from "@/lib/conversion/upsell-engine";
+import { sanitizeWhatsAppSettings } from "@/lib/conversion/whatsapp-suite";
 import { getCourierProviderManager, loadCourierConfig } from "@/lib/couriers";
 import {
   decryptSecret,
@@ -14,7 +21,8 @@ import {
   isMaskedSecret as isMaskedCourierSecret,
   safeUrlOrigin,
 } from "@/lib/couriers/credentials-store";
-import { getDatabaseClient } from "@/lib/db";
+import { getDatabaseClient, isUsingMockDatabaseClient } from "@/lib/db";
+import { sanitizeAppsExtensionsConfig } from "@/lib/integrations/apps-extensions";
 import {
   decryptMetaToken,
   encryptMetaToken,
@@ -39,6 +47,34 @@ import {
   sanitizeSettingsForClient,
   sanitizeTikTokPixelId,
 } from "@/lib/settings/settings-store";
+import {
+  sanitizeCodFormConfig,
+  sanitizeSpreeThemeConfig,
+  sanitizeThemeTemplateId,
+} from "@/lib/settings/storefront-theme";
+
+export const SETTINGS_CACHE_TAGS = {
+  all: "settings",
+  public: "settings-public",
+} as const;
+
+const DEFAULT_SETTINGS_STORE_ID = "orvastore";
+const SETTINGS_CACHE_TTL_SECONDS = 60;
+
+export function revalidateSettingsCache(): void {
+  for (const tag of Object.values(SETTINGS_CACHE_TAGS)) {
+    try {
+      revalidateTag(tag);
+    } catch {
+      // ignore outside Next.js request/cache runtime
+    }
+  }
+  try {
+    revalidatePath("/", "layout");
+  } catch {
+    // ignore outside Next.js request/cache runtime
+  }
+}
 
 export interface RedexSettingsRecord {
   enabled: boolean;
@@ -100,6 +136,29 @@ function syncSecretIndicators(): void {
 
   fallbackSettingsStore.vercelAnalytics.hasToken = Boolean(fallbackSettingsStore.vercelAnalytics.token.trim());
   fallbackSettingsStore.vercelAnalytics.tokenMask = maskSecret(fallbackSettingsStore.vercelAnalytics.token);
+
+  fallbackSettingsStore.whatsapp.hasCloudAccessToken = Boolean(fallbackSettingsStore.whatsapp.cloudAccessToken?.trim());
+  fallbackSettingsStore.whatsapp.cloudAccessTokenMask = maskSecret(fallbackSettingsStore.whatsapp.cloudAccessToken);
+
+  fallbackSettingsStore.appsExtensions.hasOutgoingWebhookSecret = Boolean(
+    fallbackSettingsStore.appsExtensions.outgoingWebhookSecret?.trim(),
+  );
+  fallbackSettingsStore.appsExtensions.outgoingWebhookSecretMask = maskSecret(
+    fallbackSettingsStore.appsExtensions.outgoingWebhookSecret,
+  );
+
+  fallbackSettingsStore.imageStudio.cloudflare.hasApiToken = Boolean(
+    fallbackSettingsStore.imageStudio.cloudflare.apiToken?.trim(),
+  );
+  fallbackSettingsStore.imageStudio.cloudflare.apiTokenMask = maskSecret(
+    fallbackSettingsStore.imageStudio.cloudflare.apiToken,
+  );
+  fallbackSettingsStore.imageStudio.openaiCompatible.hasApiKey = Boolean(
+    fallbackSettingsStore.imageStudio.openaiCompatible.apiKey?.trim(),
+  );
+  fallbackSettingsStore.imageStudio.openaiCompatible.apiKeyMask = maskSecret(
+    fallbackSettingsStore.imageStudio.openaiCompatible.apiKey,
+  );
 
   fallbackSettingsStore.couriers.yalidine.hasApiToken = Boolean(
     fallbackSettingsStore.couriers.yalidine.apiToken.trim(),
@@ -362,6 +421,21 @@ export async function saveSettingsInternal(
     if (payload.store.languageMode === "fixed" || payload.store.languageMode === "device") {
       fallbackSettingsStore.store.languageMode = payload.store.languageMode;
     }
+    if (payload.store.themeTemplate !== undefined) {
+      fallbackSettingsStore.store.themeTemplate = sanitizeThemeTemplateId(payload.store.themeTemplate);
+    }
+    if (payload.store.spreeTheme !== undefined) {
+      fallbackSettingsStore.store.spreeTheme = sanitizeSpreeThemeConfig(
+        payload.store.spreeTheme,
+        fallbackSettingsStore.store.spreeTheme,
+      );
+    }
+    if (payload.store.codFormConfig !== undefined) {
+      fallbackSettingsStore.store.codFormConfig = sanitizeCodFormConfig(
+        payload.store.codFormConfig,
+        fallbackSettingsStore.store.codFormConfig,
+      );
+    }
   }
 
   if (payload.redex) {
@@ -390,6 +464,55 @@ export async function saveSettingsInternal(
     if (hasIncomingSecret(payload.media.bridgeSecret) && payload.media.bridgeSecret.trim().length >= 32) {
       fallbackMediaBridgeSecret = payload.media.bridgeSecret.trim();
     }
+  }
+
+  if (payload.whatsapp) {
+    const incomingToken = hasIncomingSecret(payload.whatsapp.cloudAccessToken)
+      ? payload.whatsapp.cloudAccessToken.trim()
+      : fallbackSettingsStore.whatsapp.cloudAccessToken;
+    fallbackSettingsStore.whatsapp = sanitizeWhatsAppSettings(
+      { ...payload.whatsapp, cloudAccessToken: incomingToken },
+      fallbackSettingsStore.whatsapp,
+    );
+  }
+
+  if (payload.upsell) {
+    fallbackSettingsStore.upsell = sanitizeUpsellSettings(payload.upsell, fallbackSettingsStore.upsell);
+  }
+
+  if (payload.appsExtensions) {
+    const incomingSecret = hasIncomingSecret(payload.appsExtensions.outgoingWebhookSecret)
+      ? payload.appsExtensions.outgoingWebhookSecret.trim()
+      : fallbackSettingsStore.appsExtensions.outgoingWebhookSecret;
+    fallbackSettingsStore.appsExtensions = sanitizeAppsExtensionsConfig(
+      { ...payload.appsExtensions, outgoingWebhookSecret: incomingSecret },
+      fallbackSettingsStore.appsExtensions,
+    );
+  }
+
+  if (payload.imageStudio) {
+    const incomingCfToken = hasIncomingSecret(payload.imageStudio.cloudflare?.apiToken)
+      ? payload.imageStudio.cloudflare?.apiToken?.trim()
+      : fallbackSettingsStore.imageStudio.cloudflare.apiToken;
+    const incomingOaiKey = hasIncomingSecret(payload.imageStudio.openaiCompatible?.apiKey)
+      ? payload.imageStudio.openaiCompatible?.apiKey?.trim()
+      : fallbackSettingsStore.imageStudio.openaiCompatible.apiKey;
+    fallbackSettingsStore.imageStudio = sanitizeImageStudioConfig(
+      {
+        ...payload.imageStudio,
+        cloudflare: {
+          ...fallbackSettingsStore.imageStudio.cloudflare,
+          ...(payload.imageStudio.cloudflare ?? {}),
+          apiToken: incomingCfToken,
+        },
+        openaiCompatible: {
+          ...fallbackSettingsStore.imageStudio.openaiCompatible,
+          ...(payload.imageStudio.openaiCompatible ?? {}),
+          apiKey: incomingOaiKey,
+        },
+      },
+      fallbackSettingsStore.imageStudio,
+    );
   }
 
   syncSecretIndicators();
@@ -548,6 +671,9 @@ export async function saveSettingsInternal(
           customer_phone: fallbackSettingsStore.store.customerPhone,
           language: fallbackSettingsStore.store.language,
           language_mode: fallbackSettingsStore.store.languageMode,
+          theme_template: fallbackSettingsStore.store.themeTemplate,
+          spree_theme: fallbackSettingsStore.store.spreeTheme,
+          cod_form_config: fallbackSettingsStore.store.codFormConfig,
         };
       }
       if (payload.vercelAnalytics) {
@@ -585,6 +711,108 @@ export async function saveSettingsInternal(
           webp_compression_enabled: fallbackSettingsStore.media.webpCompressionEnabled,
           webp_quality: fallbackSettingsStore.media.webpQuality,
           ...(encryptedBridgeSecret ? { bridge_secret: encryptedBridgeSecret } : {}),
+        };
+      }
+      if (payload.whatsapp) {
+        const preservedWaToken = hasIncomingSecret(payload.whatsapp.cloudAccessToken)
+          ? (fallbackSettingsStore.whatsapp.cloudAccessToken ?? "")
+          : decryptSecret(
+              typeof existingIntegrations.whatsapp?.cloud_access_token === "string"
+                ? existingIntegrations.whatsapp.cloud_access_token
+                : "",
+            ) ||
+            (fallbackSettingsStore.whatsapp.cloudAccessToken ?? "");
+        fallbackSettingsStore.whatsapp.cloudAccessToken = preservedWaToken;
+        mergedIntegrations.whatsapp = {
+          ...(existingIntegrations.whatsapp || {}),
+          enabled: fallbackSettingsStore.whatsapp.enabled,
+          mode: fallbackSettingsStore.whatsapp.mode,
+          business_phone_number: fallbackSettingsStore.whatsapp.businessPhoneNumber,
+          cloud_api_enabled: fallbackSettingsStore.whatsapp.cloudApiEnabled,
+          cloud_phone_number_id: fallbackSettingsStore.whatsapp.cloudPhoneNumberId,
+          cloud_access_token: encryptForStorage(preservedWaToken),
+          auto_send_on_order_create: fallbackSettingsStore.whatsapp.autoSendOnOrderCreate,
+          templates: fallbackSettingsStore.whatsapp.templates,
+        };
+      }
+      if (payload.upsell) {
+        mergedIntegrations.upsell = {
+          ...(existingIntegrations.upsell || {}),
+          ...fallbackSettingsStore.upsell,
+        };
+      }
+      if (payload.appsExtensions) {
+        const preservedWebhookSecret = hasIncomingSecret(payload.appsExtensions.outgoingWebhookSecret)
+          ? (fallbackSettingsStore.appsExtensions.outgoingWebhookSecret ?? "")
+          : decryptSecret(
+              typeof existingIntegrations.apps_extensions?.outgoing_webhook_secret === "string"
+                ? existingIntegrations.apps_extensions.outgoing_webhook_secret
+                : "",
+            ) ||
+            (fallbackSettingsStore.appsExtensions.outgoingWebhookSecret ?? "");
+        fallbackSettingsStore.appsExtensions.outgoingWebhookSecret = preservedWebhookSecret;
+        mergedIntegrations.apps_extensions = {
+          ...(existingIntegrations.apps_extensions || {}),
+          ga4_measurement_id: fallbackSettingsStore.appsExtensions.ga4MeasurementId,
+          gtm_container_id: fallbackSettingsStore.appsExtensions.gtmContainerId,
+          meta_domain_verification: fallbackSettingsStore.appsExtensions.metaDomainVerification,
+          extra_meta_pixels: fallbackSettingsStore.appsExtensions.extraMetaPixels,
+          extra_tiktok_pixels: fallbackSettingsStore.appsExtensions.extraTikTokPixels,
+          catalog_feed_enabled: fallbackSettingsStore.appsExtensions.catalogFeedEnabled,
+          outgoing_webhook_enabled: fallbackSettingsStore.appsExtensions.outgoingWebhookEnabled,
+          outgoing_webhook_url: fallbackSettingsStore.appsExtensions.outgoingWebhookUrl,
+          outgoing_webhook_secret: encryptForStorage(preservedWebhookSecret),
+          google_sheets_sync_enabled: fallbackSettingsStore.appsExtensions.googleSheetsSyncEnabled,
+          google_sheets_webhook_url: fallbackSettingsStore.appsExtensions.googleSheetsWebhookUrl,
+          low_stock_telegram_alerts_enabled: fallbackSettingsStore.appsExtensions.lowStockTelegramAlertsEnabled,
+          low_stock_threshold_default: fallbackSettingsStore.appsExtensions.lowStockThresholdDefault,
+          block_vpn_proxy_checkouts: fallbackSettingsStore.appsExtensions.blockVpnProxyCheckouts,
+          disable_copy_right_click: fallbackSettingsStore.appsExtensions.disableCopyRightClick,
+          disable_text_selection: fallbackSettingsStore.appsExtensions.disableTextSelection,
+          custom_css: fallbackSettingsStore.appsExtensions.customCss,
+        };
+      }
+      if (payload.imageStudio) {
+        const existingImgStudio =
+          existingIntegrations.image_studio && typeof existingIntegrations.image_studio === "object"
+            ? (existingIntegrations.image_studio as Record<string, Record<string, unknown>>)
+            : {};
+        const preservedCfToken = hasIncomingSecret(payload.imageStudio.cloudflare?.apiToken)
+          ? (fallbackSettingsStore.imageStudio.cloudflare.apiToken ?? "")
+          : decryptSecret(
+              typeof existingImgStudio.cloudflare?.api_token === "string" ? existingImgStudio.cloudflare.api_token : "",
+            ) ||
+            (fallbackSettingsStore.imageStudio.cloudflare.apiToken ?? "");
+        const preservedOaiKey = hasIncomingSecret(payload.imageStudio.openaiCompatible?.apiKey)
+          ? (fallbackSettingsStore.imageStudio.openaiCompatible.apiKey ?? "")
+          : decryptSecret(
+              typeof existingImgStudio.openai_compatible?.api_key === "string"
+                ? existingImgStudio.openai_compatible.api_key
+                : "",
+            ) ||
+            (fallbackSettingsStore.imageStudio.openaiCompatible.apiKey ?? "");
+
+        fallbackSettingsStore.imageStudio.cloudflare.apiToken = preservedCfToken;
+        fallbackSettingsStore.imageStudio.openaiCompatible.apiKey = preservedOaiKey;
+
+        mergedIntegrations.image_studio = {
+          active_provider: fallbackSettingsStore.imageStudio.activeProvider,
+          cloudflare: {
+            enabled: fallbackSettingsStore.imageStudio.cloudflare.enabled,
+            account_id: fallbackSettingsStore.imageStudio.cloudflare.accountId,
+            model: fallbackSettingsStore.imageStudio.cloudflare.model,
+            api_token: encryptForStorage(preservedCfToken),
+          },
+          openai_compatible: {
+            enabled: fallbackSettingsStore.imageStudio.openaiCompatible.enabled,
+            base_url: fallbackSettingsStore.imageStudio.openaiCompatible.baseUrl,
+            model: fallbackSettingsStore.imageStudio.openaiCompatible.model,
+            api_key: encryptForStorage(preservedOaiKey),
+          },
+          gemini: {
+            enabled: fallbackSettingsStore.imageStudio.gemini.enabled,
+            model: fallbackSettingsStore.imageStudio.gemini.model,
+          },
         };
       }
 
@@ -701,6 +929,7 @@ export async function saveSettingsInternal(
 
   syncCourierProviderManager(payload.couriers);
   syncSecretIndicators();
+  revalidateSettingsCache();
 
   return {
     success: true,
@@ -1072,6 +1301,21 @@ export async function getAdminSettingsInternal(): Promise<AdminSettingsRecord> {
           if (st.language_mode === "fixed" || st.language_mode === "device") {
             fallbackSettingsStore.store.languageMode = st.language_mode;
           }
+          if (st.theme_template !== undefined) {
+            fallbackSettingsStore.store.themeTemplate = sanitizeThemeTemplateId(st.theme_template);
+          }
+          if (st.spree_theme !== undefined) {
+            fallbackSettingsStore.store.spreeTheme = sanitizeSpreeThemeConfig(
+              st.spree_theme,
+              fallbackSettingsStore.store.spreeTheme,
+            );
+          }
+          if (st.cod_form_config !== undefined) {
+            fallbackSettingsStore.store.codFormConfig = sanitizeCodFormConfig(
+              st.cod_form_config,
+              fallbackSettingsStore.store.codFormConfig,
+            );
+          }
         } else {
           fallbackSettingsStore.store.logoUrl = normalizeStoreLogoUrl(fallbackSettingsStore.store.logoUrl);
         }
@@ -1093,6 +1337,92 @@ export async function getAdminSettingsInternal(): Promise<AdminSettingsRecord> {
             }
           }
         }
+        if (data.integrations?.whatsapp && typeof data.integrations.whatsapp === "object") {
+          const wa = data.integrations.whatsapp as Record<string, unknown>;
+          const decWaToken =
+            typeof wa.cloud_access_token === "string" && wa.cloud_access_token.trim()
+              ? decryptSecret(wa.cloud_access_token)
+              : "";
+          fallbackSettingsStore.whatsapp = sanitizeWhatsAppSettings(
+            {
+              enabled: wa.enabled,
+              mode: wa.mode,
+              businessPhoneNumber: wa.business_phone_number,
+              cloudApiEnabled: wa.cloud_api_enabled,
+              cloudPhoneNumberId: wa.cloud_phone_number_id,
+              cloudAccessToken: decWaToken,
+              autoSendOnOrderCreate: wa.auto_send_on_order_create,
+              templates: wa.templates,
+            },
+            fallbackSettingsStore.whatsapp,
+          );
+        }
+        if (data.integrations?.upsell && typeof data.integrations.upsell === "object") {
+          fallbackSettingsStore.upsell = sanitizeUpsellSettings(data.integrations.upsell, fallbackSettingsStore.upsell);
+        }
+        if (data.integrations?.apps_extensions && typeof data.integrations.apps_extensions === "object") {
+          const ae = data.integrations.apps_extensions as Record<string, unknown>;
+          const decWebhookSecret =
+            typeof ae.outgoing_webhook_secret === "string" && ae.outgoing_webhook_secret.trim()
+              ? decryptSecret(ae.outgoing_webhook_secret)
+              : "";
+          fallbackSettingsStore.appsExtensions = sanitizeAppsExtensionsConfig(
+            {
+              ga4MeasurementId: ae.ga4_measurement_id,
+              gtmContainerId: ae.gtm_container_id,
+              metaDomainVerification: ae.meta_domain_verification,
+              extraMetaPixels: ae.extra_meta_pixels,
+              extraTikTokPixels: ae.extra_tiktok_pixels,
+              catalogFeedEnabled: ae.catalog_feed_enabled,
+              outgoingWebhookEnabled: ae.outgoing_webhook_enabled,
+              outgoingWebhookUrl: ae.outgoing_webhook_url,
+              outgoingWebhookSecret: decWebhookSecret,
+              googleSheetsSyncEnabled: ae.google_sheets_sync_enabled,
+              googleSheetsWebhookUrl: ae.google_sheets_webhook_url,
+              lowStockTelegramAlertsEnabled: ae.low_stock_telegram_alerts_enabled,
+              lowStockThresholdDefault: ae.low_stock_threshold_default,
+              blockVpnProxyCheckouts: ae.block_vpn_proxy_checkouts,
+              disableCopyRightClick: ae.disable_copy_right_click,
+              disableTextSelection: ae.disable_text_selection,
+              customCss: ae.custom_css,
+            },
+            fallbackSettingsStore.appsExtensions,
+          );
+        }
+        if (data.integrations?.image_studio && typeof data.integrations.image_studio === "object") {
+          const ims = data.integrations.image_studio as Record<string, unknown>;
+          const cf =
+            ims.cloudflare && typeof ims.cloudflare === "object" ? (ims.cloudflare as Record<string, unknown>) : {};
+          const oai =
+            ims.openai_compatible && typeof ims.openai_compatible === "object"
+              ? (ims.openai_compatible as Record<string, unknown>)
+              : {};
+          const gem = ims.gemini && typeof ims.gemini === "object" ? (ims.gemini as Record<string, unknown>) : {};
+          const decCf = typeof cf.api_token === "string" && cf.api_token.trim() ? decryptSecret(cf.api_token) : "";
+          const decOai = typeof oai.api_key === "string" && oai.api_key.trim() ? decryptSecret(oai.api_key) : "";
+          fallbackSettingsStore.imageStudio = sanitizeImageStudioConfig(
+            {
+              activeProvider: ims.active_provider,
+              cloudflare: {
+                enabled: cf.enabled,
+                accountId: cf.account_id,
+                model: cf.model,
+                apiToken: decCf,
+              },
+              openaiCompatible: {
+                enabled: oai.enabled,
+                baseUrl: oai.base_url,
+                model: oai.model,
+                apiKey: decOai,
+              },
+              gemini: {
+                enabled: gem.enabled,
+                model: gem.model,
+              },
+            },
+            fallbackSettingsStore.imageStudio,
+          );
+        }
       }
     }
   } catch (err) {
@@ -1101,6 +1431,13 @@ export async function getAdminSettingsInternal(): Promise<AdminSettingsRecord> {
 
   if (!fallbackSettingsStore.geminiAi.apiKey && process.env.GEMINI_API_KEY) {
     fallbackSettingsStore.geminiAi.apiKey = process.env.GEMINI_API_KEY.trim();
+  }
+  if (!fallbackSettingsStore.imageStudio.cloudflare.accountId && process.env.CLOUDFLARE_ACCOUNT_ID) {
+    fallbackSettingsStore.imageStudio.cloudflare.accountId = process.env.CLOUDFLARE_ACCOUNT_ID.trim();
+  }
+  if (!fallbackSettingsStore.imageStudio.cloudflare.apiToken && process.env.CLOUDFLARE_API_TOKEN) {
+    fallbackSettingsStore.imageStudio.cloudflare.apiToken = process.env.CLOUDFLARE_API_TOKEN.trim();
+    fallbackSettingsStore.imageStudio.cloudflare.enabled = true;
   }
   if (!fallbackSettingsStore.vercelAnalytics.token && (process.env.VERCEL_TOKEN || process.env.VERCEL_ACCESS_TOKEN)) {
     fallbackSettingsStore.vercelAnalytics.token = (
@@ -1373,3 +1710,285 @@ export async function getMediaBridgeConfigInternal(): Promise<{
   const secret = (process.env.MEDIA_UPLOAD_SECRET || fallbackMediaBridgeSecret || "").trim();
   return { publicBaseUrl, endpoint, secret };
 }
+
+export async function deleteWhatsappCloudTokenInternal(): Promise<{ success: boolean; message: string }> {
+  fallbackSettingsStore.whatsapp.cloudAccessToken = "";
+  fallbackSettingsStore.whatsapp.hasCloudAccessToken = false;
+  fallbackSettingsStore.whatsapp.cloudAccessTokenMask = "";
+  fallbackSettingsStore.updatedAt = new Date().toISOString();
+
+  try {
+    const supabase = getDatabaseClient() as any;
+    if (supabase) {
+      const { data } = await supabase.from("site_settings").select("integrations").eq("id", 1).maybeSingle();
+      const existingIntegrations = data?.integrations || {};
+      await supabase
+        .from("site_settings")
+        .update({
+          integrations: {
+            ...existingIntegrations,
+            whatsapp: {
+              ...(existingIntegrations.whatsapp || {}),
+              cloud_access_token: "",
+            },
+          },
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", 1);
+    }
+  } catch (dbErr) {
+    console.info("[Settings Delete WhatsApp Cloud Token Info]: Local storage cleared", dbErr);
+  }
+
+  return { success: true, message: "تم مسح رمز WhatsApp Cloud API بنجاح." };
+}
+
+export async function deleteAppsWebhookSecretInternal(): Promise<{ success: boolean; message: string }> {
+  fallbackSettingsStore.appsExtensions.outgoingWebhookSecret = "";
+  fallbackSettingsStore.appsExtensions.hasOutgoingWebhookSecret = false;
+  fallbackSettingsStore.appsExtensions.outgoingWebhookSecretMask = "";
+  fallbackSettingsStore.updatedAt = new Date().toISOString();
+
+  try {
+    const supabase = getDatabaseClient() as any;
+    if (supabase) {
+      const { data } = await supabase.from("site_settings").select("integrations").eq("id", 1).maybeSingle();
+      const existingIntegrations = data?.integrations || {};
+      await supabase
+        .from("site_settings")
+        .update({
+          integrations: {
+            ...existingIntegrations,
+            apps_extensions: {
+              ...(existingIntegrations.apps_extensions || {}),
+              outgoing_webhook_secret: "",
+            },
+          },
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", 1);
+    }
+  } catch (dbErr) {
+    console.info("[Settings Delete Webhook Secret Info]: Local storage cleared", dbErr);
+  }
+
+  return { success: true, message: "تم مسح مفتاح التوقيع للويب هوك بنجاح." };
+}
+
+export async function deleteImageStudioTokenInternal(
+  target: "cloudflareApiToken" | "openaiCompatibleApiKey",
+): Promise<{ success: boolean; message: string }> {
+  if (target === "cloudflareApiToken") {
+    fallbackSettingsStore.imageStudio.cloudflare.apiToken = "";
+    fallbackSettingsStore.imageStudio.cloudflare.hasApiToken = false;
+    fallbackSettingsStore.imageStudio.cloudflare.apiTokenMask = "";
+  } else {
+    fallbackSettingsStore.imageStudio.openaiCompatible.apiKey = "";
+    fallbackSettingsStore.imageStudio.openaiCompatible.hasApiKey = false;
+    fallbackSettingsStore.imageStudio.openaiCompatible.apiKeyMask = "";
+  }
+  fallbackSettingsStore.updatedAt = new Date().toISOString();
+
+  try {
+    const supabase = getDatabaseClient() as any;
+    if (supabase) {
+      const { data } = await supabase.from("site_settings").select("integrations").eq("id", 1).maybeSingle();
+      const existingIntegrations = data?.integrations || {};
+      const existingIms = existingIntegrations.image_studio || {};
+      await supabase
+        .from("site_settings")
+        .update({
+          integrations: {
+            ...existingIntegrations,
+            image_studio:
+              target === "cloudflareApiToken"
+                ? { ...existingIms, cloudflare: { ...(existingIms.cloudflare || {}), api_token: "" } }
+                : { ...existingIms, openai_compatible: { ...(existingIms.openai_compatible || {}), api_key: "" } },
+          },
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", 1);
+    }
+  } catch (dbErr) {
+    console.info("[Settings Delete Image Studio Token Info]: Local storage cleared", dbErr);
+  }
+
+  return { success: true, message: "تم مسح مفتاح مزوّد استوديو الصور بنجاح." };
+}
+
+function isMissingSettingsCacheRuntimeError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return /incrementalCache|staticGenerationAsyncStorage|Invariant/i.test(err.message);
+}
+
+async function readPublicSettingsSnapshotUncached(
+  storeId: string = DEFAULT_SETTINGS_STORE_ID,
+): Promise<AdminSettingsRecord> {
+  // Never mutate the module-level fallbackSettingsStore singleton inside cached SSR readers.
+  const snapshot = structuredClone(fallbackSettingsStore);
+  const normalizedStoreId = storeId.trim() || DEFAULT_SETTINGS_STORE_ID;
+
+  try {
+    const supabase = getDatabaseClient() as any;
+    if (supabase) {
+      // Single-merchant flagship uses row id=1; multi-tenant EcoDrip can scope by store_id when introduced.
+      const query = supabase.from("site_settings").select("*");
+      const { data } =
+        normalizedStoreId === DEFAULT_SETTINGS_STORE_ID
+          ? await query.eq("id", 1).maybeSingle()
+          : await query.eq("id", 1).maybeSingle();
+
+      if (data) {
+        const integrations =
+          data.integrations && typeof data.integrations === "object" ? (data.integrations as Record<string, any>) : {};
+
+        if (integrations.meta && typeof integrations.meta === "object") {
+          const meta = integrations.meta;
+          const rawPixel =
+            (typeof data.meta_pixel_id === "string" && data.meta_pixel_id.trim()) ||
+            (typeof meta.pixel_id === "string" && meta.pixel_id.trim()) ||
+            process.env.META_PIXEL_ID ||
+            process.env.NEXT_PUBLIC_META_PIXEL_ID ||
+            snapshot.metaPixel.pixelId;
+          snapshot.metaPixel.pixelId = sanitizeMetaPixelId(rawPixel);
+          if (meta.enabled !== undefined) snapshot.metaPixel.enabled = Boolean(meta.enabled);
+          if (meta.capi_enabled !== undefined) snapshot.metaPixel.capiEnabled = Boolean(meta.capi_enabled);
+          if (meta.scope === "all" || meta.scope === "selected") snapshot.metaPixel.scope = meta.scope;
+          if (Array.isArray(meta.pages)) snapshot.metaPixel.pages = sanitizePixelPages(meta.pages);
+          snapshot.metaPixel.apiVersion = normalizeMetaApiVersion(
+            (typeof data.meta_capi_api_version === "string" && data.meta_capi_api_version) ||
+              meta.api_version ||
+              process.env.META_CAPI_API_VERSION,
+          );
+          snapshot.metaPixel.usdToDzdRate = normalizeUsdToDzdRate(
+            data.meta_usd_to_dzd_rate ?? meta.usd_to_dzd_rate ?? process.env.META_USD_TO_DZD_RATE,
+          );
+        } else {
+          const rawPixel =
+            (typeof data.meta_pixel_id === "string" && data.meta_pixel_id.trim()) ||
+            process.env.META_PIXEL_ID ||
+            process.env.NEXT_PUBLIC_META_PIXEL_ID ||
+            snapshot.metaPixel.pixelId;
+          snapshot.metaPixel.pixelId = sanitizeMetaPixelId(rawPixel);
+        }
+
+        if (integrations.tiktok_pixel && typeof integrations.tiktok_pixel === "object") {
+          const tp = integrations.tiktok_pixel;
+          if (tp.pixel_id !== undefined) {
+            const rawTp = String(tp.pixel_id || "").trim();
+            snapshot.tiktokPixel.pixelId = rawTp ? sanitizeTikTokPixelId(rawTp) : "";
+          }
+          if (tp.enabled !== undefined) snapshot.tiktokPixel.enabled = Boolean(tp.enabled);
+          if (tp.scope === "all" || tp.scope === "selected") snapshot.tiktokPixel.scope = tp.scope;
+          if (Array.isArray(tp.pages)) snapshot.tiktokPixel.pages = sanitizePixelPages(tp.pages);
+        }
+
+        if (integrations.store && typeof integrations.store === "object") {
+          const st = integrations.store;
+          snapshot.store.logoUrl = normalizeStoreLogoUrl(st.logo_url);
+          if (st.brand_name) snapshot.store.brandName = String(st.brand_name);
+          if (st.customer_phone) snapshot.store.customerPhone = String(st.customer_phone);
+          if (st.language === "ar" || st.language === "fr" || st.language === "en") {
+            snapshot.store.language = st.language;
+          }
+          if (st.language_mode === "fixed" || st.language_mode === "device") {
+            snapshot.store.languageMode = st.language_mode;
+          }
+          if (st.theme_template !== undefined) {
+            snapshot.store.themeTemplate = sanitizeThemeTemplateId(st.theme_template);
+          }
+          if (st.spree_theme !== undefined) {
+            snapshot.store.spreeTheme = sanitizeSpreeThemeConfig(st.spree_theme, snapshot.store.spreeTheme);
+          }
+          if (st.cod_form_config !== undefined) {
+            snapshot.store.codFormConfig = sanitizeCodFormConfig(st.cod_form_config, snapshot.store.codFormConfig);
+          }
+        } else {
+          snapshot.store.logoUrl = normalizeStoreLogoUrl(snapshot.store.logoUrl);
+        }
+
+        if (integrations.whatsapp && typeof integrations.whatsapp === "object") {
+          const wa = integrations.whatsapp as Record<string, unknown>;
+          snapshot.whatsapp = sanitizeWhatsAppSettings(
+            {
+              enabled: wa.enabled,
+              mode: wa.mode,
+              businessPhoneNumber: wa.business_phone_number,
+              cloudApiEnabled: wa.cloud_api_enabled,
+              cloudPhoneNumberId: wa.cloud_phone_number_id,
+              cloudAccessToken: "",
+              autoSendOnOrderCreate: wa.auto_send_on_order_create,
+              templates: wa.templates,
+            },
+            snapshot.whatsapp,
+          );
+        }
+
+        if (integrations.upsell && typeof integrations.upsell === "object") {
+          snapshot.upsell = sanitizeUpsellSettings(integrations.upsell, snapshot.upsell);
+        }
+
+        if (integrations.apps_extensions && typeof integrations.apps_extensions === "object") {
+          const ae = integrations.apps_extensions as Record<string, unknown>;
+          snapshot.appsExtensions = sanitizeAppsExtensionsConfig(
+            {
+              ga4MeasurementId: ae.ga4_measurement_id,
+              gtmContainerId: ae.gtm_container_id,
+              metaDomainVerification: ae.meta_domain_verification,
+              extraMetaPixels: ae.extra_meta_pixels,
+              extraTikTokPixels: ae.extra_tiktok_pixels,
+              catalogFeedEnabled: ae.catalog_feed_enabled,
+              outgoingWebhookEnabled: ae.outgoing_webhook_enabled,
+              outgoingWebhookUrl: ae.outgoing_webhook_url,
+              outgoingWebhookSecret: "",
+              googleSheetsSyncEnabled: ae.google_sheets_sync_enabled,
+              googleSheetsWebhookUrl: ae.google_sheets_webhook_url,
+              lowStockTelegramAlertsEnabled: ae.low_stock_telegram_alerts_enabled,
+              lowStockThresholdDefault: ae.low_stock_threshold_default,
+              blockVpnProxyCheckouts: ae.block_vpn_proxy_checkouts,
+              disableCopyRightClick: ae.disable_copy_right_click,
+              disableTextSelection: ae.disable_text_selection,
+              customCss: ae.custom_css,
+            },
+            snapshot.appsExtensions,
+          );
+        }
+      }
+    }
+  } catch (err) {
+    console.info("[GetPublicSettingsSnapshot Info]: Falling back to cloned defaults", err);
+  }
+
+  snapshot.store.logoUrl = normalizeStoreLogoUrl(snapshot.store.logoUrl);
+  return sanitizeSettingsForClient(snapshot);
+}
+
+const getCachedPublicSettingsSnapshotInner = unstable_cache(
+  readPublicSettingsSnapshotUncached,
+  ["settings", "public-snapshot"],
+  {
+    revalidate: SETTINGS_CACHE_TTL_SECONDS,
+    tags: [SETTINGS_CACHE_TAGS.all, SETTINGS_CACHE_TAGS.public],
+  },
+);
+
+/**
+ * Non-`headers()` cached public settings reader for Storefront SSR routes & public APIs.
+ * Safe to invoke inside Next.js 15 `unstable_cache` and React `cache()`.
+ */
+export const getCachedPublicSettingsSnapshot: (storeId?: string) => Promise<AdminSettingsRecord> = cache(
+  async (storeId: string = DEFAULT_SETTINGS_STORE_ID): Promise<AdminSettingsRecord> => {
+    const normalizedStoreId = storeId.trim() || DEFAULT_SETTINGS_STORE_ID;
+    if (isUsingMockDatabaseClient()) {
+      return readPublicSettingsSnapshotUncached(normalizedStoreId);
+    }
+    try {
+      return await getCachedPublicSettingsSnapshotInner(normalizedStoreId);
+    } catch (err) {
+      if (isMissingSettingsCacheRuntimeError(err)) {
+        return readPublicSettingsSnapshotUncached(normalizedStoreId);
+      }
+      throw err;
+    }
+  },
+);

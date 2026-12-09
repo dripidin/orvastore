@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { isLocalDevDemoAdminRequest, verifyAdminSession } from "@/lib/auth/admin-auth";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 import {
   resolveChatMentionOrdersByCodes,
   searchChatMentionOrders,
@@ -72,9 +73,7 @@ export async function GET(request: NextRequest) {
       byCode,
     });
   } catch (err) {
-    return jsonNoStore(
-      { success: false, error: err instanceof Error ? err.message : "تعذر جلب بيانات الطلبيات." },
-      500,
-    );
+    console.error("[API /api/team/confirmation/orders-mention] Error:", err);
+    return jsonNoStore({ success: false, error: safePublicErrorMessage(err, "تعذر جلب بيانات الطلبيات.") }, 500);
   }
 }

@@ -142,10 +142,10 @@ export function TrafficSources() {
     const orderGroups = new Map<string, { name: string; count: number; icon: SimpleIconType | null }>();
     for (const order of filteredOrders) {
       const ch = resolveOrderChannelKey(order);
-      let label = "Direct";
+      let label = "مباشر";
       let icon: SimpleIconType | null = null;
       if (ch === "meta") {
-        label = "Meta Ads";
+        label = "Meta";
         icon = siMeta;
       } else if (ch === "tiktok") {
         label = "TikTok";
@@ -154,7 +154,7 @@ export function TrafficSources() {
         label = "Google";
         icon = siGoogle;
       } else if (ch === "manual") {
-        label = "WhatsApp / Phone";
+        label = "واتساب / هاتف";
         icon = siWhatsapp;
       }
       const prev = orderGroups.get(ch) ?? { name: label, count: 0, icon };
@@ -175,7 +175,7 @@ export function TrafficSources() {
           key,
           name: item.name,
           count: item.count,
-          countLabel: `${item.count.toLocaleString("en-US")} orders`,
+          countLabel: `${item.count.toLocaleString("en-US")} طلبية`,
           share: total > 0 ? Math.max(4, realPct) : 0,
           shareText: `${realPct}%`,
           icon: item.icon,
@@ -186,14 +186,14 @@ export function TrafficSources() {
 
   const headline = React.useMemo(() => {
     if (isLoadingOrders) return "…";
-    return `${totalCount.toLocaleString("en-US")} attributed orders`;
+    return `${totalCount.toLocaleString("en-US")} طلبية منسوبة`;
   }, [isLoadingOrders, totalCount]);
 
   return (
     <Card className="h-full">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="font-normal text-muted-foreground text-sm">Order Attribution Sources</CardTitle>
+          <CardTitle className="font-normal text-muted-foreground text-sm">مصادر الطلبيات</CardTitle>
         </div>
         <CardDescription className="text-foreground text-xl tabular-nums leading-none">{headline}</CardDescription>
       </CardHeader>
@@ -201,10 +201,10 @@ export function TrafficSources() {
       <CardContent className="min-w-0">
         {trafficSources.length === 0 ? (
           <div className="flex h-54 items-center justify-center rounded-lg border border-dashed text-muted-foreground text-xs">
-            No source records found for the selected filter.
+            لا توجد بيانات مصادر ضمن التصفية المحددة.
           </div>
         ) : (
-          <ChartContainer config={trafficSourcesConfig} className="h-54 min-w-0 w-full">
+          <ChartContainer dir="ltr" config={trafficSourcesConfig} className="h-54 min-w-0 w-full">
             <BarChart
               accessibilityLayer
               barCategoryGap={12}

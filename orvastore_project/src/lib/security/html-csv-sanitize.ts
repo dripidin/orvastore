@@ -76,3 +76,21 @@ export function sanitizePixelPages(pages: unknown): string[] {
   }
   return result;
 }
+
+const HTML_ESCAPE_MAP: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+/**
+ * Escapes untrusted strings for safe HTML text and attribute interpolation
+ * (e.g. printable thermal labels and commercial invoices).
+ */
+export function escapeHtml(raw: unknown): string {
+  return String(raw ?? "")
+    .replaceAll("\0", "")
+    .replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch] ?? ch);
+}

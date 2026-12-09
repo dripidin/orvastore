@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
 import { adminReorderCategories } from "@/lib/categories/server";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 
 export const dynamic = "force-dynamic";
 
@@ -38,8 +39,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, count: items.length });
   } catch (error) {
+    console.error("[API /api/product-categories/reorder] POST error:", error);
     return NextResponse.json(
-      { success: false, error: error instanceof Error ? error.message : "تعذر حفظ ترتيب التصنيفات." },
+      { success: false, error: safePublicErrorMessage(error, "تعذر حفظ ترتيب التصنيفات.") },
       { status: 400 },
     );
   }

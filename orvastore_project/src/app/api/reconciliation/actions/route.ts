@@ -9,6 +9,7 @@ import { getReturnFeesByWilayaMap } from "@/lib/geo/coverage";
 import { notifyOrderLifecycleStatusChange } from "@/lib/integrations/order-lifecycle-signals";
 import { getStoredFallbackOrders, saveAllFallbackOrders } from "@/lib/orders-store";
 import { persistAuthoritativeOrderPatch } from "@/lib/reconciliation/reconciliation-engine";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 
 export const dynamic = "force-dynamic";
 
@@ -73,13 +74,16 @@ async function notifyMetaCapiTransition(params: {
   }
 }
 
-export async function POST(request: NextRequest) {
-  const adminSession = await getVerifiedAdminSession(request);
-  if (!adminSession?.sid || adminSession.role !== "admin") {
-    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-  }
+export async function runReconciliationActionsPost(
+  request: NextRequest,
+  actor: string,
+  options?: { skipAdSignals?: boolean },
+) {
+  const emitAd = async (params: { orderId: string; previousStatus?: string | null; nextStatus: string }) => {
+    if (options?.skipAdSignals) return;
+    await notifyMetaCapiTransition(params);
+  };
 
-  const actor = `admin:${adminSession.sid.slice(0, 8)}`;
   const body = await request.json().catch(() => ({}));
   const action = String(body.action || "") as ActionKind;
   const items: Array<Record<string, any>> = Array.isArray(body.items) ? body.items : body.item ? [body.item] : [];
@@ -137,7 +141,7 @@ export async function POST(request: NextRequest) {
             return_fee_dzd: item.returnFeeDzd || undefined,
           });
           if (!updRes?.error) {
-            await notifyMetaCapiTransition({ orderId, previousStatus, nextStatus: nextStatusUpper });
+            await emitAd({ orderId, previousStatus, nextStatus: nextStatusUpper });
           }
         }
 
@@ -328,7 +332,7 @@ export async function POST(request: NextRequest) {
             status_source: "manual_override",
           });
           if (!updRes?.error) {
-            await notifyMetaCapiTransition({ orderId, previousStatus, nextStatus: manualStatus });
+            await emitAd({ orderId, previousStatus, nextStatus: manualStatus });
           }
         }
         successCount += 1;
@@ -374,7 +378,7 @@ export async function POST(request: NextRequest) {
               ],
             );
             if (!updRes?.error) {
-              await notifyMetaCapiTransition({ orderId: storeOrderId, previousStatus, nextStatus: nextStatusUpper });
+              await emitAd({ orderId: storeOrderId, previousStatus, nextStatus: nextStatusUpper });
             }
           }
           await safeUpdateOrderExtra(supabase, String(item.storeOrderId), {
@@ -390,7 +394,7 @@ export async function POST(request: NextRequest) {
         results.push({
           trackingCode: tracking,
           success: Boolean(live?.success),
-          message: live?.statusAr || live?.error || "تم الفحص عبر API",
+          message: live?.statusAr ?? live?.error ?? "تم الفحص عبر API",
         });
       } else if (action === "push_to_courier") {
         const cid = String(body.courierId || item.courierId || "redex")
@@ -430,7 +434,7 @@ export async function POST(request: NextRequest) {
             ],
           );
           if (!updRes?.error) {
-            await notifyMetaCapiTransition({ orderId: storeOrderId, previousStatus, nextStatus: "PUSHED" });
+            await emitAd({ orderId: storeOrderId, previousStatus, nextStatus: "PUSHED" });
           }
         }
         if (parcel.success) successCount += 1;
@@ -438,7 +442,7 @@ export async function POST(request: NextRequest) {
           id: item.storeOrderId,
           trackingCode: parcel.trackingCode,
           success: parcel.success,
-          message: parcel.success ? `تم الإرسال برقم ${parcel.trackingCode}` : parcel.error || "فشل الإرسال",
+          message: parcel.success ? `تم الإرسال برقم ${parcel.trackingCode}` : (parcel.error ?? "فشل الإرسال"),
         });
       } else if (action === "resolve_duplicate") {
         const orderId = String(item.storeOrderId || "").trim();
@@ -452,10 +456,11 @@ export async function POST(request: NextRequest) {
         results.push({ id: orderId || item.id, success: true, message: "تمت معالجة التكرار" });
       }
     } catch (err: any) {
+      console.error("[API /api/reconciliation/actions] item error:", err);
       results.push({
         id: item.storeOrderId || item.id,
         success: false,
-        message: err?.message || "تعذر تنفيذ الإجراء",
+        message: safePublicErrorMessage(err, "تعذر تنفيذ الإجراء"),
       });
     }
   }
@@ -466,4 +471,12 @@ export async function POST(request: NextRequest) {
     successCount,
     results,
   });
+}
+
+export async function POST(request: NextRequest) {
+  const adminSession = await getVerifiedAdminSession(request);
+  if (!adminSession?.sid || adminSession.role !== "admin") {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
+  return runReconciliationActionsPost(request, `admin:${adminSession.sid.slice(0, 8)}`);
 }

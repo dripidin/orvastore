@@ -36,6 +36,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { orvaFetch } from "@/lib/orva-api";
 
 interface RateLimitInfo {
   limitMinute?: number;
@@ -163,7 +164,7 @@ export function MultiCourierManagerCard() {
   const fetchCouriers = React.useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/couriers", { cache: "no-store" });
+      const res = await orvaFetch("/api/couriers/", { cache: "no-store" });
       const data = await res.json();
       if (res.ok && data.success) {
         setCouriers(data.couriers ?? []);
@@ -267,7 +268,7 @@ export function MultiCourierManagerCard() {
         .map((s) => s.trim())
         .filter(Boolean);
 
-      const res = await fetch("/api/couriers", {
+      const res = await orvaFetch("/api/couriers/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -323,7 +324,7 @@ export function MultiCourierManagerCard() {
     setBusyAction("test");
     setFeedback(null);
     try {
-      const res = await fetch(`/api/couriers/${encodeURIComponent(c.id)}`, {
+      const res = await orvaFetch(`/api/couriers/${encodeURIComponent(c.id)}/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
@@ -359,7 +360,7 @@ export function MultiCourierManagerCard() {
     setBusyAction("config");
     setFeedback(null);
     try {
-      const res = await fetch(`/api/couriers/${encodeURIComponent(c.id)}/config`, {
+      const res = await orvaFetch(`/api/couriers/${encodeURIComponent(c.id)}/config`, {
         method: "POST",
       });
       const data = await res.json();
@@ -385,7 +386,7 @@ export function MultiCourierManagerCard() {
     setBusyAction("sync");
     setFeedback(null);
     try {
-      const res = await fetch(`/api/couriers/${encodeURIComponent(c.id)}/sync`, {
+      const res = await orvaFetch(`/api/couriers/${encodeURIComponent(c.id)}/sync`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ autoImportReturns: true, maxPages: 8 }),
@@ -415,7 +416,7 @@ export function MultiCourierManagerCard() {
     setBusyCourierId(c.id);
     setBusyAction("patch");
     try {
-      const res = await fetch(`/api/couriers/${encodeURIComponent(c.id)}`, {
+      const res = await orvaFetch(`/api/couriers/${encodeURIComponent(c.id)}/`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
@@ -439,7 +440,7 @@ export function MultiCourierManagerCard() {
     setCoverageOpen(true);
     setCoverageLoading(true);
     try {
-      const res = await fetch(`/api/couriers/${encodeURIComponent(c.id)}/config`, {
+      const res = await orvaFetch(`/api/couriers/${encodeURIComponent(c.id)}/config`, {
         cache: "no-store",
       });
       const data = await res.json();
@@ -455,7 +456,7 @@ export function MultiCourierManagerCard() {
     if (!coverageCourier) return;
     setSavingWilayaCode(row.wilayaCode);
     try {
-      const res = await fetch(`/api/couriers/${encodeURIComponent(coverageCourier.id)}/config`, {
+      const res = await orvaFetch(`/api/couriers/${encodeURIComponent(coverageCourier.id)}/config`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -483,7 +484,7 @@ export function MultiCourierManagerCard() {
     setProductsLoading(true);
     setCarrierProducts([]);
     try {
-      const res = await fetch(`/api/couriers/${encodeURIComponent(c.id)}/products?refresh=1`, {
+      const res = await orvaFetch(`/api/couriers/${encodeURIComponent(c.id)}/products?refresh=1`, {
         cache: "no-store",
       });
       const data = await res.json();

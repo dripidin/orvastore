@@ -3,6 +3,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
 import { adminDeleteCategory, adminUpdateCategory, CategoryDeleteConflictError } from "@/lib/categories/server";
 import type { CategoryDeleteMode } from "@/lib/categories/types";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 
 export const dynamic = "force-dynamic";
 
@@ -42,8 +43,9 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
 
     return NextResponse.json({ success: true, data: updated });
   } catch (error) {
+    console.error("[API /api/product-categories/[id]] PATCH error:", error);
     return NextResponse.json(
-      { success: false, error: error instanceof Error ? error.message : "تعذر تحديث التصنيف" },
+      { success: false, error: safePublicErrorMessage(error, "تعذر تحديث التصنيف") },
       { status: 400 },
     );
   }
@@ -69,8 +71,9 @@ export async function DELETE(request: NextRequest, { params }: Ctx) {
     if (error instanceof CategoryDeleteConflictError) {
       return NextResponse.json({ success: false, ...error.conflict }, { status: 409 });
     }
+    console.error("[API /api/product-categories/[id]] DELETE error:", error);
     return NextResponse.json(
-      { success: false, error: error instanceof Error ? error.message : "تعذر حذف التصنيف" },
+      { success: false, error: safePublicErrorMessage(error, "تعذر حذف التصنيف") },
       { status: 400 },
     );
   }

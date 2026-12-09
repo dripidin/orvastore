@@ -40,7 +40,8 @@ import {
   saveCourierPreTemplate,
 } from "@/lib/couriers/courier-catalog";
 import { orvaFetch } from "@/lib/orva-api";
-import { getOrdersRepository } from "@/lib/repository/orders-repository-factory";
+import { getWorkspaceOrdersRepository, workspaceOrdersActionUrl } from "@/lib/workspace/workspace-api";
+import { useWorkspaceAudience } from "@/lib/workspace/workspace-audience";
 
 import type { OrderRow } from "./recent-orders-table/schema";
 
@@ -76,6 +77,7 @@ interface ActiveOrderPushDialogProps extends Omit<OrderPushDialogProps, "order">
 }
 
 function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: ActiveOrderPushDialogProps) {
+  const audience = useWorkspaceAudience();
   const [template] = React.useState<CourierPreTemplateSettings>(() => loadCourierPreTemplate());
   const [configuredCouriers, setConfiguredCouriers] = React.useState<ConfiguredCourierItem[]>([]);
   const [loadingCouriers, setLoadingCouriers] = React.useState<boolean>(true);
@@ -101,7 +103,11 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
       ? {
           trackingCode: order.redex_tracking_code,
           courierName: order.courierName || "شركة التوصيل المعتمدة",
-          labelUrl: `/api/delivery?action=label_pdf&tracking=${encodeURIComponent(order.redex_tracking_code)}`,
+          labelUrl: workspaceOrdersActionUrl(
+            audience,
+            "label_pdf",
+            `tracking=${encodeURIComponent(order.redex_tracking_code)}`,
+          ),
         }
       : null,
   );
@@ -117,7 +123,11 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
         ? {
             trackingCode: order.redex_tracking_code,
             courierName: order.courierName || "شركة التوصيل المعتمدة",
-            labelUrl: `/api/delivery?action=label_pdf&tracking=${encodeURIComponent(order.redex_tracking_code)}`,
+            labelUrl: workspaceOrdersActionUrl(
+              audience,
+              "label_pdf",
+              `tracking=${encodeURIComponent(order.redex_tracking_code)}`,
+            ),
           }
         : null,
     );
@@ -194,7 +204,7 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
 
     setIsSubmitting(true);
     try {
-      const repo = getOrdersRepository();
+      const repo = getWorkspaceOrdersRepository(audience);
       const wilayaMatch = (order.wilaya || "").match(/\b(\d{1,2})\b/);
       const wilayaCode = wilayaMatch ? parseInt(wilayaMatch[1], 10) : undefined;
 

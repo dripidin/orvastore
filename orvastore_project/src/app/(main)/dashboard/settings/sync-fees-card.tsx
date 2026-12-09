@@ -48,19 +48,23 @@ export function SyncFeesCard() {
   };
 
   return (
-    <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4" dir="rtl">
-      <div className="space-y-1">
-        <h2 className="font-bold text-sm">مزامنة النظام</h2>
+    <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3.5" dir="rtl">
+      <div className="space-y-0.5">
+        <h2 className="font-semibold text-sm">مزامنة تعريفات الشحن (69 ولاية)</h2>
         <p className="text-muted-foreground text-xs">
-          تحديث تعريفات التوصيل وحالة إعدادات النظام من مكان واحد. تُستخدم التعريفات لحساب مصاريف الشحن حسب الولاية ونوع
-          التوصيل.
-          {syncedAt ? ` آخر مزامنة: ${new Date(syncedAt).toLocaleString("ar-DZ")}` : " لم تتم المزامنة بعد."}
+          {syncedAt ? `آخر مزامنة: ${new Date(syncedAt).toLocaleString("ar-DZ")}` : "لم تتم المزامنة بعد."}
         </p>
-        {message && <p className={`text-xs ${ok ? "text-emerald-600" : "text-red-600"}`}>{message}</p>}
+        {message && (
+          <p
+            className={`text-xs font-medium ${ok ? "text-success-foreground dark:text-success" : "text-destructive-foreground dark:text-destructive"}`}
+          >
+            {message}
+          </p>
+        )}
       </div>
       <Button type="button" size="sm" variant="outline" onClick={sync} disabled={loading} className="gap-1.5">
         {loading ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
-        مزامنة النظام الآن
+        مزامنة الآن
       </Button>
     </section>
   );

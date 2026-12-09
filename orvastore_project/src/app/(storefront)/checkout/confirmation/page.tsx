@@ -18,6 +18,7 @@ import {
   Truck,
 } from "lucide-react";
 
+import { PostPurchaseUpsellCard } from "@/components/storefront/checkout/post-purchase-upsell-card";
 import { trackMetaLead } from "@/lib/analytics/meta-pixel";
 import { trackTikTokCompletePayment } from "@/lib/analytics/tiktok-pixel";
 
@@ -61,6 +62,9 @@ function ConfirmationContent() {
   const urlProductName = searchParams.get("productName")?.trim() || "";
   const isStopDesk = searchParams.get("deliveryType") === "STOP_DESK";
   const isQuarantined = searchParams.get("q") === "1";
+  const upsellToken = searchParams.get("upsell")?.trim() ?? "";
+  const [upsellTotalOverride, setUpsellTotalOverride] = useState<number | null>(null);
+  const displayedTotal = upsellTotalOverride ?? total;
 
   const [sessionSummary, setSessionSummary] = useState<ConfirmSummary | null>(null);
   const [copied, setCopied] = useState(false);
@@ -208,6 +212,15 @@ function ConfirmationContent() {
         </div>
       </section>
 
+      {/* ── Post-Purchase 1-Click Upsell (HMAC-Signed) ────────────────── */}
+      {!isQuarantined && upsellToken && (
+        <PostPurchaseUpsellCard
+          orderNumber={orderNumber}
+          token={upsellToken}
+          onAccepted={(newTotal) => setUpsellTotalOverride(newTotal)}
+        />
+      )}
+
       {/* ── Order Pack & Financial Summary ────────────────────────────── */}
       <section
         aria-labelledby="order-summary-heading"
@@ -237,7 +250,7 @@ function ConfirmationContent() {
           </div>
           <div className="flex justify-between items-center text-base font-extrabold text-slate-900 border-t border-slate-100 pt-2">
             <span>المبلغ الإجمالي عند الاستلام (COD):</span>
-            <span className="text-amber-700 text-lg font-mono">{total.toLocaleString()} د.ج</span>
+            <span className="text-amber-700 text-lg font-mono">{displayedTotal.toLocaleString()} د.ج</span>
           </div>
         </div>
 

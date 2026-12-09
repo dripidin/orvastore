@@ -2,6 +2,7 @@
 
 import { createContext, use, useEffect, useState } from "react";
 
+import { MotionConfig } from "motion/react";
 import { type StoreApi, useStore } from "zustand";
 
 import {
@@ -81,7 +82,11 @@ export function PreferencesStoreProvider({
     };
   }, [store]);
 
-  return <PreferencesStoreContext.Provider value={store}>{children}</PreferencesStoreContext.Provider>;
+  return (
+    <PreferencesStoreContext.Provider value={store}>
+      <MotionConfig reducedMotion="user">{children}</MotionConfig>
+    </PreferencesStoreContext.Provider>
+  );
 }
 
 export function usePreferencesStore<T>(selector: (state: PreferencesState) => T): T {

@@ -6,10 +6,10 @@ import type {
   OrvaOrder,
   PushOrderPayload,
   PushOrderResult,
-  ValidateOrderResult,
   RepositoryMode,
   SwitchOrderPayload,
   SwitchOrderResult,
+  ValidateOrderResult,
 } from "./types";
 
 interface ApiEnvelope<T> {
@@ -22,6 +22,7 @@ interface ApiEnvelope<T> {
 
 export class ApiOrdersRepository implements IOrdersRepository {
   private mode: RepositoryMode = "live";
+  private inflightOrdersPromise: Promise<OrvaOrder[]> | null = null;
 
   getMode(): RepositoryMode {
     return this.mode;
@@ -32,27 +33,34 @@ export class ApiOrdersRepository implements IOrdersRepository {
   }
 
   private async requestJson<T>(input: RequestInfo | URL, init: RequestInit = {}): Promise<T> {
-    const headers = new Headers(init.headers);
-
-    const response = await fetch(input, {
-      ...init,
-      headers,
-      cache: "no-store",
-      credentials: "same-origin",
-    });
+    // biome-ignore lint/suspicious/noImportCycles: Deferred runtime import avoids circular initialization with orva-api
+    const { orvaFetch } = await import("@/lib/orva-api");
+    const response = await orvaFetch(input, init);
 
     const payload = (await response.json().catch(() => null)) as (ApiEnvelope<T> & T) | null;
     if (!response.ok || !payload || payload.success === false) {
-      throw new Error(payload?.message || payload?.error || `HTTP ${response.status}`);
+      const msg = payload?.message && payload.message.length > 0 ? payload.message : payload?.error;
+      throw new Error(msg && msg.length > 0 ? msg : `HTTP ${response.status}`);
     }
     return payload;
   }
 
   async getOrders(): Promise<OrvaOrder[]> {
-    const res = await this.requestJson<ApiEnvelope<any[]>>("/api/delivery?action=get_all_orders");
-    if (!Array.isArray(res.data)) return [];
-    const { normalizeOrvaOrder } = await import("@/lib/orva-api");
-    return res.data.map(normalizeOrvaOrder).filter((o): o is OrvaOrder => o !== null);
+    if (this.inflightOrdersPromise !== null) {
+      return this.inflightOrdersPromise;
+    }
+
+    this.inflightOrdersPromise = (async () => {
+      const res = await this.requestJson<ApiEnvelope<any[]>>("/api/delivery?action=get_all_orders");
+      if (!Array.isArray(res.data)) return [];
+      // biome-ignore lint/suspicious/noImportCycles: Deferred runtime import avoids circular initialization with orva-api
+      const { normalizeOrvaOrder } = await import("@/lib/orva-api");
+      return res.data.map(normalizeOrvaOrder).filter((o): o is OrvaOrder => o !== null);
+    })().finally(() => {
+      this.inflightOrdersPromise = null;
+    });
+
+    return this.inflightOrdersPromise;
   }
 
   async getOrderById(id: string): Promise<OrvaOrder | null> {
@@ -61,11 +69,7 @@ export class ApiOrdersRepository implements IOrdersRepository {
     return orders.find((o) => o.id.toLowerCase() === cleanId) || null;
   }
 
-  async updateOrderStatus(
-    orderId: string,
-    status: OrderStatus | string,
-    actor?: string
-  ): Promise<OrvaOrder> {
+  async updateOrderStatus(orderId: string, status: OrderStatus | string, actor?: string): Promise<OrvaOrder> {
     const norm = String(status).toLowerCase();
     await this.requestJson(`/api/delivery?action=update_status`, {
       method: "POST",
@@ -80,7 +84,7 @@ export class ApiOrdersRepository implements IOrdersRepository {
   async bulkUpdateStatus(
     orderIds: string[],
     status: OrderStatus | string,
-    actor?: string
+    actor?: string,
   ): Promise<BulkStatusUpdateResult> {
     const res = await this.requestJson<any>("/api/delivery?action=bulk_update_status", {
       method: "POST",
@@ -128,7 +132,12 @@ export class ApiOrdersRepository implements IOrdersRepository {
       try {
         const validation = await this.validateOrder(tracking, 0);
         sentToStation = validation.success && validation.carrierStatus === "vers_station";
-        if (!sentToStation) stationError = validation.message || "تعذر تحويل الطرد إلى Vers Station.";
+        if (!sentToStation) {
+          stationError =
+            validation.message && validation.message.length > 0
+              ? validation.message
+              : "تعذر تحويل الطرد إلى Vers Station.";
+        }
       } catch (err) {
         stationError = err instanceof Error ? err.message : "تعذر تحويل الطرد إلى Vers Station.";
       }
@@ -145,8 +154,13 @@ export class ApiOrdersRepository implements IOrdersRepository {
       orderId: payload.orderId,
       trackingCode: tracking,
       courierId: payload.courierId,
-      courierName: payload.courierName || res.courierName || res.courier || payload.courierId,
-      labelUrl: res.labelUrl || (tracking ? `/api/delivery?action=label_pdf&tracking=${encodeURIComponent(tracking)}` : undefined),
+      courierName:
+        [payload.courierName, res.courierName, res.courier, payload.courierId].find(
+          (v) => typeof v === "string" && v.length > 0,
+        ) ?? payload.courierId,
+      labelUrl:
+        res.labelUrl ||
+        (tracking ? `/api/delivery?action=label_pdf&tracking=${encodeURIComponent(tracking)}` : undefined),
       updatedOrder: updated as OrvaOrder,
       sentToStation,
       stationError,
@@ -154,7 +168,7 @@ export class ApiOrdersRepository implements IOrdersRepository {
     };
   }
 
-  async validateOrder(trackingOrOrderId: string, askCollection: number = 0): Promise<ValidateOrderResult> {
+  async validateOrder(trackingOrOrderId: string, askCollection = 0): Promise<ValidateOrderResult> {
     const isTracking = String(trackingOrOrderId).startsWith("EC") || String(trackingOrOrderId).startsWith("TRK");
     const body: Record<string, unknown> = {
       askCollection,
@@ -193,7 +207,9 @@ export class ApiOrdersRepository implements IOrdersRepository {
   }
 
   /** Permanently deletes several orders in one request; returns the ids actually deleted. */
-  async bulkDeleteOrders(orderIds: string[]): Promise<{ deletedIds: string[]; failed: { orderId: string; error: string }[] }> {
+  async bulkDeleteOrders(
+    orderIds: string[],
+  ): Promise<{ deletedIds: string[]; failed: { orderId: string; error: string }[] }> {
     const res = await this.requestJson<any>("/api/delivery?action=bulk_delete", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

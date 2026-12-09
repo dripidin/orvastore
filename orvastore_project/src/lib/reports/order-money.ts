@@ -1,4 +1,5 @@
 import { resolveOperationalOrderBucket } from "@/app/(main)/dashboard/ecommerce/_components/recent-orders-table/schema";
+import { OrvaMoney } from "@/lib/money/orva-money";
 
 /**
  * Delivered income and returned-order loss.
@@ -89,14 +90,16 @@ export function dedupeBillableOrders(orders: readonly ReportOrder[]): ReportOrde
 
 export function summarizeDeliveredIncome(orders: readonly ReportOrder[]): DeliveredIncomeSummary {
   let orderCount = 0;
-  let totalDzd = 0;
+  let totalMoney = OrvaMoney.zero("DZD");
   for (const order of dedupeBillableOrders(orders)) {
     if (bucketOf(order) !== "Delivered") continue;
     orderCount += 1;
     const amount = Number(order.grandTotalDzd);
-    if (Number.isFinite(amount) && amount > 0) totalDzd += Math.round(amount);
+    if (Number.isFinite(amount) && amount > 0) {
+      totalMoney = totalMoney.add(OrvaMoney.fromDzd(amount));
+    }
   }
-  return { orderCount, totalDzd };
+  return { orderCount, totalDzd: totalMoney.toDzdRounded() };
 }
 
 /**
@@ -137,7 +140,7 @@ export function lookupReturnTariff(
 export function summarizeReturnLoss(orders: readonly ReportOrder[], book: ReturnTariffBook): ReturnLossSummary {
   const byCompany = new Map<string, ReturnLossCompany>();
   let returnedCount = 0;
-  let totalLossDzd = 0;
+  let totalLossMoney = OrvaMoney.zero("DZD");
   let missingTariffCount = 0;
 
   for (const order of dedupeBillableOrders(orders)) {
@@ -157,15 +160,16 @@ export function summarizeReturnLoss(orders: readonly ReportOrder[], book: Return
       missingTariffCount += 1;
       row.missingTariffCount += 1;
     } else {
-      totalLossDzd += fee;
-      row.lossDzd += fee;
+      const feeMoney = OrvaMoney.fromDzd(fee);
+      totalLossMoney = totalLossMoney.add(feeMoney);
+      row.lossDzd = OrvaMoney.fromDzd(row.lossDzd).add(feeMoney).toDzdRounded();
     }
     byCompany.set(courierId, row);
   }
 
   return {
     returnedCount,
-    totalLossDzd,
+    totalLossDzd: totalLossMoney.toDzdRounded(),
     missingTariffCount,
     byCompany: [...byCompany.values()].sort(
       (a, b) => b.lossDzd - a.lossDzd || a.courierName.localeCompare(b.courierName),

@@ -2,15 +2,14 @@
 
 import * as React from "react";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 
 import { differenceInCalendarDays, eachDayOfInterval, eachMonthOfInterval, format } from "date-fns";
 import { ArrowUpRight, Banknote, PackageCheck, ReceiptText, RotateCcw, ShoppingBag, Users } from "lucide-react";
-import { Area, Bar, CartesianGrid, ComposedChart, XAxis, YAxis } from "recharts";
 
-import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
+import type { ChartConfig } from "@/components/ui/chart";
 import { formatDzd } from "@/lib/orva-api";
 
 import {
@@ -32,14 +31,119 @@ interface SalesBucketPoint {
 
 const revenueOverviewConfig = {
   delivered: {
-    label: "Delivered Sales",
+    label: "المبيعات المسلمة",
     color: "var(--foreground)",
   },
   pipeline: {
-    label: "Orders Value",
+    label: "قيمة الطلبيات",
     color: "var(--muted-foreground)",
   },
 } satisfies ChartConfig;
+
+const RevenueOverviewChart = dynamic(
+  () =>
+    Promise.all([import("recharts"), import("@/components/ui/chart")]).then(([recharts, uiChart]) => {
+      const { Area, Bar, CartesianGrid, ComposedChart, XAxis, YAxis } = recharts;
+      const { ChartContainer, ChartTooltip, ChartTooltipContent } = uiChart;
+      function RevenueOverviewChartInner({ data }: { data: SalesBucketPoint[] }) {
+        return (
+          <ChartContainer config={revenueOverviewConfig} className="h-74 w-full">
+            <ComposedChart accessibilityLayer data={data} margin={{ bottom: 0, left: 0, right: 0, top: 8 }}>
+              <defs>
+                <filter id="sales-line-glow" x="-20%" y="-20%" width="140%" height="140%">
+                  <feGaussianBlur stdDeviation="4" result="blur" />
+                  <feFlood floodColor="var(--color-delivered)" floodOpacity="0.35" />
+                  <feComposite in2="blur" operator="in" />
+                  <feMerge>
+                    <feMergeNode />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+              <CartesianGrid yAxisId="amount" vertical={false} />
+              <XAxis
+                dataKey="label"
+                axisLine={false}
+                height={30}
+                minTickGap={24}
+                tick={{ fontSize: 10 }}
+                tickLine={false}
+                tickMargin={8}
+              />
+              <YAxis
+                yAxisId="amount"
+                hide
+                domain={[0, (dataMax: number) => Math.max(5000, Math.ceil(dataMax * 1.15))]}
+              />
+              <ChartTooltip
+                content={
+                  <ChartTooltipContent
+                    className="w-56"
+                    labelFormatter={(_, payload) => {
+                      const point = payload?.[0]?.payload as SalesBucketPoint | undefined;
+                      if (!point) return "";
+                      return `${point.tooltipLabel} (${point.orders} طلبية)`;
+                    }}
+                    formatter={(value, name, item) => (
+                      <>
+                        <div
+                          className="size-2.5 shrink-0 rounded-[2px]"
+                          style={{
+                            backgroundColor: item.color,
+                          }}
+                        />
+                        <div className="flex flex-1 items-center justify-between gap-2 leading-none">
+                          <span className="text-muted-foreground">{String(name ?? "")}</span>
+                          <span className="font-medium font-mono text-foreground tabular-nums">
+                            {formatDzd(Number(value ?? 0))}
+                          </span>
+                        </div>
+                      </>
+                    )}
+                  />
+                }
+                cursor={{
+                  stroke: "var(--border)",
+                  strokeDasharray: "4 4",
+                }}
+              />
+              <Bar
+                yAxisId="amount"
+                barSize={10}
+                dataKey="pipeline"
+                fill="var(--color-pipeline)"
+                name="قيمة الطلبيات"
+                opacity={0.22}
+                radius={[4, 4, 0, 0]}
+              />
+              <Area
+                yAxisId="amount"
+                dataKey="delivered"
+                fill="none"
+                filter="url(#sales-line-glow)"
+                name="المبيعات المسلمة"
+                stroke="var(--color-delivered)"
+                strokeWidth={2}
+                type="monotone"
+                activeDot={{
+                  r: 4,
+                  fill: "var(--background)",
+                  stroke: "var(--color-delivered)",
+                  strokeWidth: 2,
+                }}
+                dot={false}
+              />
+            </ComposedChart>
+          </ChartContainer>
+        );
+      }
+      return RevenueOverviewChartInner;
+    }),
+  {
+    ssr: false,
+    loading: () => <div className="h-74 w-full animate-pulse rounded-lg bg-muted/40" />,
+  },
+);
 
 export function KpiStrip() {
   const { period, filteredOrders, inventoryStats, products, isLoadingOrders, isLoadingProducts } =
@@ -223,12 +327,12 @@ export function KpiStrip() {
     <div className="h-full overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10 xl:col-span-12">
       <div>
         <div className="grid grid-cols-1 xl:grid-cols-12">
-          <div className="min-w-0 grid grid-cols-1 md:grid-cols-2 md:grid-rows-3 xl:col-span-5 xl:border-r">
-            {/* 1. Total Sales (Delivered Only) */}
-            <Card className="h-full rounded-none border-0 border-border border-b ring-0 md:border-r">
+          <div className="min-w-0 grid grid-cols-1 md:grid-cols-2 md:grid-rows-3 xl:col-span-5 xl:border-e">
+            {/* 1. إجمالي المبيعات المسلمة */}
+            <Card className="h-full rounded-none border-0 border-border border-b ring-0 md:border-e">
               <CardHeader>
-                <CardTitle className="font-normal text-sm">Total Sales</CardTitle>
-                <CardDescription className="text-2xl sm:text-3xl text-foreground tabular-nums leading-none">
+                <CardTitle className="font-normal text-sm">إجمالي المبيعات</CardTitle>
+                <CardDescription className="text-2xl sm:text-3xl text-foreground tabular-nums leading-none" dir="ltr">
                   {isLoadingOrders ? loadingPlaceholder : formatDzd(metrics.deliveredRevenueDzd)}
                 </CardDescription>
                 <CardAction className="grid size-6 place-items-center rounded-sm bg-muted">
@@ -237,18 +341,18 @@ export function KpiStrip() {
               </CardHeader>
               <CardContent>
                 <div className="text-xs sm:text-sm">
-                  <span className="font-medium text-emerald-700 dark:text-emerald-300">
-                    {metrics.delivered} delivered
+                  <span className="font-medium text-success-foreground dark:text-success">
+                    {metrics.delivered} مسلّمة
                   </span>
-                  <span className="text-muted-foreground"> • Active: {formatDzd(metrics.activePipelineDzd)}</span>
+                  <span className="text-muted-foreground"> • الجارية: {formatDzd(metrics.activePipelineDzd)}</span>
                 </div>
               </CardContent>
             </Card>
 
-            {/* 2. Total Orders */}
+            {/* 2. إجمالي الطلبيات */}
             <Card className="h-full rounded-none border-0 border-border border-b ring-0">
               <CardHeader>
-                <CardTitle className="font-normal text-sm">Total Orders</CardTitle>
+                <CardTitle className="font-normal text-sm">إجمالي الطلبيات</CardTitle>
                 <CardDescription className="text-2xl sm:text-3xl text-foreground tabular-nums leading-none tracking-tight">
                   {isLoadingOrders ? loadingPlaceholder : metrics.totalOrders.toLocaleString("en-US")}
                 </CardDescription>
@@ -258,18 +362,18 @@ export function KpiStrip() {
               </CardHeader>
               <CardContent>
                 <div className="text-xs sm:text-sm">
-                  <span className="font-medium text-emerald-700 dark:text-emerald-300">
-                    {metrics.inProgressCount} active
+                  <span className="font-medium text-success-foreground dark:text-success">
+                    {metrics.inProgressCount} نشطة
                   </span>
-                  <span className="text-muted-foreground"> • {metrics.redexCount} in Redex</span>
+                  <span className="text-muted-foreground"> • {metrics.redexCount} في التوصيل</span>
                 </div>
               </CardContent>
             </Card>
 
-            {/* 3. Unique Customers */}
-            <Card className="h-full rounded-none border-0 border-border border-b ring-0 md:border-r">
+            {/* 3. الزبائن */}
+            <Card className="h-full rounded-none border-0 border-border border-b ring-0 md:border-e">
               <CardHeader>
-                <CardTitle className="font-normal text-sm">Unique Customers</CardTitle>
+                <CardTitle className="font-normal text-sm">الزبائن</CardTitle>
                 <CardDescription className="text-2xl sm:text-3xl text-foreground tabular-nums leading-none tracking-tight">
                   {isLoadingOrders ? loadingPlaceholder : metrics.uniqueCustomers.toLocaleString("en-US")}
                 </CardDescription>
@@ -279,19 +383,19 @@ export function KpiStrip() {
               </CardHeader>
               <CardContent>
                 <div className="text-xs sm:text-sm">
-                  <span className="font-medium text-emerald-700 dark:text-emerald-300">
-                    {metrics.repeatCustomers} repeat
+                  <span className="font-medium text-success-foreground dark:text-success">
+                    {metrics.repeatCustomers} متكرر
                   </span>
-                  <span className="text-muted-foreground"> • {metrics.wilayasCount} wilayas</span>
+                  <span className="text-muted-foreground"> • {metrics.wilayasCount} ولاية</span>
                 </div>
               </CardContent>
             </Card>
 
-            {/* 4. Average Order Value (DZD) */}
+            {/* 4. متوسط قيمة الطلب */}
             <Card className="h-full rounded-none border-0 border-border border-b ring-0">
               <CardHeader>
-                <CardTitle className="font-normal text-sm">Average Order</CardTitle>
-                <CardDescription className="text-2xl sm:text-3xl text-foreground tabular-nums leading-none">
+                <CardTitle className="font-normal text-sm">متوسط الطلب</CardTitle>
+                <CardDescription className="text-2xl sm:text-3xl text-foreground tabular-nums leading-none" dir="ltr">
                   {isLoadingOrders ? loadingPlaceholder : formatDzd(metrics.avgOrderDzd)}
                 </CardDescription>
                 <CardAction className="grid size-6 place-items-center rounded-sm bg-muted">
@@ -301,16 +405,16 @@ export function KpiStrip() {
               <CardContent>
                 <div className="text-xs sm:text-sm text-muted-foreground">
                   {metrics.delivered > 0
-                    ? `Across ${metrics.delivered} delivered orders`
-                    : `Across ${metrics.activeOrdersCount} active orders`}
+                    ? `عبر ${metrics.delivered} طلبية مسلمة`
+                    : `عبر ${metrics.activeOrdersCount} طلبية نشطة`}
                 </div>
               </CardContent>
             </Card>
 
-            {/* 5. Returns & Cancelled */}
-            <Card className="h-full rounded-none border-0 border-border border-b ring-0 md:border-r md:border-b-0">
+            {/* 5. المرتجع والملغى */}
+            <Card className="h-full rounded-none border-0 border-border border-b ring-0 md:border-e md:border-b-0">
               <CardHeader>
-                <CardTitle className="font-normal text-sm">Returns &amp; Cancelled</CardTitle>
+                <CardTitle className="font-normal text-sm">المرتجع والملغى</CardTitle>
                 <CardDescription className="text-2xl sm:text-3xl text-foreground tabular-nums leading-none tracking-tight">
                   {isLoadingOrders ? loadingPlaceholder : metrics.returnAndCancelCount.toLocaleString("en-US")}
                 </CardDescription>
@@ -322,23 +426,25 @@ export function KpiStrip() {
                 <div className="text-xs sm:text-sm">
                   <span
                     className={
-                      metrics.returnAndCancelCount > 0 ? "text-destructive font-medium" : "text-muted-foreground"
+                      metrics.returnAndCancelCount > 0
+                        ? "text-destructive-foreground dark:text-destructive font-medium"
+                        : "text-muted-foreground"
                     }
                   >
                     {metrics.returnAndCancelRate}%
                   </span>
                   <span className="text-muted-foreground">
                     {" "}
-                    ({metrics.returned} ret / {metrics.cancelled} canc)
+                    ({metrics.returned} مرتجع / {metrics.cancelled} ملغى)
                   </span>
                 </div>
               </CardContent>
             </Card>
 
-            {/* 6. Stock Availability (Catalog) */}
+            {/* 6. جاهزية المخزون */}
             <Card className="h-full rounded-none border-0 ring-0">
               <CardHeader>
-                <CardTitle className="font-normal text-sm">Stock Availability</CardTitle>
+                <CardTitle className="font-normal text-sm">جاهزية المخزون</CardTitle>
                 <CardDescription className="text-2xl sm:text-3xl text-foreground tabular-nums leading-none tracking-tight">
                   {stockDisplay}
                 </CardDescription>
@@ -348,121 +454,34 @@ export function KpiStrip() {
               </CardHeader>
               <CardContent>
                 <div className="text-xs sm:text-sm">
-                  <span className="font-medium text-emerald-700 dark:text-emerald-300">
+                  <span className="font-medium text-success-foreground dark:text-success">
                     {readyProductCount}/{inventoryStats.totalProducts}
                   </span>
-                  <span className="text-muted-foreground"> products ready ({inventoryStats.totalUnits} pcs)</span>
+                  <span className="text-muted-foreground"> منتج متاح ({inventoryStats.totalUnits} قطعة)</span>
                 </div>
               </CardContent>
             </Card>
           </div>
 
-          {/* Right Chart: Real Sales & Orders Pipeline Overview */}
+          {/* المخطط الزمني للمبيعات والطلبيات */}
           <Card className="h-full min-w-0 rounded-none border-0 ring-0 xl:col-span-7">
             <CardHeader>
               <div className="flex flex-col gap-0.5">
-                <CardTitle className="font-normal">Sales Overview (Delivered vs Orders Value)</CardTitle>
+                <CardTitle className="font-normal">ملخص المبيعات والطلبيات</CardTitle>
                 <p className="text-muted-foreground text-xs">
-                  Collected delivered revenue ({formatDzd(metrics.deliveredRevenueDzd)}) vs active orders pipeline (
+                  المحصّل الفعلي ({formatDzd(metrics.deliveredRevenueDzd)}) مقابل القيمة الجارية (
                   {formatDzd(metrics.activePipelineDzd)})
                 </p>
               </div>
               <CardAction>
-                <Link href="/dashboard/analytics" aria-label="Open Analytics Overview">
+                <Link href="/dashboard/analytics" aria-label="عرض التحليلات">
                   <ArrowUpRight className="size-4" />
                 </Link>
               </CardAction>
             </CardHeader>
 
             <CardContent>
-              <ChartContainer config={revenueOverviewConfig} className="h-74 w-full">
-                <ComposedChart accessibilityLayer data={chartData} margin={{ bottom: 0, left: 0, right: 0, top: 8 }}>
-                  <defs>
-                    <filter id="sales-line-glow" x="-20%" y="-20%" width="140%" height="140%">
-                      <feGaussianBlur stdDeviation="4" result="blur" />
-                      <feFlood floodColor="var(--color-delivered)" floodOpacity="0.35" />
-                      <feComposite in2="blur" operator="in" />
-                      <feMerge>
-                        <feMergeNode />
-                        <feMergeNode in="SourceGraphic" />
-                      </feMerge>
-                    </filter>
-                  </defs>
-                  <CartesianGrid yAxisId="amount" vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    axisLine={false}
-                    height={30}
-                    minTickGap={24}
-                    tick={{ fontSize: 10 }}
-                    tickLine={false}
-                    tickMargin={8}
-                  />
-                  <YAxis
-                    yAxisId="amount"
-                    hide
-                    domain={[0, (dataMax: number) => Math.max(5000, Math.ceil(dataMax * 1.15))]}
-                  />
-                  <ChartTooltip
-                    content={
-                      <ChartTooltipContent
-                        className="w-56"
-                        labelFormatter={(_, payload) => {
-                          const point = payload?.[0]?.payload as SalesBucketPoint | undefined;
-                          if (!point) return "";
-                          return `${point.tooltipLabel} (${point.orders} orders)`;
-                        }}
-                        formatter={(value, name, item) => (
-                          <>
-                            <div
-                              className="size-2.5 shrink-0 rounded-[2px]"
-                              style={{
-                                backgroundColor: item.color,
-                              }}
-                            />
-                            <div className="flex flex-1 items-center justify-between gap-2 leading-none">
-                              <span className="text-muted-foreground">{String(name ?? "")}</span>
-                              <span className="font-medium font-mono text-foreground tabular-nums">
-                                {formatDzd(Number(value ?? 0))}
-                              </span>
-                            </div>
-                          </>
-                        )}
-                      />
-                    }
-                    cursor={{
-                      stroke: "var(--border)",
-                      strokeDasharray: "4 4",
-                    }}
-                  />
-                  <Bar
-                    yAxisId="amount"
-                    barSize={10}
-                    dataKey="pipeline"
-                    fill="var(--color-pipeline)"
-                    name="Orders Value"
-                    opacity={0.22}
-                    radius={[4, 4, 0, 0]}
-                  />
-                  <Area
-                    yAxisId="amount"
-                    dataKey="delivered"
-                    fill="none"
-                    filter="url(#sales-line-glow)"
-                    name="Delivered Sales"
-                    stroke="var(--color-delivered)"
-                    strokeWidth={2}
-                    type="monotone"
-                    activeDot={{
-                      r: 4,
-                      fill: "var(--background)",
-                      stroke: "var(--color-delivered)",
-                      strokeWidth: 2,
-                    }}
-                    dot={false}
-                  />
-                </ComposedChart>
-              </ChartContainer>
+              <RevenueOverviewChart data={chartData} />
             </CardContent>
           </Card>
         </div>

@@ -184,6 +184,7 @@ export type OrderRow = {
   date: string; // created_at
   customer: string; // full_name
   phone: string;
+  phoneRevealed?: boolean;
   wilaya: string;
   commune: string;
   deliveryType: string;
@@ -230,5 +231,7 @@ export type OrderRow = {
   wilayaWarning?: boolean;
   wilayaDeliveryRate?: number | null;
   aiRiskVerdict?: string | null;
+  staffDiscountMaxPercent?: number;
+  staffDiscountBaseDzd?: number;
   rawOrder?: any;
 };

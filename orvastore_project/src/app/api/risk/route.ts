@@ -1,8 +1,8 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { getVerifiedAdminSession } from "@/lib/auth/admin-auth";
 import type { RiskOrderMutationAction } from "@/lib/risk/contracts";
 import { mutateOrderRiskDisposition } from "@/lib/risk/spams-service";
+import { resolveAdminOrLocalDevDemoContext } from "@/lib/security/demo-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -20,19 +20,12 @@ function mapLegacyRiskAction(raw: string): RiskOrderMutationAction | null {
  * Delegates to the canonical `mutateOrderRiskDisposition` service.
  */
 export async function POST(request: NextRequest) {
-  const rawBody = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-  const wantsDemo = request.nextUrl.searchParams.get("demo") === "1" || rawBody?.demo === true;
-  const demoMode =
-    wantsDemo &&
-    (process.env.NODE_ENV !== "production" ||
-      process.env.NEXT_PUBLIC_ALLOW_DEMO_MODE === "true" ||
-      process.env.ORVA_DEMO_MODE === "true");
-
-  const adminSession = await getVerifiedAdminSession(request);
-  if (!demoMode && (!adminSession || !adminSession.sid || adminSession.role !== "admin")) {
+  const { authorized, adminSession, demoMode } = await resolveAdminOrLocalDevDemoContext(request);
+  if (!authorized) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
   }
 
+  const rawBody = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const orderId = String(rawBody?.orderId ?? "").trim();
   const mappedAction = mapLegacyRiskAction(String(rawBody?.action ?? ""));
   if (!orderId || !mappedAction) {

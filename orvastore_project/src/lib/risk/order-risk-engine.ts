@@ -17,6 +17,7 @@ export interface EvaluateOrderRiskInput {
   wilayaCode: number;
   packId: string;
   clientIp?: string | null;
+  vpnReasons?: string[];
   behavioralSignals?: BehavioralSignals | null;
   wilayaRisk: CheckoutWilayaRiskEvaluation;
   now?: Date;
@@ -294,6 +295,13 @@ export async function evaluateOrderRiskForCheckout(input: EvaluateOrderRiskInput
   if (isRepeatedDigitFakePhone(normalizedPhone)) {
     rawBehavioralAndHistoryScore += 50;
     reasons.push(`رقم هاتف بنمط أرقام مكررة وهمية (${normalizedPhone}).`);
+  }
+
+  if (Array.isArray(input.vpnReasons) && input.vpnReasons.length > 0) {
+    rawBehavioralAndHistoryScore += 45;
+    for (const r of input.vpnReasons) {
+      reasons.push(r);
+    }
   }
 
   if (signals) {

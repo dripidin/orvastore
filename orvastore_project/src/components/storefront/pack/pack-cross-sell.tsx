@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Sparkles } from "lucide-react";
 
 import type { StorefrontPack } from "@/data/storefront-packs";
+import { shouldUseUnoptimizedImage } from "@/lib/media/image-utils";
 
 export interface PackCrossSellProps {
   /** Landing data of the page being viewed (supplies heading / CTA copy). */
@@ -17,7 +18,12 @@ export function PackCrossSell({ currentPack, targetPack, className = "" }: PackC
   if (!targetPack) return null;
 
   return (
-    <section id="related-pack-section" aria-labelledby="related-pack-heading" className={`py-12 bg-slate-100/70 border-t border-slate-200 ${className}`} dir="rtl">
+    <section
+      id="related-pack-section"
+      aria-labelledby="related-pack-heading"
+      className={`py-12 bg-slate-100/70 border-t border-slate-200 ${className}`}
+      dir="rtl"
+    >
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="bg-white rounded-3xl border-2 border-amber-500/80 p-6 sm:p-10 shadow-xl overflow-hidden relative">
           <div className="absolute top-0 right-0 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -30,6 +36,7 @@ export function PackCrossSell({ currentPack, targetPack, className = "" }: PackC
                 alt={targetPack.nameAr}
                 fill
                 sizes="(max-width: 768px) 100vw, 400px"
+                unoptimized={shouldUseUnoptimizedImage(targetPack.heroImage)}
                 className="object-contain p-2 hover:scale-105 transition-transform duration-300"
               />
               <span className="absolute top-3 right-3 bg-amber-600 text-white text-xs font-bold px-3 py-1 rounded-full shadow-xs">
@@ -44,7 +51,9 @@ export function PackCrossSell({ currentPack, targetPack, className = "" }: PackC
                 <span>ننصحك أيضاً بالاطلاع على هذا العرض</span>
               </div>
 
-              <h2 id="related-pack-heading" className="text-2xl sm:text-3xl font-black text-slate-900">{currentPack.crossSellHeading}</h2>
+              <h2 id="related-pack-heading" className="text-2xl sm:text-3xl font-black text-slate-900">
+                {currentPack.crossSellHeading}
+              </h2>
 
               <p className="text-sm text-slate-600 leading-relaxed">{currentPack.crossSellSubtitle}</p>
 

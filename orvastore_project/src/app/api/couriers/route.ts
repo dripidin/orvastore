@@ -55,10 +55,11 @@ export async function POST(request: NextRequest) {
           const syntaxChecked = validateExternalHttpsUrlSyntax(rawBaseUrl);
           validatedBaseUrl = await assertSafeExternalHttpsUrl(syntaxChecked);
         } catch (urlErr: unknown) {
+          console.error("[API /api/couriers] Invalid baseUrl:", urlErr);
           return NextResponse.json(
             {
               success: false,
-              error: urlErr instanceof Error ? urlErr.message : "عنوان الخادم (baseUrl) غير صالح",
+              error: safePublicErrorMessage(urlErr, "عنوان الخادم (baseUrl) غير صالح"),
             },
             { status: 400 },
           );

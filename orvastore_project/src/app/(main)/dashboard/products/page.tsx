@@ -7,13 +7,14 @@ import Link from "next/link";
 
 import {
   AlertTriangle,
-  Archive,
-  ArrowUpDown,
+  Calculator,
+  Camera,
   CheckCircle2,
   DollarSign,
   Edit,
-  Filter,
+  Film,
   FolderTree,
+  History,
   Image as ImageIcon,
   Layers,
   LayoutTemplate,
@@ -25,13 +26,14 @@ import {
   Package,
   Plus,
   RefreshCw,
-  Search,
   Star,
   Trash2,
   TrendingUp,
+  Truck,
 } from "lucide-react";
 
 import { PublishToStoreButton } from "@/app/(main)/dashboard/_components/publish-to-store-dialog";
+import { SegmentedControl } from "@/components/affectui/segmented-control-clean";
 import { MediaPickerDialog } from "@/components/media/media-picker-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -47,12 +49,29 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import type { VideoGrowthBriefResult } from "@/lib/ai/growth-brief-generator";
 import type { CategoryRecord } from "@/lib/categories/types";
+import {
+  DEFAULT_SHIPPING_POLICY,
+  formatShippingBadgeAr,
+  type ProductCustomField,
+  type ProductOptionGroup,
+  type ProductShippingPolicy,
+  type ProductVariantOffer,
+  sanitizeCustomFields,
+  sanitizeOptionGroups,
+  sanitizeShippingPolicy,
+  sanitizeVariantOffers,
+} from "@/lib/delivery/shipping-policy";
+import type { WmsActionPayload, WmsWorkspacePayload } from "@/lib/inventory/server";
+import { computeInventoryValuationKpis, computeSkuVelocityAndReorder } from "@/lib/inventory/wms-engine";
 import { prepareImageForUpload } from "@/lib/media/client-image-compress";
+import { shouldUseUnoptimizedImage } from "@/lib/media/image-utils";
 import { orvaFetch } from "@/lib/orva-api";
 import { getApiProductsRepository } from "@/lib/repository/api-products-repository";
+import { getApiLayoutRepository } from "@/lib/repository/api-store-pages-repository";
 import type {
   InventoryRecord,
   Product,
@@ -63,7 +82,13 @@ import type {
 import { computeEstimatedOrderProfit, computeUnitMargin, matchOrderToProduct } from "@/lib/repository/product-types";
 import { useOrvaOrders } from "@/lib/use-orva-orders";
 
+import { ProductCommerceOptionsCard } from "./_components/product-commerce-options-card";
+import { ProductImageStudioDialog } from "./_components/product-image-studio-dialog";
 import { ProductMetaAdLinkDialog } from "./_components/product-meta-ad-link-dialog";
+import { WmsGrowthAndPrintStudio } from "./_components/wms-growth-calculators-panel";
+import { WmsValuationKpiStrip } from "./_components/wms-kpi-strip";
+import { WmsAsnPanel, WmsLedgerPanel } from "./_components/wms-ledger-and-asn-panel";
+import { WmsWarehouseGrid } from "./_components/wms-warehouse-grid";
 
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"];
 
@@ -75,6 +100,9 @@ export default function ProductsManagementPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [inventory, setInventory] = useState<InventoryRecord[]>([]);
   const [analytics, setAnalytics] = useState<Map<string, ProductAnalytics>>(new Map());
+  const [wmsWorkspace, setWmsWorkspace] = useState<WmsWorkspacePayload | null>(null);
+  const [wmsBusy, setWmsBusy] = useState(false);
+  const [activeInventoryTab, setActiveInventoryTab] = useState<"warehouse" | "ledger" | "asn" | "growth">("warehouse");
   const [isLoading, setIsLoading] = useState(true);
   const [feedbackMessage, setFeedbackMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(
     null,
@@ -90,6 +118,10 @@ export default function ProductsManagementPage() {
   const [formOriginalPrice, setFormOriginalPrice] = useState<number | "">("");
   const [formHighlights, setFormHighlights] = useState("");
   const [formShowOutOfStock, setFormShowOutOfStock] = useState(false);
+  const [formShippingPolicy, setFormShippingPolicy] = useState<ProductShippingPolicy>({ ...DEFAULT_SHIPPING_POLICY });
+  const [formOptionGroups, setFormOptionGroups] = useState<ProductOptionGroup[]>([]);
+  const [formVariants, setFormVariants] = useState<ProductVariantOffer[]>([]);
+  const [formCustomFields, setFormCustomFields] = useState<ProductCustomField[]>([]);
   const [formPurchaseCost, setFormPurchaseCost] = useState<number | "">("");
   const [formMarketingCost, setFormMarketingCost] = useState<number | "">("");
   const [formMetaAdsLink, setFormMetaAdsLink] = useState<ProductMetaAdLink | null>(null);
@@ -105,6 +137,8 @@ export default function ProductsManagementPage() {
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [imageUrlInput, setImageUrlInput] = useState("");
   const [isMediaPickerOpen, setIsMediaPickerOpen] = useState(false);
+  const [isImageStudioOpen, setIsImageStudioOpen] = useState(false);
+  const [imageStudioSourceUrl, setImageStudioSourceUrl] = useState<string>("/images/orva-logo.png");
   const [mediaSettings, setMediaSettings] = useState<{
     maxUploadSizeMb: number;
     webpCompressionEnabled: boolean;
@@ -116,16 +150,11 @@ export default function ProductsManagementPage() {
   });
   const [aiBrief, setAiBrief] = useState("");
   const [isGeneratingCopy, setIsGeneratingCopy] = useState(false);
+  const [isGeneratingVideoBrief, setIsGeneratingVideoBrief] = useState(false);
+  const [videoBrief, setVideoBrief] = useState<VideoGrowthBriefResult | null>(null);
 
-  // ── State: Table Filters & Pagination ─────────────────────────────────────
-  const [searchQuery, setSearchQuery] = useState("");
-  const [filterStatus, setFilterStatus] = useState<string>("all");
-  const [filterLowStockOnly, setFilterLowStockOnly] = useState(false);
-  const [sortBy, setSortBy] = useState<"title" | "price" | "stock" | "orders">("title");
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
-  const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 10;
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [productFormTab, setProductFormTab] = useState<"basic" | "pricing" | "options">("basic");
   const formSectionRef = useRef<HTMLDivElement>(null);
 
   // ── State: Dialogs ────────────────────────────────────────────────────────
@@ -142,16 +171,22 @@ export default function ProductsManagementPage() {
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const [prods, invs, anList, catRes] = await Promise.all([
+      const [prods, invs, anList, catRes, wmsRes] = await Promise.all([
         repo.getProducts(),
         repo.getInventory(),
         repo.getAllProductsAnalytics(),
         orvaFetch("/api/product-categories", { credentials: "same-origin", cache: "no-store" })
           .then((r) => r.json())
           .catch(() => null),
+        orvaFetch("/api/store-products/inventory", { credentials: "same-origin", cache: "no-store" })
+          .then((r) => r.json())
+          .catch(() => null),
       ]);
       if (catRes?.success && Array.isArray(catRes.data)) {
         setCategories(catRes.data as CategoryRecord[]);
+      }
+      if (wmsRes?.success && wmsRes.data) {
+        setWmsWorkspace(wmsRes.data as WmsWorkspacePayload);
       }
 
       // Ensure canonical Arabic pack titles are respected even if prior session had legacy English titles cached
@@ -204,7 +239,7 @@ export default function ProductsManagementPage() {
   }, [repo]);
 
   useEffect(() => {
-    fetch("/api/media/settings", { credentials: "same-origin", cache: "no-store" })
+    orvaFetch("/api/media/settings", { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => {
         if (j?.success && j.settings) {
@@ -252,6 +287,10 @@ export default function ProductsManagementPage() {
     setFormOriginalPrice("");
     setFormHighlights("");
     setFormShowOutOfStock(false);
+    setFormShippingPolicy({ ...DEFAULT_SHIPPING_POLICY });
+    setFormOptionGroups([]);
+    setFormVariants([]);
+    setFormCustomFields([]);
     setFormPurchaseCost("");
     setFormMarketingCost("");
     setFormMetaAdsLink(null);
@@ -262,6 +301,7 @@ export default function ProductsManagementPage() {
     setFormCategoryId("");
     setFormImages([]);
     setAiBrief("");
+    setVideoBrief(null);
   };
 
   const startEditProduct = (prod: Product) => {
@@ -274,6 +314,10 @@ export default function ProductsManagementPage() {
     setFormOriginalPrice(prod.originalPrice ?? "");
     setFormHighlights((prod.highlights ?? []).join("\n"));
     setFormShowOutOfStock(prod.showOutOfStock === true);
+    setFormShippingPolicy(sanitizeShippingPolicy(prod.shippingPolicy));
+    setFormOptionGroups(sanitizeOptionGroups(prod.optionGroups));
+    setFormVariants(sanitizeVariantOffers(prod.variants));
+    setFormCustomFields(sanitizeCustomFields(prod.customFields));
     setFormPurchaseCost(prod.purchaseCost);
     setFormMarketingCost(prod.marketingCostPerOrder);
     setFormMetaAdsLink(prod.metaAdsLink ?? null);
@@ -376,9 +420,8 @@ export default function ProductsManagementPage() {
     }
     setIsGeneratingCopy(true);
     try {
-      const response = await fetch("/api/store-products/generate-copy", {
+      const response = await orvaFetch("/api/store-products/generate-copy/", {
         method: "POST",
-        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ brief: aiBrief, images: formImages }),
       });
@@ -397,6 +440,47 @@ export default function ProductsManagementPage() {
       setFeedbackMessage({ type: "error", text: error instanceof Error ? error.message : "تعذر توليد بيانات المنتج." });
     } finally {
       setIsGeneratingCopy(false);
+    }
+  };
+
+  const generateVideoGrowthBrief = async () => {
+    setIsGeneratingVideoBrief(true);
+    try {
+      const response = await orvaFetch("/api/store-products/generate-copy/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "video_growth_brief",
+          productName: formTitle.trim() || aiBrief.trim() || "منتج ORVA",
+          subtitle: formSubtitle.trim() || aiBrief.trim(),
+          priceDzd: Number(formSellingPrice) || 0,
+          freeShippingBadge: formatShippingBadgeAr(formShippingPolicy),
+          highlights: formHighlights
+            .split("\n")
+            .map((l) => l.trim())
+            .filter(Boolean),
+        }),
+      });
+      const result = (await response.json()) as {
+        success?: boolean;
+        growthBrief?: VideoGrowthBriefResult;
+        error?: string;
+      };
+      if (!response.ok || !result.success || !result.growthBrief) {
+        throw new Error(result.error ?? "تعذر توليد خطة الفيديو 9:16.");
+      }
+      setVideoBrief(result.growthBrief);
+      setFeedbackMessage({
+        type: "success",
+        text: "تم توليد سكريبت إعلان فيديو 9:16 + وسوم SEO و EffectCraft Prompt بنجاح.",
+      });
+    } catch (error) {
+      setFeedbackMessage({
+        type: "error",
+        text: error instanceof Error ? error.message : "تعذر توليد خطة الفيديو.",
+      });
+    } finally {
+      setIsGeneratingVideoBrief(false);
     }
   };
 
@@ -468,6 +552,10 @@ export default function ProductsManagementPage() {
             .map((line) => line.trim())
             .filter(Boolean),
           showOutOfStock: formShowOutOfStock,
+          shippingPolicy: sanitizeShippingPolicy(formShippingPolicy),
+          optionGroups: sanitizeOptionGroups(formOptionGroups),
+          variants: sanitizeVariantOffers(formVariants),
+          customFields: sanitizeCustomFields(formCustomFields),
         });
         setFeedbackMessage({ type: "success", text: `تم تحديث المنتج "${formTitle}" بنجاح.` });
       } else {
@@ -492,6 +580,10 @@ export default function ProductsManagementPage() {
             .map((line) => line.trim())
             .filter(Boolean),
           showOutOfStock: formShowOutOfStock,
+          shippingPolicy: sanitizeShippingPolicy(formShippingPolicy),
+          optionGroups: sanitizeOptionGroups(formOptionGroups),
+          variants: sanitizeVariantOffers(formVariants),
+          customFields: sanitizeCustomFields(formCustomFields),
         });
         setFeedbackMessage({ type: "success", text: `تم إضافة المنتج الجديد "${formTitle}" إلى الكتالوج.` });
       }
@@ -551,22 +643,55 @@ export default function ProductsManagementPage() {
     }
   };
 
+  const runWmsAction = async (payload: WmsActionPayload): Promise<void> => {
+    setWmsBusy(true);
+    try {
+      const res = await orvaFetch("/api/store-products/inventory", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        success?: boolean;
+        data?: WmsWorkspacePayload;
+        error?: string;
+      } | null;
+      if (!res.ok || !json?.success || !json.data) {
+        throw new Error(json?.error || `تعذر تنفيذ العملية المخزنية (HTTP ${res.status})`);
+      }
+      setWmsWorkspace(json.data);
+      setFeedbackMessage({ type: "success", text: "تم تحديث رصيد المستودع وتوثيق الحركة بنجاح." });
+      await loadData();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "تعذر تنفيذ العملية المخزنية";
+      setFeedbackMessage({ type: "error", text: message });
+      throw err;
+    } finally {
+      setWmsBusy(false);
+    }
+  };
+
   const handleStockAdjustment = async () => {
     if (!stockDialogProduct || stockAdjustmentChange === "") return;
     const change = Number(stockAdjustmentChange);
     if (isNaN(change)) return;
 
     try {
-      await repo.adjustInventory(stockDialogProduct.id, change, stockAdjustmentReason || "تعديل يدوي من الداشبورد");
+      await runWmsAction({
+        action: "adjust",
+        productId: stockDialogProduct.id,
+        delta: change,
+        reason: stockAdjustmentReason || "تعديل يدوي من الداشبورد",
+      });
       setFeedbackMessage({
         type: "success",
-        text: `تم تعديل مخزون "${stockDialogProduct.title}" بمقدار (${change > 0 ? `+${change}` : change}).`,
+        text: `تم تعديل مخزون "${stockDialogProduct.title}" بمقدار (${change > 0 ? `+${change}` : change}) وتسجيله في الدفتر.`,
       });
       setStockDialogProduct(null);
       setStockAdjustmentChange("");
-      loadData();
-    } catch (e: any) {
-      setFeedbackMessage({ type: "error", text: e.message });
+    } catch {
+      // feedback already displayed by runWmsAction
     }
   };
 
@@ -585,95 +710,98 @@ export default function ProductsManagementPage() {
     return inventory.find((inv) => inv.productId === productId);
   };
 
-  // ── Filtered & Sorted Products ────────────────────────────────────────────
-  const processedProducts = useMemo(() => {
-    return products
-      .filter((p) => {
-        if (filterStatus !== "all" && p.status !== filterStatus) return false;
-        if (filterLowStockOnly && p.stockQuantity > p.lowStockThreshold) return false;
-        if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase();
-          return [p.title, p.subtitle, p.description, p.sku].some((value) => value.toLowerCase().includes(q));
-        }
-        return true;
-      })
-      .sort((a, b) => {
-        let cmp = 0;
-        if (sortBy === "title") cmp = a.title.localeCompare(b.title);
-        else if (sortBy === "price") cmp = a.sellingPrice - b.sellingPrice;
-        else if (sortBy === "stock") cmp = a.stockQuantity - b.stockQuantity;
-        else if (sortBy === "orders") cmp = getProductOrderCount(a) - getProductOrderCount(b);
-        return sortOrder === "asc" ? cmp : -cmp;
+  const fallbackWmsItems = useMemo(() => {
+    return products.map((product) => {
+      const recent30d = getProductOrderCount(product);
+      const wms = product.wms;
+      const reserved = wms?.reservedQuantity ?? 0;
+      const frozen = wms?.frozenQuantity ?? 0;
+      const asnIncoming = wms?.asnIncomingQuantity ?? 0;
+      const vel = computeSkuVelocityAndReorder({
+        availableQuantity: product.stockQuantity,
+        asnIncomingQuantity: asnIncoming,
+        recentOrdersCount: recent30d,
+        leadTimeDays: wms?.leadTimeDays ?? 7,
+        safetyStockDays: wms?.safetyStockDays ?? 3,
+        lowStockThreshold: product.lowStockThreshold,
       });
-  }, [products, filterStatus, filterLowStockOnly, searchQuery, sortBy, sortOrder, orders]);
+      const onHand = product.stockQuantity + reserved + frozen;
+      const unitMargin = Math.max(0, product.sellingPrice - product.purchaseCost);
+      return {
+        productId: product.id,
+        storeId: wms?.storeId || "orva_flagship",
+        sku: product.sku || product.slug || product.id,
+        barcodeValue: wms?.barcodeValue || product.sku || product.id,
+        productTitle: product.title,
+        imageUrl: product.images[0] ?? null,
+        status: product.status,
+        sellingPriceDzd: product.sellingPrice,
+        purchaseCostDzd: product.purchaseCost,
+        marketingCostDzd: product.marketingCostPerOrder,
+        availableQuantity: product.stockQuantity,
+        reservedQuantity: reserved,
+        frozenQuantity: frozen,
+        asnIncomingQuantity: asnIncoming,
+        onHandQuantity: onHand,
+        lowStockThreshold: product.lowStockThreshold,
+        leadTimeDays: wms?.leadTimeDays ?? 7,
+        safetyStockDays: wms?.safetyStockDays ?? 3,
+        recentOrders30d: recent30d,
+        dailyVelocity: vel.dailyVelocity,
+        daysOfCover: vel.daysOfCover,
+        reorderPoint: vel.reorderPoint,
+        recommendedReorderQty: vel.recommendedReorderQty,
+        riskStatus: vel.riskStatus,
+        inventoryCapitalDzd: onHand * product.purchaseCost,
+        retailValueDzd: product.stockQuantity * product.sellingPrice,
+        potentialProfitDzd: product.stockQuantity * unitMargin,
+        isBundle: (wms?.bundleComponents?.length ?? 0) > 0,
+        bundleEffectiveAvailable: null,
+        bundleLimitingSku: null,
+        bundleComponents: wms?.bundleComponents ?? [],
+        lastCycleCountAt: wms?.lastCycleCountAt ?? null,
+      };
+    });
+  }, [products, orders]);
 
-  // ── Inventory KPI Metrics ──────────────────────────────────────────────────
+  const activeWmsItems = wmsWorkspace?.items ?? fallbackWmsItems;
+  const activeWmsKpis = useMemo(
+    () => wmsWorkspace?.kpis ?? computeInventoryValuationKpis(activeWmsItems),
+    [wmsWorkspace, activeWmsItems],
+  );
+
+  // ── Catalog Summary Counts ─────────────────────────────────────────────────
   const inventoryKpis = useMemo(() => {
     const totalProducts = products.length;
     const activeCount = products.filter((p) => p.status === "active").length;
     const draftCount = products.filter((p) => p.status === "draft").length;
     const archivedCount = products.filter((p) => p.status === "archived").length;
-
-    let totalAvailableUnits = 0;
-    let totalReservedUnits = 0;
-    let lowStockCount = 0;
-
-    if (inventory.length > 0) {
-      for (const inv of inventory) {
-        totalAvailableUnits += inv.availableQuantity;
-        totalReservedUnits += inv.reservedQuantity;
-        if (inv.isLowStock) {
-          lowStockCount += 1;
-        }
-      }
-    } else {
-      for (const p of products) {
-        totalAvailableUnits += p.stockQuantity;
-        if (p.stockQuantity <= p.lowStockThreshold) {
-          lowStockCount += 1;
-        }
-      }
-    }
-
-    let totalMargin = 0;
-    let marginCount = 0;
-    for (const p of products) {
-      if (p.purchaseCost !== null && p.purchaseCost !== undefined) {
-        const margin = computeUnitMargin(p.sellingPrice, p.purchaseCost);
-        totalMargin += margin;
-        marginCount += 1;
-      }
-    }
-    const avgMargin = marginCount > 0 ? Math.round(totalMargin / marginCount) : 0;
-
     return {
       totalProducts,
       activeCount,
       draftCount,
       archivedCount,
-      totalAvailableUnits,
-      totalReservedUnits,
-      totalPhysicalUnits: totalAvailableUnits + totalReservedUnits,
-      lowStockCount,
-      avgMargin,
+      avgMargin:
+        products.length > 0
+          ? Math.round(
+              products.reduce((s, p) => s + computeUnitMargin(p.sellingPrice, p.purchaseCost), 0) / products.length,
+            )
+          : 0,
     };
-  }, [products, inventory]);
-
-  const totalPages = Math.ceil(processedProducts.length / pageSize) || 1;
-  const paginatedProducts = processedProducts.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  }, [products]);
 
   return (
     <div className="flex flex-col gap-6" dir="rtl" ref={formTopRef}>
-      {/* ── Page Header ──────────────────────────────────────────────────────── */}
+      {/* ── المنطقة الحارة: العنوان، الإجراء الوحيد الرئيسي، وأدوات مساعدة ────── */}
       <header className="space-y-1 border-b pb-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground flex items-center gap-2">
               <Package className="h-7 w-7 text-primary" />
-              إدارة المنتجات والمخزون
+              المنتجات
             </h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              التحكم في بيانات الكتالوج، وسجل المخزون المادي والمحجوز، وتحليل الأرباح التقديرية.
+            <p className="text-xs sm:text-sm text-muted-foreground mt-1">
+              الكتالوج، المخزون الفعلي، والتسعير عبر المتجر.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -681,6 +809,7 @@ export default function ProductsManagementPage() {
               size="sm"
               onClick={() => {
                 resetForm();
+                setProductFormTab("basic");
                 setIsFormOpen(true);
                 setTimeout(() => {
                   formSectionRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -689,7 +818,7 @@ export default function ProductsManagementPage() {
               className="gap-2 font-semibold bg-primary text-primary-foreground"
             >
               <Plus className="h-4 w-4" />
-              إضافة منتج جديد
+              منتج جديد
             </Button>
             <PublishToStoreButton />
             <Button
@@ -697,24 +826,30 @@ export default function ProductsManagementPage() {
               render={<Link href="/dashboard/products/demand/" />}
               size="sm"
               variant="outline"
-              className="gap-2 font-semibold"
+              className="gap-1.5 font-semibold"
             >
               <MapPin className="h-4 w-4" />
-              الطلب حسب الولايات
+              خريطة الطلب
             </Button>
             <Button
               nativeButton={false}
               render={<Link href="/dashboard/products/designer" />}
               size="sm"
               variant="outline"
-              className="gap-2 font-semibold"
+              className="gap-1.5 font-semibold"
             >
               <LayoutTemplate className="h-4 w-4" />
-              محرر صفحات المنتجات
+              مصمم الهبوط
             </Button>
-            <Button variant="outline" size="sm" onClick={loadData} disabled={isLoading} className="gap-2">
+            <Button
+              variant="outline"
+              size="icon-sm"
+              onClick={loadData}
+              disabled={isLoading}
+              title="تحديث"
+              aria-label="تحديث"
+            >
               <RefreshCw className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`} />
-              تحديث البيانات
             </Button>
           </div>
         </div>
@@ -750,80 +885,26 @@ export default function ProductsManagementPage() {
         </Alert>
       )}
 
-      {/* ── Section: Inventory KPI Summary Strip ───────────────────────────── */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {/* Card 1: Total Catalog Products */}
-        <Card className="border shadow-xs">
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center justify-between text-xs font-semibold">
-              <span>إجمالي المنتجات في الكتالوج</span>
-              <Package className="h-4 w-4 text-primary" />
-            </CardDescription>
-            <CardTitle className="text-2xl font-black tabular-nums text-foreground">
-              {inventoryKpis.totalProducts} <span className="text-xs font-normal text-muted-foreground">منتج</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0 text-xs text-muted-foreground">
-            <span>
-              {inventoryKpis.activeCount} نشط • {inventoryKpis.draftCount} مسودة • {inventoryKpis.archivedCount} مؤرشف
-            </span>
-          </CardContent>
-        </Card>
-
-        {/* Card 2: Inventory Units */}
-        <Card className="border shadow-xs">
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center justify-between text-xs font-semibold">
-              <span>وحدات المخزون المتوفرة والمحجوزة</span>
-              <Layers className="h-4 w-4 text-emerald-500" />
-            </CardDescription>
-            <CardTitle className="text-2xl font-black tabular-nums text-emerald-600 dark:text-emerald-400">
-              {inventoryKpis.totalPhysicalUnits}{" "}
-              <span className="text-xs font-normal text-muted-foreground">وحدة مادية</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0 text-xs text-muted-foreground">
-            <span>
-              {inventoryKpis.totalAvailableUnits} متوفرة • {inventoryKpis.totalReservedUnits} محجوزة للطلبات
-            </span>
-          </CardContent>
-        </Card>
-
-        {/* Card 3: Low Stock Alerts */}
-        <Card className="border shadow-xs">
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center justify-between text-xs font-semibold">
-              <span>تنبيهات نقص المخزون</span>
-              <AlertTriangle className="h-4 w-4 text-amber-500" />
-            </CardDescription>
-            <CardTitle
-              className={`text-2xl font-black tabular-nums ${inventoryKpis.lowStockCount > 0 ? "text-amber-600 dark:text-amber-400" : "text-foreground"}`}
-            >
-              {inventoryKpis.lowStockCount} <span className="text-xs font-normal text-muted-foreground">تنبيه</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0 text-xs text-muted-foreground">
-            <span>{inventoryKpis.lowStockCount > 0 ? "منتجات دون حد الأمان الأدنى" : "المخزون في الحدود الآمنة"}</span>
-          </CardContent>
-        </Card>
-
-        {/* Card 4: Average Unit Margin */}
-        <Card className="border shadow-xs">
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center justify-between text-xs font-semibold">
-              <span>متوسط الهامش الربحي</span>
-              <TrendingUp className="h-4 w-4 text-blue-500" />
-            </CardDescription>
-            <CardTitle className="text-2xl font-black tabular-nums text-blue-600 dark:text-blue-400">
-              {new Intl.NumberFormat("fr-DZ").format(inventoryKpis.avgMargin)}{" "}
-              <span className="text-xs font-normal text-muted-foreground">د.ج / وحدة</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0 text-xs text-muted-foreground">
-            <span>متوسط هامش الربح للوحدة قبل الشحن والتسويق</span>
-          </CardContent>
-        </Card>
-      </div>
+      {/* ── Section: Hot Zone WMS Valuation KPI Strip ──────────────────────── */}
+      {isLoading && products.length === 0 ? (
+        <div data-testid="orva-skeleton" aria-busy="true" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {(["prod-kpi-1", "prod-kpi-2", "prod-kpi-3", "prod-kpi-4"] as const).map((key) => (
+            <div key={key} className="space-y-2 rounded-xl border bg-card p-4">
+              <Skeleton className="h-3.5 w-24" />
+              <Skeleton className="h-7 w-28" />
+              <Skeleton className="h-3 w-36" />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <WmsValuationKpiStrip
+          kpis={activeWmsKpis}
+          totalCatalogCount={inventoryKpis.totalProducts}
+          activeCount={inventoryKpis.activeCount}
+          draftCount={inventoryKpis.draftCount}
+          archivedCount={inventoryKpis.archivedCount}
+        />
+      )}
 
       {/* Quick shortcut to dedicated Categories & AI Studio page */}
       <Card className="border shadow-2xs bg-muted/20">
@@ -946,6 +1027,19 @@ export default function ProductsManagementPage() {
                       <Layers className="h-3.5 w-3.5 text-primary" />
                       اختيار من مكتبة الوسائط
                     </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setImageStudioSourceUrl(formImages[0] ?? "/images/orva-logo.png");
+                        setIsImageStudioOpen(true);
+                      }}
+                      className="gap-1.5 text-xs font-semibold"
+                    >
+                      <Camera className="h-3.5 w-3.5 text-amber-600" />
+                      استوديو الصور التسويقية (AI)
+                    </Button>
                     <Link href="/dashboard/media" className="text-[11px] text-primary hover:underline">
                       إدارة المكتبة وتخصيص الحجم ←
                     </Link>
@@ -992,6 +1086,45 @@ export default function ProductsManagementPage() {
                   }}
                 />
 
+                <ProductImageStudioDialog
+                  open={isImageStudioOpen}
+                  onOpenChange={setIsImageStudioOpen}
+                  productName={formTitle.trim() || "منتج ORVA"}
+                  subtitle={formSubtitle.trim()}
+                  sourceImageUrl={imageStudioSourceUrl}
+                  onAddImage={async (newUrl, opts) => {
+                    setFormImages((prev) => {
+                      const clean = newUrl.trim();
+                      if (!clean) return prev;
+                      if (prev.includes(clean)) return prev;
+                      return [clean, ...prev];
+                    });
+                    if (opts?.enableWhiteStudio) {
+                      if (editingId) {
+                        try {
+                          const layoutRepo = getApiLayoutRepository();
+                          const existing = await layoutRepo.getLayoutConfig(editingId);
+                          await layoutRepo.saveLayoutConfig({
+                            ...existing,
+                            galleryStudioBackground: "pure_white",
+                          });
+                        } catch {
+                          // Best effort when saving studio background
+                        }
+                      }
+                      setFeedbackMessage({
+                        type: "success",
+                        text: "تم تطبيق الصورة وخلفية الاستوديو البيضاء الاحترافية للمعرض.",
+                      });
+                    } else {
+                      setFeedbackMessage({
+                        type: "success",
+                        text: "تمت إضافة الصورة المولّدة كصورة غلاف للمنتج — تذكر حفظ المنتج.",
+                      });
+                    }
+                  }}
+                />
+
                 {/* Uploaded Images Preview & Reordering */}
                 {formImages.length > 0 && (
                   <div className="space-y-2">
@@ -1012,7 +1145,7 @@ export default function ProductsManagementPage() {
                               alt={`Preview ${idx + 1}`}
                               fill
                               className="object-cover"
-                              unoptimized={imgSrc.startsWith("data:")}
+                              unoptimized={shouldUseUnoptimizedImage(imgSrc)}
                             />
                             {idx === 0 && (
                               <Badge className="absolute top-1 right-1 text-[10px] px-1.5 py-0 bg-primary font-bold shadow">
@@ -1045,6 +1178,17 @@ export default function ProductsManagementPage() {
                             </div>
 
                             <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setImageStudioSourceUrl(imgSrc);
+                                  setIsImageStudioOpen(true);
+                                }}
+                                className="p-1 rounded hover:bg-muted text-primary"
+                                title="تحسين / زاوية تسويقية بالذكاء الاصطناعي"
+                              >
+                                <Camera className="h-3 w-3" />
+                              </button>
                               {idx !== 0 && (
                                 <button
                                   type="button"
@@ -1072,331 +1216,421 @@ export default function ProductsManagementPage() {
                 )}
               </div>
 
-              {/* ── Column 2: Product Information ────────────────────────────────── */}
+              {/* ── العمود 2: نموذج مضغوط في 3 تبويبات واضحة ───────────────────── */}
               <div className="min-w-0 lg:col-span-7 space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-1.5 md:col-span-2">
-                    <Label htmlFor="aiBrief" className="text-sm font-semibold">
-                      وصف مختصر لتوليد بيانات المنتج
-                    </Label>
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                      <Input
-                        id="aiBrief"
-                        value={aiBrief}
-                        onChange={(event) => setAiBrief(event.target.value)}
-                        placeholder="مثال: منفاخ هواء للسيارة يعمل على 12V مع طقم مفاتيح..."
-                      />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={generateProductCopy}
-                        disabled={isGeneratingCopy || isUploadingImage}
-                        className="shrink-0 gap-2"
-                      >
-                        <RefreshCw className={`size-4 ${isGeneratingCopy ? "animate-spin" : ""}`} />
-                        {isGeneratingCopy ? "الوكيل يكتب..." : "توليد بالوكيل"}
-                      </Button>
+                <SegmentedControl<"basic" | "pricing" | "options">
+                  kind="tabs"
+                  variant="tray"
+                  size="sm"
+                  fullWidth
+                  value={productFormTab}
+                  onChange={setProductFormTab}
+                  aria-label="أقسام بيانات المنتج"
+                  options={[
+                    { value: "basic", label: "الأساسي والوصف", icon: <Package className="size-3.5" /> },
+                    { value: "pricing", label: "التسعير والمخزون", icon: <DollarSign className="size-3.5" /> },
+                    { value: "options", label: "الخيارات والشحن", icon: <Layers className="size-3.5" /> },
+                  ]}
+                />
+
+                {productFormTab === "basic" ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-1.5 md:col-span-2">
+                      <Label htmlFor="aiBrief" className="text-sm font-semibold">
+                        وصف مختصر لتوليد بيانات المنتج
+                      </Label>
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <Input
+                          id="aiBrief"
+                          value={aiBrief}
+                          onChange={(event) => setAiBrief(event.target.value)}
+                          placeholder="مثال: منفاخ هواء للسيارة يعمل على 12V مع طقم مفاتيح..."
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={generateProductCopy}
+                          disabled={isGeneratingCopy || isUploadingImage}
+                          className="shrink-0 gap-2"
+                        >
+                          <RefreshCw className={`size-4 ${isGeneratingCopy ? "animate-spin" : ""}`} />
+                          {isGeneratingCopy ? "الوكيل يكتب..." : "توليد بالوكيل"}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => void generateVideoGrowthBrief()}
+                          disabled={isGeneratingVideoBrief}
+                          className="shrink-0 gap-1.5"
+                        >
+                          <Film className={`size-4 ${isGeneratingVideoBrief ? "animate-spin" : ""}`} />
+                          {isGeneratingVideoBrief ? "جاري التجهيز..." : "فيديو 9:16 + SEO"}
+                        </Button>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        يحلل الوكيل الصور المختارة مع الوصف المقترح، أو يجهز بريف فيديو إعلاني 9:16 ووسوم SEO.
+                      </p>
+                      {videoBrief && (
+                        <div className="mt-2 space-y-2.5 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-foreground">
+                              مخطط فيديو إعلاني 9:16 + SEO (جاهز للتنفيذ)
+                            </span>
+                            <Badge variant="outline" className="font-mono text-[10px]">
+                              1080×1920 • 18s
+                            </Badge>
+                          </div>
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <div className="rounded-lg border bg-background p-2">
+                              <div className="font-bold text-[10px] text-muted-foreground">عنوان SEO المقترح</div>
+                              <div className="font-semibold text-foreground">{videoBrief.seoTitle}</div>
+                            </div>
+                            <div className="rounded-lg border bg-background p-2">
+                              <div className="font-bold text-[10px] text-muted-foreground">وصف SEO</div>
+                              <div className="text-muted-foreground">{videoBrief.seoDescription}</div>
+                            </div>
+                          </div>
+                          <div className="space-y-1.5">
+                            {videoBrief.motionBeats.map((beat) => (
+                              <div key={beat.timeRange} className="rounded-lg border bg-background p-2">
+                                <div className="flex items-center justify-between gap-2 font-bold">
+                                  <span>{beat.sceneTitle}</span>
+                                  <span className="font-mono text-[10px] text-amber-700" dir="ltr">
+                                    {beat.timeRange}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 text-[11px] text-foreground">
+                                  النص على الشاشة: <strong>{beat.onScreenTextAr}</strong>
+                                </div>
+                                <div className="text-[11px] text-muted-foreground">التعليق: {beat.voiceoverAr}</div>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="rounded-lg border bg-background p-2">
+                            <div className="font-bold text-[10px] text-muted-foreground">وصف الحركة البصرية</div>
+                            <div className="mt-0.5 font-mono text-[10px] text-muted-foreground" dir="ltr">
+                              {videoBrief.effectCraftPrompt}
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                      يحلل الوكيل الصور المختارة مع الوصف المقترح. راجع النتيجة قبل حفظ المنتج.
-                    </p>
-                  </div>
 
-                  <div className="space-y-1.5 md:col-span-2">
-                    <Label htmlFor="formTitle" className="text-sm font-semibold">
-                      اسم المنتج *
-                    </Label>
-                    <Input
-                      id="formTitle"
-                      value={formTitle}
-                      onChange={(e) => setFormTitle(e.target.value)}
-                      placeholder="مثال: Pack 1 Pro 4-in-1"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5 md:col-span-2">
-                    <Label htmlFor="formSubtitle" className="text-sm font-semibold">
-                      العنوان الفرعي / الوصف الموجز
-                    </Label>
-                    <Input
-                      id="formSubtitle"
-                      value={formSubtitle}
-                      onChange={(e) => setFormSubtitle(e.target.value)}
-                      placeholder="مثال: باك الخدمة والصيانة للسيارة والمنزل"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5 md:col-span-2">
-                    <Label htmlFor="formDescription" className="text-sm font-semibold">
-                      الوصف التفصيلي
-                    </Label>
-                    <Textarea
-                      id="formDescription"
-                      value={formDescription}
-                      onChange={(e) => setFormDescription(e.target.value)}
-                      placeholder="مواصفات القطع والمحتويات والضمان..."
-                      rows={3}
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="formSku" className="text-sm font-semibold">
-                      رمز المخزون (SKU) *
-                    </Label>
-                    <Input
-                      id="formSku"
-                      value={formSku}
-                      onChange={(e) => setFormSku(e.target.value)}
-                      placeholder="ORVA-P1-PRO"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="formStatus" className="text-sm font-semibold">
-                      حالة المنتج
-                    </Label>
-                    <select
-                      id="formStatus"
-                      value={formStatus}
-                      onChange={(e) => setFormStatus(e.target.value as ProductStatus)}
-                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    >
-                      <option value="active">نشط (معروض للبيع)</option>
-                      <option value="draft">مسودة (غير معروض)</option>
-                      <option value="archived">مؤرشف</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5 md:col-span-2">
-                    <Label htmlFor="formCategory" className="text-sm font-semibold flex items-center justify-between">
-                      <span>التصنيف في المتجر (Category)</span>
-                      <Link href="/dashboard/categories" className="text-xs font-normal text-primary hover:underline">
-                        إدارة التصنيفات ←
-                      </Link>
-                    </Label>
-                    <select
-                      id="formCategory"
-                      value={formCategoryId}
-                      onChange={(e) => setFormCategoryId(e.target.value)}
-                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    >
-                      <option value="">بدون تصنيف</option>
-                      {categories.map((cat) => {
-                        const parentName = cat.parent_id ? categories.find((p) => p.id === cat.parent_id)?.name : null;
-                        return (
-                          <option key={cat.id} value={cat.id}>
-                            {parentName ? `${parentName} / ` : ""}
-                            {cat.name}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label
-                      htmlFor="formSellingPrice"
-                      className="text-sm font-semibold flex items-center justify-between"
-                    >
-                      <span>سعر البيع للزبون (د.ج) *</span>
-                      <span className="text-xs text-muted-foreground">DZD</span>
-                    </Label>
-                    <Input
-                      id="formSellingPrice"
-                      type="number"
-                      min="0"
-                      value={formSellingPrice}
-                      onChange={(e) => setFormSellingPrice(e.target.value === "" ? "" : Number(e.target.value))}
-                      placeholder="4950"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label
-                      htmlFor="formOriginalPrice"
-                      className="text-sm font-semibold flex items-center justify-between"
-                    >
-                      <span>السعر قبل التخفيض (اختياري)</span>
-                      <span className="text-xs text-muted-foreground">يظهر مشطوباً في المتجر</span>
-                    </Label>
-                    <Input
-                      id="formOriginalPrice"
-                      type="number"
-                      min="0"
-                      value={formOriginalPrice}
-                      onChange={(e) => setFormOriginalPrice(e.target.value === "" ? "" : Number(e.target.value))}
-                      placeholder="9750"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5 md:col-span-2">
-                    <Label htmlFor="formHighlights" className="text-sm font-semibold">
-                      مميزات المنتج في صفحة الهبوط (ميزة في كل سطر)
-                    </Label>
-                    <Textarea
-                      id="formHighlights"
-                      value={formHighlights}
-                      onChange={(e) => setFormHighlights(e.target.value)}
-                      placeholder={"منفاخ عجلات بعداد ضغط مدمج\nطقم مفاتيح 46 قطعة"}
-                      rows={4}
-                    />
-                  </div>
-
-                  <label
-                    htmlFor="formShowOutOfStock"
-                    className="md:col-span-2 flex cursor-pointer items-start gap-3 rounded-lg border bg-muted/30 p-3"
-                  >
-                    <input
-                      id="formShowOutOfStock"
-                      type="checkbox"
-                      checked={formShowOutOfStock}
-                      onChange={(e) => setFormShowOutOfStock(e.target.checked)}
-                      className="mt-0.5 size-4 accent-primary"
-                    />
-                    <span>
-                      <span className="block text-sm font-semibold">إظهار رسالة "نفدت الكمية مؤقتاً" في المتجر</span>
-                      <span className="block text-xs text-muted-foreground">
-                        تظهر على بطاقة المنتج في كل صفحات المتجر وفي صفحة الهبوط. أنت من يقرر إظهارها أو إخفاءها.
-                      </span>
-                    </span>
-                  </label>
-
-                  <div className="space-y-1.5">
-                    <Label
-                      htmlFor="formPurchaseCost"
-                      className="text-sm font-semibold flex items-center justify-between"
-                    >
-                      <span className="text-amber-600 dark:text-amber-400">سعر الشراء / التكلفة (د.ج) *</span>
-                      <span className="text-[11px] text-muted-foreground font-mono">سري - داخلي</span>
-                    </Label>
-                    <Input
-                      id="formPurchaseCost"
-                      type="number"
-                      min="0"
-                      value={formPurchaseCost}
-                      onChange={(e) => setFormPurchaseCost(e.target.value === "" ? "" : Number(e.target.value))}
-                      placeholder="2400"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label
-                      htmlFor="formMarketingCost"
-                      className="text-sm font-semibold flex items-center justify-between gap-2"
-                    >
-                      <span className="text-amber-600 dark:text-amber-400">تكلفة التسويق للطلب (د.ج) *</span>
-                      <button
-                        type="button"
-                        onClick={() => setIsFormAdLinkDialogOpen(true)}
-                        className="inline-flex items-center gap-1 rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-500/20 dark:text-blue-300 cursor-pointer"
-                      >
-                        <Megaphone className="size-3" />
-                        <span>
-                          {formMetaAdsLink?.enabled ? "تعديل ربط إعلان Meta" : "ربط بإعلان Meta (حساب تلقائي)"}
-                        </span>
-                      </button>
-                    </Label>
-                    <div className="flex items-center gap-2">
+                    <div className="space-y-1.5 md:col-span-2">
+                      <Label htmlFor="formTitle" className="text-sm font-semibold">
+                        اسم المنتج *
+                      </Label>
                       <Input
-                        id="formMarketingCost"
+                        id="formTitle"
+                        value={formTitle}
+                        onChange={(e) => setFormTitle(e.target.value)}
+                        placeholder="مثال: طقم أدوات الصيانة للسيارة"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5 md:col-span-2">
+                      <Label htmlFor="formSubtitle" className="text-sm font-semibold">
+                        العنوان الفرعي الموجز
+                      </Label>
+                      <Input
+                        id="formSubtitle"
+                        value={formSubtitle}
+                        onChange={(e) => setFormSubtitle(e.target.value)}
+                        placeholder="مثال: حقيبة متكاملة للسيارة والمنزل"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5 md:col-span-2">
+                      <Label htmlFor="formDescription" className="text-sm font-semibold">
+                        الوصف التفصيلي
+                      </Label>
+                      <Textarea
+                        id="formDescription"
+                        value={formDescription}
+                        onChange={(e) => setFormDescription(e.target.value)}
+                        placeholder="مواصفات القطع والمحتويات والضمان..."
+                        rows={3}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="formSku" className="text-sm font-semibold">
+                        رمز المخزون (SKU) *
+                      </Label>
+                      <Input
+                        id="formSku"
+                        value={formSku}
+                        onChange={(e) => setFormSku(e.target.value)}
+                        placeholder="ORVA-P1-PRO"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="formStatus" className="text-sm font-semibold">
+                        حالة المنتج
+                      </Label>
+                      <select
+                        id="formStatus"
+                        value={formStatus}
+                        onChange={(e) => setFormStatus(e.target.value as ProductStatus)}
+                        className="w-full h-9 rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      >
+                        <option value="active">نشط (معروض للبيع)</option>
+                        <option value="draft">مسودة (غير معروض)</option>
+                        <option value="archived">مؤرشف</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5 md:col-span-2">
+                      <Label htmlFor="formCategory" className="text-sm font-semibold flex items-center justify-between">
+                        <span>التصنيف في المتجر</span>
+                        <Link href="/dashboard/categories" className="text-xs font-normal text-primary hover:underline">
+                          إدارة التصنيفات ←
+                        </Link>
+                      </Label>
+                      <select
+                        id="formCategory"
+                        value={formCategoryId}
+                        onChange={(e) => setFormCategoryId(e.target.value)}
+                        className="w-full h-9 rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      >
+                        <option value="">بدون تصنيف</option>
+                        {categories.map((cat) => {
+                          const parentName = cat.parent_id
+                            ? categories.find((p) => p.id === cat.parent_id)?.name
+                            : null;
+                          return (
+                            <option key={cat.id} value={cat.id}>
+                              {parentName ? `${parentName} / ` : ""}
+                              {cat.name}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5 md:col-span-2">
+                      <Label htmlFor="formHighlights" className="text-sm font-semibold">
+                        مميزات المنتج في صفحة الهبوط (ميزة في كل سطر)
+                      </Label>
+                      <Textarea
+                        id="formHighlights"
+                        value={formHighlights}
+                        onChange={(e) => setFormHighlights(e.target.value)}
+                        placeholder={"منفاخ عجلات بعداد ضغط مدمج\nطقم مفاتيح 46 قطعة"}
+                        rows={3}
+                      />
+                    </div>
+
+                    <label
+                      htmlFor="formShowOutOfStock"
+                      className="md:col-span-2 flex cursor-pointer items-start gap-3 rounded-lg border bg-muted/30 p-3"
+                    >
+                      <input
+                        id="formShowOutOfStock"
+                        type="checkbox"
+                        checked={formShowOutOfStock}
+                        onChange={(e) => setFormShowOutOfStock(e.target.checked)}
+                        className="mt-0.5 size-4 accent-primary"
+                      />
+                      <span>
+                        <span className="block text-sm font-semibold">
+                          إظهار رسالة &quot;نفدت الكمية مؤقتاً&quot; في المتجر
+                        </span>
+                        <span className="block text-xs text-muted-foreground">
+                          تظهر على بطاقة المنتج وفي صفحة الهبوط عند تفعيلها.
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+                ) : null}
+
+                {productFormTab === "pricing" ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <Label
+                        htmlFor="formSellingPrice"
+                        className="text-sm font-semibold flex items-center justify-between"
+                      >
+                        <span>سعر البيع للزبون (د.ج) *</span>
+                        <span className="text-xs text-muted-foreground">د.ج</span>
+                      </Label>
+                      <Input
+                        id="formSellingPrice"
                         type="number"
                         min="0"
-                        value={formMarketingCost}
-                        onChange={(e) => setFormMarketingCost(e.target.value === "" ? "" : Number(e.target.value))}
-                        placeholder="850"
-                        className="flex-1"
+                        value={formSellingPrice}
+                        onChange={(e) => setFormSellingPrice(e.target.value === "" ? "" : Number(e.target.value))}
+                        placeholder="4950"
                       />
                     </div>
-                    {formMetaAdsLink?.enabled && (
-                      <div className="flex flex-wrap items-center justify-between gap-1 rounded-md border border-blue-500/25 bg-blue-500/5 px-2.5 py-1 text-[11px]">
-                        <span className="flex items-center gap-1 text-blue-700 dark:text-blue-300 font-medium">
-                          <Link2 className="size-3" />
-                          مربوط تلقائياً بـ:{" "}
-                          <strong>{formMetaAdsLink.campaignName || formMetaAdsLink.adName || "Meta Ad"}</strong>
-                        </span>
-                        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                          CPA: {formMetaAdsLink.computedCpaDzd} د.ج
-                        </span>
+
+                    <div className="space-y-1.5">
+                      <Label
+                        htmlFor="formOriginalPrice"
+                        className="text-sm font-semibold flex items-center justify-between"
+                      >
+                        <span>السعر قبل التخفيض (اختياري)</span>
+                        <span className="text-xs text-muted-foreground">يظهر مشطوباً</span>
+                      </Label>
+                      <Input
+                        id="formOriginalPrice"
+                        type="number"
+                        min="0"
+                        value={formOriginalPrice}
+                        onChange={(e) => setFormOriginalPrice(e.target.value === "" ? "" : Number(e.target.value))}
+                        placeholder="9750"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label
+                        htmlFor="formPurchaseCost"
+                        className="text-sm font-semibold flex items-center justify-between"
+                      >
+                        <span className="text-amber-600 dark:text-amber-400">سعر الشراء / التكلفة (د.ج) *</span>
+                        <span className="text-xs text-muted-foreground font-mono">داخلي</span>
+                      </Label>
+                      <Input
+                        id="formPurchaseCost"
+                        type="number"
+                        min="0"
+                        value={formPurchaseCost}
+                        onChange={(e) => setFormPurchaseCost(e.target.value === "" ? "" : Number(e.target.value))}
+                        placeholder="2400"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label
+                        htmlFor="formMarketingCost"
+                        className="text-sm font-semibold flex items-center justify-between gap-2"
+                      >
+                        <span className="text-amber-600 dark:text-amber-400">تكلفة التسويق للطلب (د.ج) *</span>
+                        <button
+                          type="button"
+                          onClick={() => setIsFormAdLinkDialogOpen(true)}
+                          className="inline-flex items-center gap-1 rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-500/20 dark:text-blue-300 cursor-pointer"
+                        >
+                          <Megaphone className="size-3" />
+                          <span>{formMetaAdsLink?.enabled ? "تعديل إعلان Meta" : "ربط بإعلان Meta"}</span>
+                        </button>
+                      </Label>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          id="formMarketingCost"
+                          type="number"
+                          min="0"
+                          value={formMarketingCost}
+                          onChange={(e) => setFormMarketingCost(e.target.value === "" ? "" : Number(e.target.value))}
+                          placeholder="850"
+                          className="flex-1"
+                        />
+                      </div>
+                      {formMetaAdsLink?.enabled && (
+                        <div className="flex flex-wrap items-center justify-between gap-1 rounded-md border border-blue-500/25 bg-blue-500/5 px-2.5 py-1 text-[11px]">
+                          <span className="flex items-center gap-1 text-blue-700 dark:text-blue-300 font-medium">
+                            <Link2 className="size-3" />
+                            مربوط تلقائياً بـ:{" "}
+                            <strong>{formMetaAdsLink.campaignName || formMetaAdsLink.adName || "Meta Ad"}</strong>
+                          </span>
+                          <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                            CPA: {formMetaAdsLink.computedCpaDzd} د.ج
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="formStockQuantity" className="text-sm font-semibold">
+                        المخزون المتاح الأولي *
+                      </Label>
+                      <Input
+                        id="formStockQuantity"
+                        type="number"
+                        min="0"
+                        value={formStockQuantity}
+                        onChange={(e) => setFormStockQuantity(e.target.value === "" ? "" : Number(e.target.value))}
+                        placeholder="45"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="formLowStockThreshold" className="text-sm font-semibold">
+                        حد تنبيه نقص المخزون
+                      </Label>
+                      <Input
+                        id="formLowStockThreshold"
+                        type="number"
+                        min="1"
+                        value={formLowStockThreshold}
+                        onChange={(e) => setFormLowStockThreshold(e.target.value === "" ? "" : Number(e.target.value))}
+                        placeholder="5"
+                      />
+                    </div>
+
+                    {formSellingPrice !== "" && formPurchaseCost !== "" && (
+                      <div className="md:col-span-2 p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div>
+                          <div className="font-bold text-emerald-800 dark:text-emerald-300">
+                            التحليل المالي المباشر للمنتج:
+                          </div>
+                          <div className="text-muted-foreground text-[11px] mt-0.5 space-y-0.5">
+                            <div>
+                              • هامش القطعة ={" "}
+                              <span className="font-bold text-foreground">
+                                {new Intl.NumberFormat("fr-DZ").format(
+                                  computeUnitMargin(Number(formSellingPrice), Number(formPurchaseCost)),
+                                )}{" "}
+                                د.ج
+                              </span>
+                            </div>
+                            <div>
+                              • صافي الربح التقديري بعد التسويق ={" "}
+                              <span className="font-bold text-foreground">
+                                {new Intl.NumberFormat("fr-DZ").format(
+                                  computeEstimatedOrderProfit(
+                                    Number(formSellingPrice),
+                                    Number(formPurchaseCost),
+                                    Number(formMarketingCost) || 0,
+                                    1,
+                                  ),
+                                )}{" "}
+                                د.ج
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-end">
+                          <div className="text-[11px] text-muted-foreground">هامش القطعة</div>
+                          <div
+                            className="text-base font-extrabold tabular-nums text-success-foreground dark:text-success font-mono"
+                            dir="ltr"
+                          >
+                            +
+                            {new Intl.NumberFormat("fr-DZ").format(
+                              computeUnitMargin(Number(formSellingPrice), Number(formPurchaseCost)),
+                            )}{" "}
+                            د.ج
+                          </div>
+                        </div>
                       </div>
                     )}
                   </div>
+                ) : null}
 
-                  <div className="space-y-1.5">
-                    <Label htmlFor="formStockQuantity" className="text-sm font-semibold">
-                      المخزون المتاح الأولي *
-                    </Label>
-                    <Input
-                      id="formStockQuantity"
-                      type="number"
-                      min="0"
-                      value={formStockQuantity}
-                      onChange={(e) => setFormStockQuantity(e.target.value === "" ? "" : Number(e.target.value))}
-                      placeholder="45"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="formLowStockThreshold" className="text-sm font-semibold">
-                      حد تنبيه نقص المخزون
-                    </Label>
-                    <Input
-                      id="formLowStockThreshold"
-                      type="number"
-                      min="1"
-                      value={formLowStockThreshold}
-                      onChange={(e) => setFormLowStockThreshold(e.target.value === "" ? "" : Number(e.target.value))}
-                      placeholder="5"
-                    />
-                  </div>
-
-                  {/* Live Economics Preview Box */}
-                  {formSellingPrice !== "" && formPurchaseCost !== "" && (
-                    <div className="md:col-span-2 p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 flex flex-wrap items-center justify-between gap-3 text-xs">
-                      <div>
-                        <div className="font-bold text-emerald-800 dark:text-emerald-300">
-                          التحليل المالي المباشر للمنتج:
-                        </div>
-                        <div className="text-muted-foreground text-[11px] mt-0.5 space-y-0.5">
-                          <div>
-                            • هامش القطعة الواحدة = سعر البيع ({Number(formSellingPrice)} د.ج) - سعر الشراء (
-                            {Number(formPurchaseCost)} د.ج) ={" "}
-                            <span className="font-bold text-foreground">
-                              {new Intl.NumberFormat("fr-DZ").format(
-                                computeUnitMargin(Number(formSellingPrice), Number(formPurchaseCost)),
-                              )}{" "}
-                              د.ج
-                            </span>
-                          </div>
-                          <div>
-                            • ربح الطلب التقديري (لقطعة واحدة) = هامش القطعة - تكلفة التسويق للطلب (
-                            {Number(formMarketingCost) || 0} د.ج) ={" "}
-                            <span className="font-bold text-foreground">
-                              {new Intl.NumberFormat("fr-DZ").format(
-                                computeEstimatedOrderProfit(
-                                  Number(formSellingPrice),
-                                  Number(formPurchaseCost),
-                                  Number(formMarketingCost) || 0,
-                                  1,
-                                ),
-                              )}{" "}
-                              د.ج
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-[10px] text-muted-foreground">هامش القطعة (Unit Margin)</div>
-                        <div className="text-base font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400 font-mono">
-                          +
-                          {new Intl.NumberFormat("fr-DZ").format(
-                            computeUnitMargin(Number(formSellingPrice), Number(formPurchaseCost)),
-                          )}{" "}
-                          د.ج
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                {productFormTab === "options" ? (
+                  <ProductCommerceOptionsCard
+                    shippingPolicy={formShippingPolicy}
+                    onShippingPolicyChange={setFormShippingPolicy}
+                    optionGroups={formOptionGroups}
+                    onOptionGroupsChange={setFormOptionGroups}
+                    variants={formVariants}
+                    onVariantsChange={setFormVariants}
+                    customFields={formCustomFields}
+                    onCustomFieldsChange={setFormCustomFields}
+                  />
+                ) : null}
 
                 {/* Action Buttons */}
                 <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t">
@@ -1434,426 +1668,104 @@ export default function ProductsManagementPage() {
         )}
       </Card>
 
-      {/* ── Section 2: Products & Inventory Table ────────────────────────────── */}
-      <Card className="border shadow-sm">
-        <CardHeader className="bg-muted/40 border-b pb-4">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <CardTitle className="text-lg font-bold flex items-center gap-2">
-                <Layers className="h-5 w-5 text-primary" />
-                سجل المنتجات والمخزون المادي ({processedProducts.length})
-              </CardTitle>
-              <CardDescription>
-                مراقبة الكميات المتاحة والمحجوزة، وتنبيهات انخفاض المخزون، ونسب التحويل الفعلية.
-              </CardDescription>
+      {/* ── Section 2: WMS Workspace Tabs (@reui/data-grid, Ledger, ASN, Growth) */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <SegmentedControl
+            value={activeInventoryTab}
+            onChange={(val) => setActiveInventoryTab(val as "warehouse" | "ledger" | "asn" | "growth")}
+            aria-label="أقسام إدارة المستودع والنمو التجاري"
+            options={[
+              {
+                value: "warehouse",
+                label: "المستودع والأرصدة",
+                icon: <Layers className="size-3.5" />,
+              },
+              {
+                value: "ledger",
+                label: `دفتر الحركات (${wmsWorkspace?.movements.length ?? 0})`,
+                icon: <History className="size-3.5" />,
+              },
+              {
+                value: "asn",
+                label: `شحنات الموردين ASN (${wmsWorkspace?.asns.length ?? 0})`,
+                icon: <Truck className="size-3.5" />,
+              },
+              {
+                value: "growth",
+                label: "الباقات والروتور والطباعة",
+                icon: <Calculator className="size-3.5" />,
+              },
+            ]}
+          />
+        </div>
+
+        {activeInventoryTab === "warehouse" ? (
+          isLoading && products.length === 0 ? (
+            <div data-testid="orva-skeleton" aria-busy="true" className="space-y-3 rounded-xl border bg-card p-4">
+              {(["wms-sk-1", "wms-sk-2", "wms-sk-3", "wms-sk-4", "wms-sk-5"] as const).map((key) => (
+                <div key={key} className="flex items-center gap-3 rounded-lg border p-3">
+                  <Skeleton className="size-12 shrink-0 rounded-lg" />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-4 w-48" />
+                    <Skeleton className="h-3 w-32" />
+                  </div>
+                  <Skeleton className="h-7 w-20" />
+                  <Skeleton className="h-8 w-24" />
+                </div>
+              ))}
             </div>
+          ) : (
+            <WmsWarehouseGrid
+              items={activeWmsItems}
+              products={products}
+              isLoading={isLoading}
+              isBusy={wmsBusy}
+              onRunAction={runWmsAction}
+              onEditProduct={startEditProduct}
+              onOpenPriceDialog={(prod) => {
+                setPriceDialogProduct(prod);
+                setNewPriceValue(prod.sellingPrice);
+              }}
+              onOpenStockDialog={(prod) => {
+                setStockDialogProduct(prod);
+                setStockAdjustmentChange("");
+              }}
+              onArchiveProduct={handleArchive}
+              onDeleteProduct={handleDelete}
+            />
+          )
+        ) : null}
 
-            {/* Quick Filters */}
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
-                <Search className="absolute start-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="بحث بالاسم أو SKU..."
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setCurrentPage(1);
-                  }}
-                  className="ps-8 h-9 w-44 sm:w-60 text-xs"
-                />
-              </div>
+        {activeInventoryTab === "ledger" ? (
+          <WmsLedgerPanel
+            movements={wmsWorkspace?.movements ?? []}
+            items={activeWmsItems}
+            isBusy={wmsBusy}
+            onRunAction={runWmsAction}
+          />
+        ) : null}
 
-              <select
-                value={filterStatus}
-                onChange={(e) => {
-                  setFilterStatus(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="h-9 rounded-md border border-input bg-background px-2.5 py-1 text-xs shadow-xs"
-              >
-                <option value="all">كل الحالات</option>
-                <option value="active">نشط فقط</option>
-                <option value="draft">مسودة فقط</option>
-                <option value="archived">مؤرشف فقط</option>
-              </select>
+        {activeInventoryTab === "asn" ? (
+          <WmsAsnPanel
+            asns={wmsWorkspace?.asns ?? []}
+            items={activeWmsItems}
+            isBusy={wmsBusy}
+            onRunAction={runWmsAction}
+          />
+        ) : null}
 
-              <Button
-                variant={filterLowStockOnly ? "destructive" : "outline"}
-                size="sm"
-                onClick={() => {
-                  setFilterLowStockOnly((v) => !v);
-                  setCurrentPage(1);
-                }}
-                className="gap-1.5 text-xs h-9"
-              >
-                <AlertTriangle className="h-3.5 w-3.5" />
-                المخزون المنخفض فقط
-              </Button>
-            </div>
-          </div>
-        </CardHeader>
-
-        <CardContent className="p-0">
-          <div className="space-y-3 p-3 md:hidden">
-            {paginatedProducts.length === 0 ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">
-                لا توجد منتجات مطابقة لخيارات البحث أو الفلترة.
-              </p>
-            ) : (
-              paginatedProducts.map((prod) => {
-                const inv = getInventoryForProduct(prod.id);
-                const reserved = inv?.reservedQuantity || 0;
-                const isLow = prod.stockQuantity <= prod.lowStockThreshold;
-                const coverImg = prod.images[0] || "/placeholder.svg";
-                return (
-                  <article
-                    key={prod.id}
-                    className={`rounded-xl border p-3 ${isLow ? "border-amber-300 bg-amber-50/40" : "bg-card"}`}
-                  >
-                    <div className="flex gap-3">
-                      <div className="relative size-14 shrink-0 overflow-hidden rounded-lg border bg-muted">
-                        <Image
-                          src={coverImg}
-                          alt={prod.title}
-                          fill
-                          className="object-cover"
-                          unoptimized={coverImg.startsWith("data:")}
-                        />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <h3 className="truncate font-bold text-sm">{prod.title}</h3>
-                        <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{prod.sku}</p>
-                        <div className="mt-2 flex items-center justify-between gap-2">
-                          <span className="font-bold text-primary">
-                            {new Intl.NumberFormat("fr-DZ").format(prod.sellingPrice)} د.ج
-                          </span>
-                          <Badge variant={prod.status === "active" ? "default" : "secondary"}>
-                            {prod.status === "active" ? "نشط" : prod.status === "draft" ? "مسودة" : "مؤرشف"}
-                          </Badge>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
-                      <div className="rounded-md bg-muted/50 p-2">
-                        <span className="block text-muted-foreground">المتاح</span>
-                        <b className={isLow ? "text-destructive" : ""}>{prod.stockQuantity}</b>
-                      </div>
-                      <div className="rounded-md bg-muted/50 p-2">
-                        <span className="block text-muted-foreground">المحجوز</span>
-                        <b>{reserved}</b>
-                      </div>
-                      <div className="rounded-md bg-muted/50 p-2">
-                        <span className="block text-muted-foreground">الحالة</span>
-                        <b>{isLow ? "نقص مخزون" : "مستقر"}</b>
-                      </div>
-                    </div>
-                    <div className="mt-3 grid grid-cols-3 gap-2">
-                      <Button size="sm" variant="outline" onClick={() => startEditProduct(prod)}>
-                        تعديل
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setPriceDialogProduct(prod);
-                          setNewPriceValue(prod.sellingPrice);
-                        }}
-                      >
-                        السعر
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setStockDialogProduct(prod);
-                          setStockAdjustmentChange("");
-                        }}
-                      >
-                        المخزون
-                      </Button>
-                    </div>
-                  </article>
-                );
-              })
-            )}
-          </div>
-          <div className="hidden overflow-x-auto md:block">
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/30 text-xs">
-                  <TableHead className="text-start">المنتج</TableHead>
-                  <TableHead className="text-start">SKU</TableHead>
-                  <TableHead className="text-start">سعر البيع</TableHead>
-                  <TableHead className="text-start">سعر الشراء</TableHead>
-                  <TableHead className="text-start">تكلفة التسويق</TableHead>
-                  <TableHead className="text-start">هامش القطعة / ربح الطلب</TableHead>
-                  <TableHead className="text-center">المتاح</TableHead>
-                  <TableHead className="text-center">المحجوز</TableHead>
-                  <TableHead className="text-center font-bold">الإجمالي الفعلي</TableHead>
-                  <TableHead className="text-center">الطلبات</TableHead>
-                  <TableHead className="text-center">نسبة التحويل</TableHead>
-                  <TableHead className="text-center">الحالة</TableHead>
-                  <TableHead className="text-center">إجراءات</TableHead>
-                </TableRow>
-              </TableHeader>
-
-              <TableBody>
-                {paginatedProducts.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={13} className="h-28 text-center text-muted-foreground text-sm">
-                      لا توجد منتجات مطابقة لخيارات البحث أو الفلترة.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  paginatedProducts.map((prod) => {
-                    const inv = getInventoryForProduct(prod.id);
-                    const an = analytics.get(prod.id);
-                    const orderCount = getProductOrderCount(prod);
-                    const reserved = inv?.reservedQuantity || 0;
-                    const totalPhysical = prod.stockQuantity + reserved;
-                    const isLow = prod.stockQuantity <= prod.lowStockThreshold;
-                    const unitMargin = computeUnitMargin(prod.sellingPrice, prod.purchaseCost);
-                    const orderProfit1x = computeEstimatedOrderProfit(
-                      prod.sellingPrice,
-                      prod.purchaseCost,
-                      prod.marketingCostPerOrder,
-                      1,
-                    );
-                    const coverImg = prod.images[0] || "/placeholder.svg";
-
-                    return (
-                      <TableRow key={prod.id} className={isLow ? "bg-amber-50/30 dark:bg-amber-950/10" : ""}>
-                        {/* Title & Cover Image */}
-                        <TableCell className="font-medium">
-                          <div className="flex items-center gap-3">
-                            <div className="relative size-10 rounded overflow-hidden border bg-muted flex-shrink-0">
-                              <Image
-                                src={coverImg}
-                                alt={prod.title}
-                                fill
-                                className="object-cover"
-                                unoptimized={coverImg.startsWith("data:")}
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="font-bold text-sm text-foreground truncate max-w-[180px]">
-                                {prod.title}
-                              </div>
-                              <div className="text-xs text-muted-foreground truncate max-w-[180px]">
-                                {prod.subtitle}
-                              </div>
-                              {prod.publicUrl && (
-                                <a
-                                  href={prod.publicUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className={`text-[11px] font-mono hover:underline ${prod.status === "active" ? "text-primary" : "text-muted-foreground"}`}
-                                  dir="ltr"
-                                >
-                                  {prod.status === "active" ? prod.publicUrl : `${prod.publicUrl} (غير منشور)`}
-                                </a>
-                              )}
-                              {prod.showOutOfStock && (
-                                <span className="mt-0.5 block w-fit rounded bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                                  نفدت الكمية مؤقتاً
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </TableCell>
-
-                        {/* SKU */}
-                        <TableCell className="font-mono text-xs">{prod.sku}</TableCell>
-
-                        {/* Selling Price */}
-                        <TableCell className="tabular-nums font-bold text-xs text-foreground">
-                          {new Intl.NumberFormat("fr-DZ").format(prod.sellingPrice)} د.ج
-                        </TableCell>
-
-                        {/* Purchase Cost (Confidential) */}
-                        <TableCell className="tabular-nums text-xs text-amber-600 dark:text-amber-400 font-mono">
-                          {new Intl.NumberFormat("fr-DZ").format(prod.purchaseCost)} د.ج
-                        </TableCell>
-
-                        {/* Marketing Cost (Confidential) */}
-                        <TableCell className="tabular-nums text-xs text-amber-600 dark:text-amber-400 font-mono">
-                          <div className="flex flex-col items-start gap-1">
-                            <span className="font-bold">
-                              {new Intl.NumberFormat("fr-DZ").format(prod.marketingCostPerOrder)} د.ج
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setQuickAdLinkProduct(prod)}
-                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-sans transition-colors cursor-pointer ${
-                                (prod.metaAdsLinks?.length ?? 0) > 0 || prod.metaAdsLink?.enabled
-                                  ? "border border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300 font-semibold"
-                                  : "border border-dashed border-muted-foreground/40 text-muted-foreground hover:border-primary hover:text-primary"
-                              }`}
-                              title="ربط المنتج بحملة أو عدة حملات Meta Ads لحساب تكلفة التسويق تلقائياً"
-                            >
-                              <Megaphone className="size-2.5" />
-                              <span className="truncate max-w-[125px]">
-                                {(prod.metaAdsLinks?.filter((l) => l.enabled).length ?? 0) > 1
-                                  ? `${prod.metaAdsLinks!.filter((l) => l.enabled).length} حملات Meta`
-                                  : prod.metaAdsLink?.enabled
-                                    ? prod.metaAdsLink.campaignName || prod.metaAdsLink.adName || "مربوط بـ Meta"
-                                    : "ربط بإعلان Meta"}
-                              </span>
-                            </button>
-                          </div>
-                        </TableCell>
-
-                        {/* Unit Margin & Order Profit */}
-                        <TableCell className="tabular-nums font-mono text-xs">
-                          <div className="font-bold text-emerald-600 dark:text-emerald-400">
-                            +{new Intl.NumberFormat("fr-DZ").format(unitMargin)} د.ج
-                          </div>
-                          <div className="text-[10px] text-muted-foreground">
-                            طلب: +{new Intl.NumberFormat("fr-DZ").format(orderProfit1x)} د.ج
-                          </div>
-                        </TableCell>
-
-                        {/* Available Quantity */}
-                        <TableCell className="text-center font-bold tabular-nums">
-                          <span className={isLow ? "text-destructive" : "text-foreground"}>{prod.stockQuantity}</span>
-                        </TableCell>
-
-                        {/* Reserved Quantity */}
-                        <TableCell className="text-center text-muted-foreground tabular-nums text-xs">
-                          {reserved}
-                        </TableCell>
-
-                        {/* Total Physical Quantity with Low Stock Alert */}
-                        <TableCell className="text-center tabular-nums">
-                          <div className="flex items-center justify-center gap-1.5">
-                            <span className="font-bold">{totalPhysical}</span>
-                            {isLow && (
-                              <Badge variant="destructive" className="text-[10px] px-1 py-0" title="مخزون منخفض!">
-                                نقص مخزون
-                              </Badge>
-                            )}
-                          </div>
-                        </TableCell>
-
-                        {/* Linked Orders Count */}
-                        <TableCell className="text-center tabular-nums text-xs font-semibold">
-                          <Badge variant="outline" className="font-mono">
-                            {orderCount} طلب
-                          </Badge>
-                        </TableCell>
-
-                        {/* Conversion Rate */}
-                        <TableCell className="text-center tabular-nums text-xs font-mono">
-                          {an ? `${an.conversionRate.toFixed(1)}%` : "—"}
-                        </TableCell>
-
-                        {/* Status */}
-                        <TableCell className="text-center">
-                          {prod.status === "active" ? (
-                            <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px]">نشط</Badge>
-                          ) : prod.status === "draft" ? (
-                            <Badge variant="secondary" className="text-[11px]">
-                              مسودة
-                            </Badge>
-                          ) : (
-                            <Badge variant="outline" className="text-muted-foreground text-[11px]">
-                              مؤرشف
-                            </Badge>
-                          )}
-                        </TableCell>
-
-                        {/* Actions */}
-                        <TableCell className="text-center">
-                          <div className="flex items-center justify-center gap-1">
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              title="تعديل في النموذج"
-                              onClick={() => startEditProduct(prod)}
-                            >
-                              <Edit className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              title="تعديل السعر السريع"
-                              onClick={() => {
-                                setPriceDialogProduct(prod);
-                                setNewPriceValue(prod.sellingPrice);
-                              }}
-                            >
-                              <DollarSign className="h-3.5 w-3.5 text-emerald-600" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              title="تسوية المخزون"
-                              onClick={() => {
-                                setStockDialogProduct(prod);
-                                setStockAdjustmentChange("");
-                              }}
-                            >
-                              <ArrowUpDown className="h-3.5 w-3.5 text-blue-600" />
-                            </Button>
-                            {prod.status !== "archived" && (
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                title="أرشفة المنتج"
-                                onClick={() => handleArchive(prod.id)}
-                              >
-                                <Archive className="h-3.5 w-3.5 text-muted-foreground" />
-                              </Button>
-                            )}
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              title="حذف المنتج (محمي بالسجلات)"
-                              className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                              onClick={() => handleDelete(prod.id)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })
-                )}
-              </TableBody>
-            </Table>
-          </div>
-
-          {/* Pagination Controls */}
-          <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-t text-xs text-muted-foreground">
-            <div>
-              عرض {Math.min(processedProducts.length, (currentPage - 1) * pageSize + 1)} إلى{" "}
-              {Math.min(processedProducts.length, currentPage * pageSize)} من إجمالي {processedProducts.length} منتج
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage <= 1}
-              >
-                السابق
-              </Button>
-              <span className="font-semibold px-2">
-                {currentPage} / {totalPages}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={currentPage >= totalPages}
-              >
-                التالي
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+        {activeInventoryTab === "growth" ? (
+          <WmsGrowthAndPrintStudio
+            items={activeWmsItems}
+            frictionFindings={wmsWorkspace?.frictionFindings ?? []}
+            avgReturnRatePct={wmsWorkspace?.avgReturnRatePct ?? 8.5}
+            recentOrdersCount30d={wmsWorkspace?.recentOrdersCount30d ?? orders.length}
+            isBusy={wmsBusy}
+            onRunAction={runWmsAction}
+          />
+        ) : null}
+      </section>
 
       {/* ── Dialog: Quick Price Change ───────────────────────────────────────── */}
       <Dialog open={Boolean(priceDialogProduct)} onOpenChange={(open) => !open && setPriceDialogProduct(null)}>

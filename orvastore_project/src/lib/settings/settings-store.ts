@@ -3,6 +3,17 @@
  * Kept separate from Server Actions to satisfy Next.js 'use server' export restrictions.
  */
 
+import { DEFAULT_IMAGE_STUDIO_CONFIG, type ImageStudioProviderConfig } from "@/lib/ai/image-studio-config";
+import { DEFAULT_UPSELL_SETTINGS, type UpsellSettingsConfig } from "@/lib/conversion/upsell-config";
+import { DEFAULT_WHATSAPP_SETTINGS, type WhatsAppSettingsConfig } from "@/lib/conversion/whatsapp-config";
+import { type AppsExtensionsConfig, DEFAULT_APPS_EXTENSIONS_CONFIG } from "@/lib/integrations/apps-extensions";
+import type {
+  CodFormCustomizationConfig,
+  StorefrontSpreeThemeConfig,
+  StoreThemeTemplateId,
+} from "@/lib/settings/storefront-theme";
+import { DEFAULT_COD_FORM_CONFIG, DEFAULT_SPREE_THEME_CONFIG } from "@/lib/settings/storefront-theme";
+
 /** Official ORVA DZ store emblem & branding default URL. */
 export const OFFICIAL_STORE_LOGO_URL = "/images/orva-logo.png";
 
@@ -108,6 +119,9 @@ export interface AdminSettingsPayload {
     customerPhone?: string;
     language?: "ar" | "fr" | "en";
     languageMode?: "fixed" | "device";
+    themeTemplate?: StoreThemeTemplateId;
+    spreeTheme?: Partial<StorefrontSpreeThemeConfig>;
+    codFormConfig?: Partial<CodFormCustomizationConfig>;
   };
   redex?: {
     enabled?: boolean;
@@ -134,6 +148,10 @@ export interface AdminSettingsPayload {
     webpQuality?: number;
     bridgeSecret?: string;
   };
+  whatsapp?: Partial<WhatsAppSettingsConfig>;
+  upsell?: Partial<UpsellSettingsConfig>;
+  appsExtensions?: Partial<AppsExtensionsConfig>;
+  imageStudio?: Partial<ImageStudioProviderConfig>;
   action?: string;
   integration?: string;
   field?: string;
@@ -193,6 +211,9 @@ export interface AdminSettingsRecord {
     customerPhone: string;
     language: "ar" | "fr" | "en";
     languageMode: "fixed" | "device";
+    themeTemplate: StoreThemeTemplateId;
+    spreeTheme: StorefrontSpreeThemeConfig;
+    codFormConfig: CodFormCustomizationConfig;
   };
   geminiAi: {
     enabled: boolean;
@@ -213,6 +234,10 @@ export interface AdminSettingsRecord {
     teamId: string;
   };
   media: MediaSettingsRecord;
+  whatsapp: WhatsAppSettingsConfig;
+  upsell: UpsellSettingsConfig;
+  appsExtensions: AppsExtensionsConfig;
+  imageStudio: ImageStudioProviderConfig;
   updatedAt: string;
 }
 
@@ -274,6 +299,9 @@ export const fallbackSettingsStore: AdminSettingsRecord = {
     customerPhone: "0798282495",
     language: "ar",
     languageMode: "fixed",
+    themeTemplate: "orva_classic",
+    spreeTheme: { ...DEFAULT_SPREE_THEME_CONFIG },
+    codFormConfig: { ...DEFAULT_COD_FORM_CONFIG },
   },
   geminiAi: {
     enabled: true,
@@ -297,6 +325,22 @@ export const fallbackSettingsStore: AdminSettingsRecord = {
     maxUploadSizeMb: MEDIA_DEFAULT_UPLOAD_MB,
     webpCompressionEnabled: true,
     webpQuality: 0.85,
+  },
+  whatsapp: {
+    ...DEFAULT_WHATSAPP_SETTINGS,
+    templates: { ...DEFAULT_WHATSAPP_SETTINGS.templates },
+  },
+  upsell: { ...DEFAULT_UPSELL_SETTINGS },
+  appsExtensions: {
+    ...DEFAULT_APPS_EXTENSIONS_CONFIG,
+    extraMetaPixels: [...DEFAULT_APPS_EXTENSIONS_CONFIG.extraMetaPixels],
+    extraTikTokPixels: [...DEFAULT_APPS_EXTENSIONS_CONFIG.extraTikTokPixels],
+  },
+  imageStudio: {
+    ...DEFAULT_IMAGE_STUDIO_CONFIG,
+    cloudflare: { ...DEFAULT_IMAGE_STUDIO_CONFIG.cloudflare },
+    openaiCompatible: { ...DEFAULT_IMAGE_STUDIO_CONFIG.openaiCompatible },
+    gemini: { ...DEFAULT_IMAGE_STUDIO_CONFIG.gemini },
   },
   updatedAt: new Date().toISOString(),
 };
@@ -339,6 +383,26 @@ export function sanitizeSettingsForClient(record: AdminSettingsRecord): AdminSet
     record.vercelAnalytics.token,
     record.vercelAnalytics.hasToken,
     record.vercelAnalytics.tokenMask,
+  );
+  const waMeta = resolveSanitizedFlagAndMask(
+    record.whatsapp.cloudAccessToken,
+    record.whatsapp.hasCloudAccessToken,
+    record.whatsapp.cloudAccessTokenMask,
+  );
+  const appsWebhookMeta = resolveSanitizedFlagAndMask(
+    record.appsExtensions.outgoingWebhookSecret,
+    record.appsExtensions.hasOutgoingWebhookSecret,
+    record.appsExtensions.outgoingWebhookSecretMask,
+  );
+  const cfImageMeta = resolveSanitizedFlagAndMask(
+    record.imageStudio.cloudflare.apiToken,
+    record.imageStudio.cloudflare.hasApiToken,
+    record.imageStudio.cloudflare.apiTokenMask,
+  );
+  const oaiImageMeta = resolveSanitizedFlagAndMask(
+    record.imageStudio.openaiCompatible.apiKey,
+    record.imageStudio.openaiCompatible.hasApiKey,
+    record.imageStudio.openaiCompatible.apiKeyMask,
   );
   const yalidineMeta = resolveSanitizedFlagAndMask(
     record.couriers.yalidine.apiToken,
@@ -406,6 +470,38 @@ export function sanitizeSettingsForClient(record: AdminSettingsRecord): AdminSet
       token: "",
       hasToken: vercelMeta.hasSecret,
       tokenMask: vercelMeta.mask,
+    },
+    whatsapp: {
+      ...record.whatsapp,
+      templates: { ...record.whatsapp.templates },
+      cloudAccessToken: "",
+      hasCloudAccessToken: waMeta.hasSecret,
+      cloudAccessTokenMask: waMeta.mask,
+    },
+    upsell: { ...record.upsell },
+    appsExtensions: {
+      ...record.appsExtensions,
+      extraMetaPixels: [...record.appsExtensions.extraMetaPixels],
+      extraTikTokPixels: [...record.appsExtensions.extraTikTokPixels],
+      outgoingWebhookSecret: "",
+      hasOutgoingWebhookSecret: appsWebhookMeta.hasSecret,
+      outgoingWebhookSecretMask: appsWebhookMeta.mask,
+    },
+    imageStudio: {
+      activeProvider: record.imageStudio.activeProvider,
+      cloudflare: {
+        ...record.imageStudio.cloudflare,
+        apiToken: "",
+        hasApiToken: cfImageMeta.hasSecret,
+        apiTokenMask: cfImageMeta.mask,
+      },
+      openaiCompatible: {
+        ...record.imageStudio.openaiCompatible,
+        apiKey: "",
+        hasApiKey: oaiImageMeta.hasSecret,
+        apiKeyMask: oaiImageMeta.mask,
+      },
+      gemini: { ...record.imageStudio.gemini },
     },
   };
 

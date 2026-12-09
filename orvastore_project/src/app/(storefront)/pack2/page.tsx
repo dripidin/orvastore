@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 
 import { ProductLanding, productMetadata } from "@/components/storefront/catalog/product-landing";
-import { getPublishedProductBySlug } from "@/lib/catalog/server";
+import { getPublishedProductBySlug, listPublishedProducts } from "@/lib/catalog/server";
+import { getCachedPublicSettingsSnapshot } from "@/lib/settings/server";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,11 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /** Legacy URL kept for ads and links: content comes from the admin catalog (slug "pack2"). */
 export default async function Pack2Page() {
-  const product = await getPublishedProductBySlug(SLUG);
+  const [product] = await Promise.all([
+    getPublishedProductBySlug(SLUG),
+    listPublishedProducts(),
+    getCachedPublicSettingsSnapshot(),
+  ]);
   if (!product) notFound();
   return <ProductLanding product={product} />;
 }

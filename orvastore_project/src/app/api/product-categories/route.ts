@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
 import { adminCreateCategory, adminListCategories } from "@/lib/categories/server";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 
 export const dynamic = "force-dynamic";
 
@@ -24,8 +25,9 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error) {
+    console.error("[API /api/product-categories] GET error:", error);
     return NextResponse.json(
-      { success: false, error: error instanceof Error ? error.message : "تعذر جلب التصنيفات" },
+      { success: false, error: safePublicErrorMessage(error, "تعذر جلب التصنيفات") },
       { status: 500 },
     );
   }
@@ -60,8 +62,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, data: created });
   } catch (error) {
+    console.error("[API /api/product-categories] POST error:", error);
     return NextResponse.json(
-      { success: false, error: error instanceof Error ? error.message : "تعذر حفظ التصنيف" },
+      { success: false, error: safePublicErrorMessage(error, "تعذر حفظ التصنيف") },
       { status: 400 },
     );
   }

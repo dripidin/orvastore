@@ -5,6 +5,7 @@ import { adminListProducts } from "@/lib/catalog/server";
 import { CURATED_CATEGORY_ICONS, normalizeCategoryIconName } from "@/lib/categories/icon-registry";
 import { adminListCategories } from "@/lib/categories/server";
 import type { AiCategoryPlan } from "@/lib/categories/types";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 import { getAdminSettingsInternal } from "@/lib/settings/server";
 
 export const dynamic = "force-dynamic";
@@ -112,7 +113,7 @@ export async function POST(request: NextRequest) {
       error?: { message?: string };
     };
     if (!response.ok) {
-      throw new Error(json.error?.message || `Gemini returned HTTP ${response.status}`);
+      throw new Error(json.error?.message ?? `Gemini returned HTTP ${response.status}`);
     }
 
     const raw = json.candidates?.[0]?.content?.parts
@@ -147,7 +148,7 @@ export async function POST(request: NextRequest) {
       success: true,
       data: {
         summary:
-          parsed.summary ||
+          parsed.summary ??
           `تم تحليل ${targetProducts.length} منتج واقتراح ${normalizedCategories.length} تصنيفات رئيسية.`,
         categories: normalizedCategories,
         assignments: parsed.assignments,
@@ -155,8 +156,9 @@ export async function POST(request: NextRequest) {
       } satisfies AiCategoryPlan,
     });
   } catch (error) {
+    console.error("[API /api/product-categories/suggest] POST error:", error);
     return NextResponse.json(
-      { success: false, error: error instanceof Error ? error.message : "تعذر إعداد مخطط التصنيفات" },
+      { success: false, error: safePublicErrorMessage(error, "تعذر إعداد مخطط التصنيفات") },
       { status: 502 },
     );
   }

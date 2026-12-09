@@ -1,22 +1,58 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { verifyAdminSession } from "@/lib/auth/admin-auth";
+import { buildDeterministicVideoGrowthBrief } from "@/lib/ai/growth-brief-generator";
+import { verifyAdminSessionOrLocalDevDemo } from "@/lib/auth/admin-auth";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 import { getAdminSettingsInternal } from "@/lib/settings/server";
 
 export const dynamic = "force-dynamic";
 type GeneratedCopy = { title: string; subtitle: string; description: string; highlights: string[] };
 
 export async function POST(request: NextRequest) {
-  if (!(await verifyAdminSession(request)))
+  if (!(await verifyAdminSessionOrLocalDevDemo(request)))
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
   try {
+    let body: {
+      mode?: "product_copy" | "video_growth_brief";
+      brief?: string;
+      images?: string[];
+      productName?: string;
+      subtitle?: string;
+      priceDzd?: number;
+      freeShippingBadge?: string | null;
+      highlights?: string[];
+    };
+    try {
+      body = (await request.json()) as typeof body;
+    } catch {
+      return NextResponse.json({ success: false, error: "صيغة بيانات الطلب غير صالحة." }, { status: 400 });
+    }
+
+    if (body.mode === "video_growth_brief") {
+      const candidateName = body.productName?.trim();
+      const candidateBrief = body.brief?.trim();
+      let resolvedProductName = "منتج ORVA";
+      if (candidateName) {
+        resolvedProductName = candidateName;
+      } else if (candidateBrief) {
+        resolvedProductName = candidateBrief;
+      }
+      const generatedBrief = buildDeterministicVideoGrowthBrief({
+        productName: resolvedProductName,
+        subtitle: body.subtitle,
+        priceDzd: body.priceDzd,
+        freeShippingBadge: body.freeShippingBadge,
+        highlights: body.highlights,
+      });
+      return NextResponse.json({ success: true, mode: "video_growth_brief", growthBrief: generatedBrief });
+    }
+
     const settings = await getAdminSettingsInternal();
     if (!settings.geminiAi.enabled || !settings.geminiAi.apiKey)
       return NextResponse.json(
         { success: false, error: "فعّل Orva Agent AI وأضف مفتاح Gemini من الإعدادات أولاً." },
         { status: 424 },
       );
-    const body = (await request.json()) as { brief?: string; images?: string[] };
     const brief = (body.brief ?? "").trim();
     if (!brief)
       return NextResponse.json({ success: false, error: "اكتب وصفاً مختصراً للمنتج قبل التوليد." }, { status: 400 });
@@ -80,7 +116,7 @@ export async function POST(request: NextRequest) {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
       error?: { message?: string };
     };
-    if (!response.ok) throw new Error(result.error?.message || `Gemini returned HTTP ${response.status}`);
+    if (!response.ok) throw new Error(result.error?.message ?? `Gemini returned HTTP ${response.status}`);
     const raw = result.candidates?.[0]?.content?.parts
       ?.map((p) => p.text ?? "")
       .join("")
@@ -91,8 +127,9 @@ export async function POST(request: NextRequest) {
       throw new Error("البيانات المولّدة غير مكتملة.");
     return NextResponse.json({ success: true, data: generated });
   } catch (error) {
+    console.error("[API /api/store-products/generate-copy] Error:", error);
     return NextResponse.json(
-      { success: false, error: error instanceof Error ? error.message : "تعذر توليد بيانات المنتج" },
+      { success: false, error: safePublicErrorMessage(error, "تعذر توليد بيانات المنتج") },
       { status: 502 },
     );
   }

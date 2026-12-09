@@ -1,6 +1,6 @@
 /**
  * ORVA Store — Phase 7C Product Page Layout Contracts & Types
- * 
+ *
  * Defines the schema for storefront product-page visual configurations,
  * section ordering for Desktop vs Mobile, visibility toggles, and mock layout persistence.
  */
@@ -12,8 +12,54 @@ export type ProductPageSectionId =
   | "orderForm"
   | "description"
   | "features"
+  | "specs"
+  | "promoBanner"
   | "benefits"
+  | "reviews"
+  | "faq"
   | "relatedProducts";
+
+export type LandingRichBlockType =
+  | "banner"
+  | "benefit_highlight"
+  | "countdown"
+  | "hero_offer"
+  | "before_after"
+  | "comparison_table"
+  | "how_it_works"
+  | "trust_guarantee"
+  | "stock_scarcity"
+  | "studio_showcase";
+
+export interface LandingRichBlock {
+  id: string;
+  type: LandingRichBlockType;
+  titleAr: string;
+  bodyAr?: string;
+  imageUrl?: string;
+  badgeAr?: string;
+  ctaLabelAr?: string;
+  items?: string[];
+  beforeLabelAr?: string;
+  afterLabelAr?: string;
+  beforePoints?: string[];
+  afterPoints?: string[];
+}
+
+export interface ProductReviewItem {
+  id: string;
+  author: string;
+  wilaya?: string;
+  rating: number;
+  comment: string;
+  verified?: boolean;
+}
+
+export interface ProductFaqItem {
+  id: string;
+  question: string;
+  answer: string;
+}
 
 export interface SectionDescriptor {
   id: ProductPageSectionId;
@@ -67,9 +113,37 @@ export const ALL_LAYOUT_SECTIONS: readonly SectionDescriptor[] = [
     defaultVisible: true,
   },
   {
+    id: "specs",
+    labelAr: "جدول المواصفات المخصّص",
+    descriptionAr: "عرض الحقول والخصائص الفنية للمنتج في جدول مرتب",
+    isEssential: false,
+    defaultVisible: true,
+  },
+  {
+    id: "promoBanner",
+    labelAr: "بلوكات العرض وصور الهبوط الوصفية",
+    descriptionAr: "إدراج صور بانر إعلانية طويلة أو عدّاد ندرة العرض داخل الصفحة",
+    isEssential: false,
+    defaultVisible: true,
+  },
+  {
     id: "benefits",
     labelAr: "بطاقات الضمان ومزايا الشراء",
     descriptionAr: "حق المعاينة قبل الدفع، التوصيل السريع والدفع عند الاستلام",
+    isEssential: false,
+    defaultVisible: true,
+  },
+  {
+    id: "reviews",
+    labelAr: "آراء وتقييمات الزبائن",
+    descriptionAr: "شهادات العملاء الموثوقة لكل منتج",
+    isEssential: false,
+    defaultVisible: true,
+  },
+  {
+    id: "faq",
+    labelAr: "الأسئلة الشائعة للمنتج",
+    descriptionAr: "إجابات سريعة حول الاستخدام والضمان والتوصيل",
     isEssential: false,
     defaultVisible: true,
   },
@@ -84,9 +158,12 @@ export const ALL_LAYOUT_SECTIONS: readonly SectionDescriptor[] = [
 
 export type DesktopLayoutMode = "stacked" | "split";
 
+export type ProductPageTemplateStyle = "cod_landing" | "storefront_classic";
+
 export interface ProductPageLayoutConfig {
   layoutVersion: number;
   productId: string; // Specific product ID or "global_default"
+  templateStyle?: ProductPageTemplateStyle;
   desktopLayoutMode: DesktopLayoutMode; // "split" = gallery and form side-by-side on desktop
   desktopSectionOrder: ProductPageSectionId[];
   mobileSectionOrder: ProductPageSectionId[];
@@ -94,6 +171,15 @@ export interface ProductPageLayoutConfig {
   showDescription: boolean;
   showFeatures: boolean;
   showBenefits: boolean;
+  showSpecs?: boolean;
+  showPromoBanner?: boolean;
+  showReviews?: boolean;
+  showFaq?: boolean;
+  galleryStudioBackground?: "default" | "pure_white";
+  landingBlocks?: LandingRichBlock[];
+  reviews?: ProductReviewItem[];
+  faqItems?: ProductFaqItem[];
+  promoCountdownTextAr?: string;
   updatedAt: string;
 }
 
@@ -102,9 +188,13 @@ export const DEFAULT_DESKTOP_SECTION_ORDER: ProductPageSectionId[] = [
   "orderForm",
   "title",
   "subtitle",
+  "specs",
+  "promoBanner",
   "description",
   "features",
   "benefits",
+  "reviews",
+  "faq",
   "relatedProducts",
 ];
 
@@ -114,15 +204,20 @@ export const DEFAULT_MOBILE_SECTION_ORDER: ProductPageSectionId[] = [
   "gallery",
   "orderForm",
   "features",
+  "specs",
+  "promoBanner",
   "description",
   "benefits",
+  "reviews",
+  "faq",
   "relatedProducts",
 ];
 
-export function createDefaultLayoutConfig(productId: string = "global_default"): ProductPageLayoutConfig {
+export function createDefaultLayoutConfig(productId = "global_default"): ProductPageLayoutConfig {
   return {
-    layoutVersion: 1,
+    layoutVersion: 2,
     productId,
+    templateStyle: "cod_landing",
     desktopLayoutMode: "split",
     desktopSectionOrder: [...DEFAULT_DESKTOP_SECTION_ORDER],
     mobileSectionOrder: [...DEFAULT_MOBILE_SECTION_ORDER],
@@ -130,7 +225,126 @@ export function createDefaultLayoutConfig(productId: string = "global_default"):
     showDescription: true,
     showFeatures: true,
     showBenefits: true,
+    showSpecs: true,
+    showPromoBanner: true,
+    showReviews: true,
+    showFaq: true,
+    galleryStudioBackground: "default",
+    landingBlocks: [],
+    reviews: [],
+    faqItems: [],
     updatedAt: new Date().toISOString(),
+  };
+}
+
+const VALID_BLOCK_TYPES = new Set<LandingRichBlockType>([
+  "banner",
+  "benefit_highlight",
+  "countdown",
+  "hero_offer",
+  "before_after",
+  "comparison_table",
+  "how_it_works",
+  "trust_guarantee",
+  "stock_scarcity",
+  "studio_showcase",
+]);
+
+function sanitizeBlockList(raw: unknown): LandingRichBlock[] {
+  if (!Array.isArray(raw)) return [];
+  const cleaned: LandingRichBlock[] = [];
+  for (let i = 0; i < Math.min(raw.length, 14); i += 1) {
+    const item = raw[i];
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const rawType = typeof rec.type === "string" ? rec.type.trim() : "banner";
+    const blockType: LandingRichBlockType = VALID_BLOCK_TYPES.has(rawType as LandingRichBlockType)
+      ? (rawType as LandingRichBlockType)
+      : "banner";
+    const titleAr = String(rec.titleAr ?? "")
+      .replace(/[<>]/g, "")
+      .trim()
+      .slice(0, 140);
+    if (!titleAr) continue;
+    const bodyAr = typeof rec.bodyAr === "string" ? rec.bodyAr.replace(/[<>]/g, "").trim().slice(0, 800) : undefined;
+    const badgeAr = typeof rec.badgeAr === "string" ? rec.badgeAr.replace(/[<>]/g, "").trim().slice(0, 60) : undefined;
+    const ctaLabelAr =
+      typeof rec.ctaLabelAr === "string" ? rec.ctaLabelAr.replace(/[<>]/g, "").trim().slice(0, 50) : undefined;
+    const imageUrlRaw = typeof rec.imageUrl === "string" ? rec.imageUrl.trim() : "";
+    const imageUrl =
+      imageUrlRaw.startsWith("/") || imageUrlRaw.startsWith("https://") || imageUrlRaw.startsWith("data:image/")
+        ? imageUrlRaw.slice(0, 4000)
+        : undefined;
+    const cleanStringArray = (val: unknown) =>
+      Array.isArray(val)
+        ? val
+            .map((v) =>
+              String(v ?? "")
+                .replace(/[<>]/g, "")
+                .trim()
+                .slice(0, 140),
+            )
+            .filter(Boolean)
+            .slice(0, 8)
+        : undefined;
+
+    cleaned.push({
+      id: typeof rec.id === "string" && rec.id.trim() ? rec.id.trim().slice(0, 48) : `blk_${i + 1}`,
+      type: blockType,
+      titleAr,
+      ...(bodyAr ? { bodyAr } : {}),
+      ...(badgeAr ? { badgeAr } : {}),
+      ...(ctaLabelAr ? { ctaLabelAr } : {}),
+      ...(imageUrl ? { imageUrl } : {}),
+      ...(Array.isArray(rec.items) ? { items: cleanStringArray(rec.items) } : {}),
+      ...(typeof rec.beforeLabelAr === "string"
+        ? { beforeLabelAr: rec.beforeLabelAr.replace(/[<>]/g, "").trim().slice(0, 60) }
+        : {}),
+      ...(typeof rec.afterLabelAr === "string"
+        ? { afterLabelAr: rec.afterLabelAr.replace(/[<>]/g, "").trim().slice(0, 60) }
+        : {}),
+      ...(Array.isArray(rec.beforePoints) ? { beforePoints: cleanStringArray(rec.beforePoints) } : {}),
+      ...(Array.isArray(rec.afterPoints) ? { afterPoints: cleanStringArray(rec.afterPoints) } : {}),
+    });
+  }
+  return cleaned;
+}
+
+/** Upgrades legacy v1 layout configs seamlessly while preserving custom ordering & visibility. */
+export function normalizeProductPageLayout(
+  raw: ProductPageLayoutConfig | null | undefined,
+  productId = "global_default",
+): ProductPageLayoutConfig {
+  const base = createDefaultLayoutConfig(productId);
+  if (!raw || typeof raw !== "object") return base;
+  const mergeOrder = (existing: unknown, defaults: ProductPageSectionId[]): ProductPageSectionId[] => {
+    const validSet = new Set<ProductPageSectionId>(defaults);
+    const cleaned = Array.isArray(existing)
+      ? existing.filter(
+          (s): s is ProductPageSectionId => typeof s === "string" && validSet.has(s as ProductPageSectionId),
+        )
+      : [];
+    const seen = new Set(cleaned);
+    for (const d of defaults) {
+      if (!seen.has(d)) cleaned.push(d);
+    }
+    return cleaned;
+  };
+  return {
+    ...base,
+    ...raw,
+    layoutVersion: Math.max(2, Number(raw.layoutVersion) || 2),
+    templateStyle: raw.templateStyle === "storefront_classic" ? "storefront_classic" : "cod_landing",
+    desktopSectionOrder: mergeOrder(raw.desktopSectionOrder, DEFAULT_DESKTOP_SECTION_ORDER),
+    mobileSectionOrder: mergeOrder(raw.mobileSectionOrder, DEFAULT_MOBILE_SECTION_ORDER),
+    showSpecs: raw.showSpecs !== false,
+    showPromoBanner: raw.showPromoBanner !== false,
+    showReviews: raw.showReviews !== false,
+    showFaq: raw.showFaq !== false,
+    galleryStudioBackground: raw.galleryStudioBackground === "pure_white" ? "pure_white" : "default",
+    landingBlocks: sanitizeBlockList(raw.landingBlocks),
+    reviews: Array.isArray(raw.reviews) ? raw.reviews.slice(0, 20) : [],
+    faqItems: Array.isArray(raw.faqItems) ? raw.faqItems.slice(0, 20) : [],
   };
 }
 

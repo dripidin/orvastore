@@ -31,11 +31,7 @@ interface RequestRunContext {
   discrepancySamples?: Array<Record<string, unknown>>;
 }
 
-export async function POST(request: NextRequest) {
-  if (!(await verifyAdminSession(request))) {
-    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-  }
-
+export async function runReconciliationAiSummaryPost(request: NextRequest) {
   const body = (await request.json().catch(() => ({}))) as {
     courierId?: string;
     message?: string;
@@ -258,4 +254,11 @@ export async function POST(request: NextRequest) {
     usedFallback: true,
     aiWarning: formatGeminiUserErrorMessage(aiRes.errorCode, aiRes.apiError),
   });
+}
+
+export async function POST(request: NextRequest) {
+  if (!(await verifyAdminSession(request))) {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
+  return runReconciliationAiSummaryPost(request);
 }

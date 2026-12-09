@@ -23,16 +23,13 @@ import {
   loadAllStoreOrdersForReconciliation,
   runMultiCourierReconciliation,
 } from "@/lib/reconciliation/reconciliation-engine";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 
 export const dynamic = "force-dynamic";
 
 const MAX_UPLOAD_FILES = 20;
 
-export async function GET(request: NextRequest) {
-  if (!(await verifyAdminSession(request))) {
-    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-  }
-
+export async function runReconciliationGet() {
   const couriers = await listCourierConfigsPublic();
   let dbHistory: any[] = [];
   if (isDatabaseConfigured()) {
@@ -64,11 +61,14 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+export async function GET(request: NextRequest) {
   if (!(await verifyAdminSession(request))) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
   }
+  return runReconciliationGet();
+}
 
+export async function runReconciliationPost(request: NextRequest) {
   try {
     const contentType = request.headers.get("content-type") || "";
 
@@ -191,7 +191,7 @@ export async function POST(request: NextRequest) {
 
       if (cfg?.family === "ecotrack" || cid === "redex") {
         const client = new EcoTrackClient({
-          courierId: cfg?.id || cid,
+          courierId: cfg?.id ?? cid,
           baseUrl: cfg?.baseUrl,
           token: cfg?.apiToken,
         });
@@ -202,7 +202,7 @@ export async function POST(request: NextRequest) {
         });
         if (!res.success) {
           return NextResponse.json(
-            { success: false, error: res.error || `تعذر سحب الطلبيات من ${cfg?.nameAr || cid}` },
+            { success: false, error: res.error ?? `تعذر سحب الطلبيات من ${cfg?.nameAr ?? cid}` },
             { status: 502 },
           );
         }
@@ -212,7 +212,7 @@ export async function POST(request: NextRequest) {
           return {
             rowIndex: idx + 1,
             courierId: cid,
-            courierName: cfg?.nameAr || cfg?.name || cid,
+            courierName: cfg?.nameAr ?? cfg?.name ?? cid,
             sourceFileName: `API:${cid}`,
             trackingCode: o.tracking.toUpperCase(),
             reference: o.reference || "",
@@ -270,7 +270,7 @@ export async function POST(request: NextRequest) {
               extRows.push({
                 rowIndex: extRows.length + 1,
                 courierId: cid,
-                courierName: cfg?.nameAr || cfg?.name || cid,
+                courierName: cfg?.nameAr ?? cfg?.name ?? cid,
                 sourceFileName: `API:${cid}:status`,
                 trackingCode: code.toUpperCase(),
                 reference: ord.id,
@@ -312,7 +312,7 @@ export async function POST(request: NextRequest) {
             return {
               rowIndex: idx + 1,
               courierId: cid,
-              courierName: cfg?.nameAr || provider.name,
+              courierName: cfg?.nameAr ?? provider.name,
               sourceFileName: `API:${cid}`,
               trackingCode: o.tracking.toUpperCase(),
               reference: o.reference || "",
@@ -345,7 +345,7 @@ export async function POST(request: NextRequest) {
 
       batches.push({
         courierId: cid,
-        courierName: cfg?.nameAr || cfg?.name || provider.name,
+        courierName: cfg?.nameAr ?? cfg?.name ?? provider.name,
         sourceType: "api",
         rows: extRows,
       });
@@ -365,9 +365,17 @@ export async function POST(request: NextRequest) {
       statusHealedCount: healSummary.statusHealedCount,
     });
   } catch (err: any) {
+    console.error("[API /api/reconciliation] POST error:", err);
     return NextResponse.json(
-      { success: false, error: err?.message || "حدث خطأ أثناء معالجة المطابقة" },
+      { success: false, error: safePublicErrorMessage(err, "حدث خطأ أثناء معالجة المطابقة") },
       { status: 500 },
     );
   }
+}
+
+export async function POST(request: NextRequest) {
+  if (!(await verifyAdminSession(request))) {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
+  return runReconciliationPost(request);
 }

@@ -1,22 +1,35 @@
 "use client";
 
 import * as React from "react";
-import { LayoutGrid } from "lucide-react";
+
+import { LayoutGrid, Search, Truck } from "lucide-react";
 
 import { CategoryIcon } from "@/components/categories/category-icon";
 import { ProductGrid } from "@/components/storefront/catalog/product-card";
-import type { CategoryRecord } from "@/lib/categories/types";
 import type { StoreProduct } from "@/lib/catalog/types";
+import type { CategoryRecord } from "@/lib/categories/types";
+import type { StorefrontSpreeThemeConfig, StoreThemeTemplateId } from "@/lib/settings/storefront-theme";
 
 export function ShopCatalogClient({
   products,
   categories,
+  initialQuery = "",
+  themeTemplate = "orva_classic",
+  spreeTheme,
 }: {
   products: StoreProduct[];
   categories: CategoryRecord[];
+  initialQuery?: string;
+  themeTemplate?: StoreThemeTemplateId;
+  spreeTheme?: StorefrontSpreeThemeConfig;
 }) {
   const [selectedRootId, setSelectedRootId] = React.useState<string>("all");
   const [selectedChildId, setSelectedChildId] = React.useState<string>("all");
+  const [searchQuery, setSearchQuery] = React.useState<string>(initialQuery);
+  const [freeShippingOnly, setFreeShippingOnly] = React.useState<boolean>(false);
+  const [sortOrder, setSortOrder] = React.useState<"featured" | "price_asc" | "price_desc">("featured");
+
+  const showFilterBar = themeTemplate === "storefront_spree" ? (spreeTheme?.enableShopFilters ?? true) : true;
 
   const roots = React.useMemo(() => {
     const usedIds = new Set(products.map((p) => p.categoryId).filter(Boolean));
@@ -34,19 +47,87 @@ export function ShopCatalogClient({
   }, [categories, products, selectedRootId]);
 
   const filteredProducts = React.useMemo(() => {
-    if (selectedRootId === "all") return products;
-    if (selectedChildId !== "all") {
-      return products.filter((p) => p.categoryId === selectedChildId);
+    let list = products;
+    if (selectedRootId !== "all") {
+      if (selectedChildId !== "all") {
+        list = list.filter((p) => p.categoryId === selectedChildId);
+      } else {
+        const validIds = new Set<string>([selectedRootId]);
+        for (const c of categories) {
+          if (c.parent_id === selectedRootId) validIds.add(c.id);
+        }
+        list = list.filter((p) => p.categoryId && validIds.has(p.categoryId));
+      }
     }
-    const validIds = new Set<string>([selectedRootId]);
-    for (const c of categories) {
-      if (c.parent_id === selectedRootId) validIds.add(c.id);
+
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (p) =>
+          p.title.toLowerCase().includes(q) || p.subtitle.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q),
+      );
     }
-    return products.filter((p) => p.categoryId && validIds.has(p.categoryId));
-  }, [products, categories, selectedRootId, selectedChildId]);
+
+    if (freeShippingOnly) {
+      list = list.filter((p) => Boolean(p.shippingPolicy && p.shippingPolicy.mode !== "standard"));
+    }
+
+    if (sortOrder === "price_asc") {
+      return [...list].sort((a, b) => a.priceDzd - b.priceDzd);
+    }
+    if (sortOrder === "price_desc") {
+      return [...list].sort((a, b) => b.priceDzd - a.priceDzd);
+    }
+    return list;
+  }, [products, categories, selectedRootId, selectedChildId, searchQuery, freeShippingOnly, sortOrder]);
 
   return (
     <div className="space-y-6">
+      {showFilterBar && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs"
+          dir="rtl"
+        >
+          <div className="relative min-w-[220px] flex-1 sm:max-w-sm">
+            <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="ابحث بالاسم أو الكود..."
+              aria-label="تصفية المنتجات"
+              className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 pr-9 pl-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:bg-white focus:outline-hidden"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              aria-pressed={freeShippingOnly}
+              onClick={() => setFreeShippingOnly((prev) => !prev)}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 font-bold text-xs transition ${
+                freeShippingOnly
+                  ? "border-emerald-600 bg-emerald-600 text-white"
+                  : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-white"
+              }`}
+            >
+              <Truck className="size-3.5" aria-hidden="true" />
+              <span>توصيل مجاني فقط</span>
+            </button>
+
+            <select
+              value={sortOrder}
+              onChange={(e) => setSortOrder(e.target.value as "featured" | "price_asc" | "price_desc")}
+              aria-label="ترتيب المنتجات"
+              className="h-8 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-800 focus:border-amber-500 focus:outline-hidden"
+            >
+              <option value="featured">الترتيب الافتراضي</option>
+              <option value="price_asc">الأقل سعراً</option>
+              <option value="price_desc">الأعلى سعراً</option>
+            </select>
+          </div>
+        </div>
+      )}
       {roots.length > 0 && (
         <div className="space-y-3" dir="rtl">
           <div className="flex flex-wrap items-center gap-2">
@@ -130,7 +211,7 @@ export function ShopCatalogClient({
         </div>
       )}
 
-      <ProductGrid products={filteredProducts} />
+      <ProductGrid products={filteredProducts} themeTemplate={themeTemplate} spreeTheme={spreeTheme} />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import dynamicImport from "next/dynamic";
 import Link from "next/link";
 
 import {
@@ -14,12 +15,17 @@ import {
 import type { Metadata } from "next";
 
 import { ProductGrid } from "@/components/storefront/catalog/product-card";
+import { SpreeHeroSection } from "@/components/storefront/catalog/spree-theme-primitives";
 import { CrownPartnerSection } from "@/components/storefront/home/crown-partner-section";
 import { ProductRequestForm } from "@/components/storefront/home/product-request-form";
-import WaveMesh from "@/components/ui/wave-mesh";
 import { listPublishedProducts } from "@/lib/catalog/server";
 import { safeJsonForScript } from "@/lib/security/html-csv-sanitize";
 import { buildStorefrontHomeJsonLd, ORVA_CANONICAL_ORIGIN } from "@/lib/seo/storefront-schema";
+import { getCachedPublicSettingsSnapshot } from "@/lib/settings/server";
+
+const WaveMesh = dynamicImport(() => import("@/components/ui/wave-mesh"), {
+  loading: () => <div className="h-full w-full" aria-hidden="true" />,
+});
 
 export const dynamic = "force-dynamic";
 
@@ -42,9 +48,63 @@ export const metadata: Metadata = {
 };
 
 export default async function StorefrontHomePage() {
-  const products = await listPublishedProducts();
+  const [products, settings] = await Promise.all([listPublishedProducts(), getCachedPublicSettingsSnapshot()]);
   const bestSeller = products.find((p) => p.stockQuantity > 0) ?? products[0];
   const jsonLd = buildStorefrontHomeJsonLd(products);
+  const themeTemplate = settings.store.themeTemplate ?? "orva_classic";
+  const spreeTheme = settings.store.spreeTheme;
+
+  if (themeTemplate === "storefront_spree") {
+    const featuredProducts = products.filter((p) => p.isFeatured);
+    const gridProducts = spreeTheme.showFeaturedSection && featuredProducts.length > 0 ? featuredProducts : products;
+
+    return (
+      <div className="space-y-14 sm:space-y-20" dir="rtl">
+        <script
+          type="application/ld+json"
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: Serializes escaped Schema.org JSON-LD graph via safeJsonForScript
+          dangerouslySetInnerHTML={{ __html: safeJsonForScript(jsonLd) }}
+        />
+        <SpreeHeroSection
+          spreeTheme={spreeTheme}
+          brandName={settings.store.brandName}
+          bestSellerRoute={bestSeller?.route ?? "/shop/"}
+          totalProducts={products.length}
+        />
+
+        <section
+          id="packs-section"
+          aria-labelledby="spree-home-packs-heading"
+          className="mx-auto max-w-7xl px-4 sm:px-6"
+        >
+          <div className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-4">
+            <div>
+              <h2 id="spree-home-packs-heading" className="font-black text-2xl text-slate-950 sm:text-3xl">
+                {spreeTheme.showFeaturedSection && featuredProducts.length > 0
+                  ? "منتجاتنا المميزة المختارة"
+                  : "تشكيلة المتجر الكاملة"}
+              </h2>
+              <p className="mt-1 text-slate-600 text-xs sm:text-sm">
+                اختر المنتج المناسب واطلب مباشرة عبر إستمارة الدفع عند الاستلام.
+              </p>
+            </div>
+            <Link
+              href="/shop/"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 font-bold text-slate-900 text-xs transition hover:bg-slate-100 sm:text-sm"
+            >
+              <span>تصفح كل المنتجات ({products.length})</span>
+              <ArrowLeft className="size-4" aria-hidden="true" />
+            </Link>
+          </div>
+
+          <ProductGrid products={gridProducts} themeTemplate="storefront_spree" spreeTheme={spreeTheme} />
+        </section>
+
+        <ProductRequestForm />
+        <CrownPartnerSection />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-16 sm:space-y-24">

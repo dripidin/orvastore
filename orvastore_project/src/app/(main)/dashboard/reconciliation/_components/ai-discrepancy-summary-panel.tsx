@@ -32,6 +32,8 @@ import type { CodAccountingReport } from "@/lib/analytics/accounting-report";
 import { orvaFetch } from "@/lib/orva-api";
 import type { ReconciliationRunSummary } from "@/lib/reconciliation/reconciliation-engine";
 import { cn } from "@/lib/utils";
+import { workspaceReconciliationAiSummaryUrl } from "@/lib/workspace/workspace-api";
+import { useWorkspaceAudience } from "@/lib/workspace/workspace-audience";
 
 interface AiDiscrepancySummaryPanelProps {
   couriers: Array<{ id: string; name: string }>;
@@ -118,6 +120,7 @@ async function readAttachmentAsDataUrl(att: PromptBoxAttachment): Promise<ReconC
 }
 
 export function AiDiscrepancySummaryPanel({ couriers, accounting, runResult }: AiDiscrepancySummaryPanelProps) {
+  const audience = useWorkspaceAudience();
   const [scope, setScope] = React.useState("all");
   const [messages, setMessages] = React.useState<ReconChatMessage[]>([]);
   const [input, setInput] = React.useState("");
@@ -254,7 +257,7 @@ export function AiDiscrepancySummaryPanel({ couriers, accounting, runResult }: A
     abortControllerRef.current = controller;
     setLoading(true);
     try {
-      const res = await orvaFetch("/api/reconciliation/ai-summary", {
+      const res = await orvaFetch(workspaceReconciliationAiSummaryUrl(audience), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

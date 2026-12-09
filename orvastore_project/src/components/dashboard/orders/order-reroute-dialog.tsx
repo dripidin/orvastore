@@ -41,6 +41,7 @@ import communesRawData from "@/data/geoalgeria/communes.json";
 import { calculateWeightSurcharge, DEFAULT_WEIGHT_PRICING, type WeightPricing } from "@/lib/delivery/weight-surcharge";
 import { extractEditableOrderItems, type OrderLineItem, recalculateOrderTotalsWithItems } from "@/lib/order-items";
 import { orvaFetch } from "@/lib/orva-api";
+import { isMemberWorkspace, useWorkspaceAudience } from "@/lib/workspace/workspace-audience";
 import {
   ALGERIA_69_WILAYAS,
   calculateDeliveryTariff,
@@ -76,8 +77,10 @@ export function OrderRerouteDialog({
   open,
   onOpenChange,
   onSuccess,
-  mode = "admin",
+  mode,
 }: OrderRerouteDialogProps) {
+  const audience = useWorkspaceAudience();
+  const resolvedMode = mode ?? (isMemberWorkspace(audience) ? "staff" : "admin");
   if (!order) return null;
 
   return (
@@ -87,7 +90,7 @@ export function OrderRerouteDialog({
       open={open}
       onOpenChange={onOpenChange}
       onSuccess={onSuccess}
-      mode={mode}
+      mode={resolvedMode}
     />
   );
 }

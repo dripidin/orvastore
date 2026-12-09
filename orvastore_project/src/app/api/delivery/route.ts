@@ -2,7 +2,12 @@ import { type NextRequest, NextResponse } from "next/server";
 
 import { rerouteOrderAction } from "@/app/actions/reroute";
 import communesRawData from "@/data/geoalgeria/communes.json";
-import { getVerifiedAdminSession, isLocalDevDemoAdminRequest, verifyAdminSession } from "@/lib/auth/admin-auth";
+import {
+  getVerifiedAdminSession,
+  isLocalDevDemoAdminRequest,
+  verifyAdminSession,
+  verifyAdminSessionOrLocalDevDemo,
+} from "@/lib/auth/admin-auth";
 import { getCourierProviderManager, getRateLimitSnapshot } from "@/lib/couriers";
 import {
   acquirePreCarrierReservation,
@@ -240,8 +245,9 @@ function buildOrderIdPairs(
   return pairs;
 }
 
-const orderMutationLocks: Map<string, Promise<unknown>> = (globalThis as any).__orvaOrderMutationLocks ||
-((globalThis as any).__orvaOrderMutationLocks = new Map());
+const globalOrderLocks = globalThis as { __orvaOrderMutationLocks?: Map<string, Promise<unknown>> };
+globalOrderLocks.__orvaOrderMutationLocks ??= new Map();
+const orderMutationLocks = globalOrderLocks.__orvaOrderMutationLocks;
 
 async function withOrderMutationLock<T>(orderKey: string, task: () => Promise<T>): Promise<T> {
   const key =
@@ -306,7 +312,7 @@ async function resolveOrderCourierContext(
   trackingOrOrderId: string,
   explicitCourierId?: string | null,
 ): Promise<{ courierId: string; orderRow: any | null }> {
-  const cleanCourier = (explicitCourierId || "").trim().toLowerCase();
+  const cleanCourier = (explicitCourierId ?? "").trim().toLowerCase();
   let orderRow: any = null;
   try {
     const clean = trackingOrOrderId.trim();
@@ -493,18 +499,20 @@ async function executeOrderCancellation(orderIdOrTracking: string, reason?: stri
       const cancelRes = await ecotrack.deleteOrder(trackingCode);
       redexCancelled = cancelRes.success;
       if (!cancelRes.success) {
-        redexError = cancelRes.error || null;
+        redexError = cancelRes.error ?? null;
       }
     } catch (courierErr: any) {
       console.warn("[API /api/delivery] Courier cancellation attempt warning:", courierErr);
-      redexError = courierErr?.message || "تعذر إلغاء الطرد في Redex";
+      redexError = courierErr
+        ? safePublicErrorMessage(courierErr, "تعذر إلغاء الطرد في Redex")
+        : "تعذر إلغاء الطرد في Redex";
     }
   }
 
   const cancelEvent = {
     event: "ORDER_CANCELLED",
-    reason: reason || "إلغاء الطلبية من لوحة التحكم (Admin Cancel)",
-    actor: actor || "Admin",
+    reason: reason ?? "إلغاء الطلبية من لوحة التحكم (Admin Cancel)",
+    actor: actor ?? "Admin",
     timestamp_utc: new Date().toISOString(),
     previous_status: previousStatus,
     redex_tracking_code: trackingCode,
@@ -745,7 +753,7 @@ export async function GET(request: NextRequest) {
     if (trackingInfo?.success && trackingInfo.status) {
       const statusCode = String(trackingInfo.status).toLowerCase();
       const mapped = mapCourierStatusRich(trackingInfo.status);
-      const statusLabelAr = trackingInfo.statusAr || ECOTRACK_STATUS_MAP_AR[statusCode]?.label || mapped.labelAr;
+      const statusLabelAr = trackingInfo.statusAr ?? ECOTRACK_STATUS_MAP_AR[statusCode]?.label ?? mapped.labelAr;
 
       let returnFeeDzd: number | undefined;
       if (orderRow?.wilaya_code) {
@@ -856,9 +864,9 @@ export async function GET(request: NextRequest) {
           }
           (fb as any).courier_status = bridgePatch.courier_status;
           (fb as any).courier_status_ar = bridgePatch.courier_status_ar;
-          (fb as any).driver_name = bridgePatch.driver_name || (fb as any).driver_name;
-          (fb as any).driver_phone = bridgePatch.driver_phone || (fb as any).driver_phone;
-          (fb as any).current_station = bridgePatch.current_station || (fb as any).current_station;
+          (fb as any).driver_name = bridgePatch.driver_name ?? (fb as any).driver_name;
+          (fb as any).driver_phone = bridgePatch.driver_phone ?? (fb as any).driver_phone;
+          (fb as any).current_station = bridgePatch.current_station ?? (fb as any).current_station;
           (fb as any).courier_location_stage = bridgePatch.courier_location_stage;
           fallbackUpdated = true;
         }
@@ -905,7 +913,7 @@ export async function GET(request: NextRequest) {
 
     if (!pdfResult.success || !pdfResult.buffer) {
       return NextResponse.json(
-        { success: false, error: pdfResult.error || "Failed to retrieve PDF label from Redex" },
+        { success: false, error: pdfResult.error ?? "Failed to retrieve PDF label from Redex" },
         { status: 502 },
       );
     }
@@ -978,6 +986,9 @@ export async function GET(request: NextRequest) {
 
   // 4. Test Connection with Redex
   if (action === "test_connection") {
+    if (!(await verifyAdminSessionOrLocalDevDemo(request))) {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    }
     const ecotrack = getEcoTrackClient();
     const result = await ecotrack.testConnection();
     return NextResponse.json(result);
@@ -1014,6 +1025,9 @@ export async function GET(request: NextRequest) {
 
   // 9. Platform Data: Get Products List
   if (action === "get_products") {
+    if (!(await verifyAdminSessionOrLocalDevDemo(request))) {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    }
     const page = searchParams.get("page") ? parseInt(searchParams.get("page")!, 10) : 1;
     const ecotrack = getEcoTrackClient();
     const productsResult = await ecotrack.getProducts(page);
@@ -1200,16 +1214,30 @@ export async function GET(request: NextRequest) {
         (fb as any).tracking_code ||
         null;
 
+      const fbAny = fb as Record<string, any>;
+      const fbMeta =
+        fbAny.metadata && typeof fbAny.metadata === "object" && !Array.isArray(fbAny.metadata) ? fbAny.metadata : {};
+      const fbMetaRisk =
+        fbMeta.risk && typeof fbMeta.risk === "object" && !Array.isArray(fbMeta.risk) ? fbMeta.risk : {};
+      const resolvedFbIsSpam = Boolean(
+        fbAny.isSpam === true ||
+          fbAny.is_spam === true ||
+          fbAny.is_spam === 1 ||
+          fbMetaRisk.isSpam === true ||
+          String(fbAny.riskDecision ?? fbAny.risk_decision ?? "").toUpperCase() === "SPAM" ||
+          String(fbAny.riskDecision ?? fbAny.risk_decision ?? "").toUpperCase() === "BLOCK",
+      );
+
       combinedOrders.push({
         orderId: id,
-        storeId: (fb as any).storeId || "orvastore",
+        storeId: fbAny.storeId || "orvastore",
         fullName: fb.customerName || "—",
         phone: fb.customerPhone || "",
         wilaya: formatWilayaLabel(fb.wilayaCode, fb.wilayaName),
         commune: fb.communeName || "—",
         deliveryType: fb.deliveryType === "STOP_DESK" ? "استلام من المكتب (Stop Desk)" : "توصيل للمنزل",
         deliveryTime: "24 - 48 H",
-        quantity: Number((fb as any).quantity || 1),
+        quantity: Number(fbAny.quantity || 1),
         productName: fb.productName || "Pack ORVA",
         productTotal: `${fb.productPrice || 4950} د.ج`,
         subtotal: Number(fb.productPrice || 4950),
@@ -1219,24 +1247,35 @@ export async function GET(request: NextRequest) {
         shippingFee: `${fb.shippingFee || 500} د.ج`,
         grandTotal: `${fb.totalPayable} د.ج`,
         status: (fb.status || "pending").toLowerCase(),
-        in_redex: Boolean((fb as any).in_redex) || Boolean(resolvedTracking),
+        in_redex: Boolean(fbAny.in_redex) || Boolean(resolvedTracking),
         redex_tracking_id: resolvedTracking,
         redex_tracking_code: resolvedTracking,
         tracking_code: resolvedTracking,
         tracking_number: resolvedTracking,
-        fb_campaign_id: fb.fbCampaignId || null,
-        fb_adset_id: fb.fbAdsetId || null,
-        fb_ad_id: fb.fbAdId || null,
-        fbclid: fb.fbclid || null,
-        utm_campaign: fb.utmCampaign || null,
-        attribution_source: fb.attributionSource || "direct",
+        fb_campaign_id: fb.fbCampaignId ?? null,
+        fb_adset_id: fb.fbAdsetId ?? null,
+        fb_ad_id: fb.fbAdId ?? null,
+        fbclid: fb.fbclid ?? null,
+        utm_campaign: fb.utmCampaign ?? null,
+        attribution_source: fb.attributionSource ?? "direct",
         carrier_status: resolvedTracking ? "prete_a_expedier" : null,
         carrier_status_ar: resolvedTracking ? "جاهز للإرسال" : null,
+        is_spam: resolvedFbIsSpam,
+        risk_score: Number(fbAny.riskScore ?? fbAny.risk_score ?? fbMetaRisk.score ?? 0) || 0,
+        risk_level: String(fbAny.riskLevel ?? fbAny.risk_level ?? fbMetaRisk.level ?? "LOW"),
+        risk_decision: String(fbAny.riskDecision ?? fbAny.risk_decision ?? fbMetaRisk.decision ?? "ALLOW"),
+        risk_reasons: Array.isArray(fbAny.riskReasons ?? fbAny.risk_reasons)
+          ? (fbAny.riskReasons ?? fbAny.risk_reasons)
+          : [],
+        wilaya_warning: Boolean(fbAny.wilayaWarning ?? fbAny.wilaya_warning ?? fbMetaRisk.wilayaWarning ?? false),
+        wilaya_delivery_rate:
+          fbAny.wilayaDeliveryRate != null
+            ? Number(fbAny.wilayaDeliveryRate)
+            : fbAny.wilaya_delivery_rate != null
+              ? Number(fbAny.wilaya_delivery_rate)
+              : null,
         created_at: fb.createdAt,
-        metadata:
-          (fb as any).metadata && typeof (fb as any).metadata === "object" && !Array.isArray((fb as any).metadata)
-            ? (fb as any).metadata
-            : {},
+        metadata: fbMeta,
         remarks: fb.remarks ?? [],
       });
     }
@@ -1245,10 +1284,14 @@ export async function GET(request: NextRequest) {
     // Only inject default mock orders if database is completely empty and no fallback orders exist (e.g. brand new fresh dev clone)
     if (combinedOrders.length === 0 && !supabaseSuccess) {
       for (const mock of DEFAULT_MOCK_ORDERS) {
-        const id = String(mock.orderId || mock.id);
+        const id = String(mock.orderId ?? mock.id);
         if (!seenIds.has(id)) {
           seenIds.add(id);
-          combinedOrders.push(mock);
+          const mockAny = mock as unknown as Record<string, unknown>;
+          combinedOrders.push({
+            ...mock,
+            is_spam: Boolean(mockAny.is_spam === true || mockAny.isSpam === true),
+          });
         }
       }
     }
@@ -1257,7 +1300,7 @@ export async function GET(request: NextRequest) {
     const isArchived = (order: { metadata?: unknown; conversionArchived?: boolean }) => {
       const meta =
         order.metadata && typeof order.metadata === "object" ? (order.metadata as Record<string, unknown>) : {};
-      return Boolean(order.conversionArchived || meta.conversionArchived);
+      return Boolean(order.conversionArchived ?? meta.conversionArchived);
     };
     const scopedOrders =
       scope === "all"
@@ -1285,13 +1328,14 @@ interface ValidationMemoryLock {
   actor: string;
 }
 
-const memoryLockMap: Map<string, ValidationMemoryLock> =
-  (globalThis as any).__validationMemoryLocks || ((globalThis as any).__validationMemoryLocks = new Map());
+const globalValidationLocks = globalThis as { __validationMemoryLocks?: Map<string, ValidationMemoryLock> };
+globalValidationLocks.__validationMemoryLocks ??= new Map();
+const memoryLockMap = globalValidationLocks.__validationMemoryLocks;
 
 // ── POST HANDLER ────────────────────────────────────────────────────────────
 export async function POST(request: NextRequest) {
   const adminSession =
-    (await getVerifiedAdminSession(request)) ||
+    (await getVerifiedAdminSession(request)) ??
     (isLocalDevDemoAdminRequest(request)
       ? {
           sub: "admin" as const,
@@ -1691,7 +1735,7 @@ export async function POST(request: NextRequest) {
       if (!orderId || !String(orderId).trim()) {
         return NextResponse.json({ success: false, error: "رقم الطلبية مطلوب." }, { status: 400 });
       }
-      let summary;
+      let summary: ReturnType<typeof normalizeOrderItemsPayload>;
       try {
         summary = normalizeOrderItemsPayload(body.items);
       } catch (valErr) {
@@ -1975,7 +2019,7 @@ export async function POST(request: NextRequest) {
       for (const id of orderIds) {
         const result = await updateOrvaOrderStatus(String(id), normalizedStatus, actorLabel);
         if (result.success) updatedOrderIds.push(String(id));
-        else failed.push({ orderId: String(id), error: result.error || "Update failed" });
+        else failed.push({ orderId: String(id), error: result.error ?? "Update failed" });
       }
 
       return NextResponse.json(
@@ -1985,7 +2029,7 @@ export async function POST(request: NextRequest) {
           failedCount: failed.length,
           updatedOrderIds,
           failed,
-          error: updatedOrderIds.length === 0 ? failed[0]?.error || "No orders updated" : undefined,
+          error: updatedOrderIds.length === 0 ? (failed[0]?.error ?? "No orders updated") : undefined,
         },
         { status: updatedOrderIds.length > 0 ? 200 : 500 },
       );
@@ -2694,7 +2738,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           {
             success: false,
-            error: preReservation.error || "عملية تأكيد الإرسالية قيد التنفيذ حالياً بواسطة مشغّل آخر. يرجى الانتظار.",
+            error: preReservation.error ?? "عملية تأكيد الإرسالية قيد التنفيذ حالياً بواسطة مشغّل آخر. يرجى الانتظار.",
             inProgress: true,
             operationId,
             trackingCode: resolvedTracking,
@@ -2852,7 +2896,7 @@ export async function POST(request: NextRequest) {
                 raw_response: {
                   ...(existingDelivery?.raw_response || {}),
                   validation_lifecycle: "FAILED",
-                  last_error: validResult.error || "Carrier validation rejected",
+                  last_error: validResult.error ?? "Carrier validation rejected",
                   lease_expires_at: nowIso,
                 },
                 updated_at: new Date().toISOString(),
@@ -2860,7 +2904,9 @@ export async function POST(request: NextRequest) {
               .eq("tracking_number", resolvedTracking)
               .eq("carrier_status", "validation_in_progress")
               .select("id");
-          } catch (_) {}
+          } catch (_) {
+            // Best-effort lease release
+          }
 
           for (const fb of allStoredFallback) {
             if (
@@ -2879,7 +2925,7 @@ export async function POST(request: NextRequest) {
           return NextResponse.json(
             {
               success: false,
-              error: validResult.error || "فشل تأكيد إرسالية الطرد لدى Redex Express",
+              error: validResult.error ?? "فشل تأكيد إرسالية الطرد لدى Redex Express",
               trackingCode: resolvedTracking,
               raw: validResult,
             },
@@ -2941,9 +2987,13 @@ export async function POST(request: NextRequest) {
               askCollection,
               targetCarrierStatus: carrierStatus as "en_ramassage" | "vers_station",
               verifiedActor,
-              dbError: delivError?.message || "Supabase write failed",
+              dbError: delivError
+                ? safePublicErrorMessage(delivError, "Supabase write failed")
+                : "Supabase write failed",
             });
-          } catch (_) {}
+          } catch (_) {
+            // Best-effort reconciliation log
+          }
         }
 
         // 2. Sign tamper-evident client recovery receipt for total database outage resilience
@@ -3005,7 +3055,9 @@ export async function POST(request: NextRequest) {
           operationId,
           carrierStatus,
         });
-      } catch (_) {}
+      } catch (_) {
+        // Optional reconciliation table may not exist in all environments
+      }
 
       // 11. Update Orders Remarks with Deduplication Protection
       let _orderRemarksSynced = false;
@@ -3277,7 +3329,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json(
               {
                 success: false,
-                error: providerRes.error || `فشل إنشاء الإرسالية لدى ${resolvedCourier.provider.name}`,
+                error: providerRes.error ?? `فشل إنشاء الإرسالية لدى ${resolvedCourier.provider.name}`,
               },
               { status: 422 },
             );
@@ -3424,7 +3476,7 @@ export async function POST(request: NextRequest) {
           return NextResponse.json(
             {
               success: false,
-              error: createResult.error || "فشل إرسال الطلب إلى شركة التوصيل Redex",
+              error: createResult.error ?? "فشل إرسال الطلب إلى شركة التوصيل Redex",
               raw: createResult.raw,
             },
             { status: 422 },
@@ -3608,7 +3660,7 @@ export async function POST(request: NextRequest) {
       for (const id of ids) {
         const result = await executeOrderHardDeletion(id);
         if (result.success) deletedIds.push(id);
-        else failed.push({ orderId: id, error: result.error || "Delete failed" });
+        else failed.push({ orderId: id, error: result.error ?? "Delete failed" });
       }
       return NextResponse.json(
         {
@@ -3617,7 +3669,7 @@ export async function POST(request: NextRequest) {
           deletedIds,
           failedCount: failed.length,
           failed,
-          error: deletedIds.length === 0 ? failed[0]?.error || "No orders deleted" : undefined,
+          error: deletedIds.length === 0 ? (failed[0]?.error ?? "No orders deleted") : undefined,
         },
         { status: deletedIds.length > 0 ? 200 : 400 },
       );

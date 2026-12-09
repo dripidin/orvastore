@@ -29,6 +29,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { orvaFetch } from "@/lib/orva-api";
 import { cn } from "@/lib/utils";
 
 interface MatchedOrderItem {
@@ -165,10 +166,9 @@ export function AIChatCard({
 
   const syncSettingsMetadata = useCallback(async () => {
     try {
-      const res = await fetch("/api/admin-settings", {
+      const res = await orvaFetch("/api/admin-settings/", {
         method: "GET",
         headers: buildAuthHeaders(),
-        credentials: "same-origin",
       });
       if (!res.ok) return;
       const data = (await res.json().catch(() => null)) as {
@@ -305,10 +305,9 @@ export function AIChatCard({
       try {
         const headers = buildAuthHeaders();
 
-        const res = await fetch("/api/ai-agent", {
+        const res = await orvaFetch("/api/ai-agent/", {
           method: "POST",
           headers,
-          credentials: "same-origin",
           body: JSON.stringify({
             message: trimmed,
             history: historyPayload,

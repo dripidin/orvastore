@@ -10,7 +10,7 @@ import {
   writeSessionKnownOrderIds,
 } from "@/lib/notifications/order-sound-notifier";
 import { fetchOrvaOrders, type OrvaOrder } from "@/lib/orva-api";
-import { subscribeToOrdersStream } from "@/lib/realtime/orders-stream-client";
+import { isOrdersStreamConnected, subscribeToOrdersStream } from "@/lib/realtime/orders-stream-client";
 
 /**
  * Watches for genuinely new orders arriving while the admin is logged in.
@@ -95,19 +95,20 @@ export function OrderSoundWatcher() {
       }
     };
 
+    const unsubscribeStream = subscribeToOrdersStream();
     void checkOrders();
 
+    // Fallback polling only runs when SSE stream is disconnected and tab is visible.
     const intervalId = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "visible" && !isOrdersStreamConnected()) {
         void checkOrders();
       }
-    }, 15_000);
+    }, 50_000);
 
     const handleSyncEvent = () => {
       void checkOrders();
     };
     window.addEventListener("orva:orders-updated", handleSyncEvent);
-    const unsubscribeStream = subscribeToOrdersStream();
 
     let channel: BroadcastChannel | null = null;
     try {

@@ -85,21 +85,21 @@ export function Inventory() {
     () => [
       {
         icon: PackageCheck,
-        label: "In stock",
+        label: "متوفر",
         value: inStockProducts,
-        subLabel: `${inStockUnits.toLocaleString("en-US")} pcs`,
+        subLabel: `${inStockUnits.toLocaleString("en-US")} قطعة`,
       },
       {
         icon: TriangleAlert,
-        label: "Low stock",
+        label: "منخفض",
         value: lowStockProducts,
-        subLabel: `${lowStockUnits.toLocaleString("en-US")} pcs`,
+        subLabel: `${lowStockUnits.toLocaleString("en-US")} قطعة`,
       },
       {
         icon: PackageX,
-        label: "Out",
+        label: "نفد",
         value: outOfStockProducts,
-        subLabel: "0 pcs",
+        subLabel: "0 قطعة",
       },
     ],
     [inStockProducts, lowStockProducts, outOfStockProducts, inStockUnits, lowStockUnits],
@@ -110,17 +110,17 @@ export function Inventory() {
   return (
     <Card className="h-full">
       <CardHeader>
-        <CardTitle className="font-normal text-muted-foreground text-sm">Inventory</CardTitle>
+        <CardTitle className="font-normal text-muted-foreground text-sm">حالة المخزون</CardTitle>
         <CardDescription className="flex flex-wrap items-baseline gap-2 text-foreground text-xl tabular-nums leading-none tracking-tight">
-          <span>{isLoading ? "…" : `${availablePercent}% available`}</span>
+          <span>{isLoading ? "…" : `${availablePercent}% متاح`}</span>
           {!isLoading && (
             <span className="font-normal text-muted-foreground text-xs">
-              ({totalUnits.toLocaleString("en-US")} pcs • {totalProducts} products)
+              ({totalUnits.toLocaleString("en-US")} قطعة • {totalProducts} منتج)
             </span>
           )}
         </CardDescription>
         <CardAction>
-          <Link href="/dashboard/products" aria-label="Manage Products & Inventory">
+          <Link href="/dashboard/products" aria-label="إدارة المنتجات والمخزون">
             <ArrowUpRight className="size-4" />
           </Link>
         </CardAction>
@@ -155,7 +155,7 @@ export function Inventory() {
                           {isLoading ? "…" : `${availablePercent}%`}
                         </tspan>
                         <tspan className="fill-muted-foreground text-xs" x={viewBox.cx} y={(viewBox.cy || 0) - 6}>
-                          Available
+                          جاهز للبيع
                         </tspan>
                       </text>
                     );
@@ -167,7 +167,7 @@ export function Inventory() {
         </ChartContainer>
         <Separator />
 
-        <div className="grid grid-cols-3 divide-x">
+        <div className="grid grid-cols-3 divide-x divide-x-reverse">
           {inventorySummary.map((item) => (
             <div key={item.label} className="flex flex-col items-center gap-2 text-center">
               <div className="grid size-9 place-items-center rounded-full bg-muted">

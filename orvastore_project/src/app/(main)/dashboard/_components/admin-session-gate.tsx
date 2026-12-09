@@ -5,6 +5,7 @@ import * as React from "react";
 
 import { LockKeyhole, RefreshCw, Sparkles } from "lucide-react";
 
+import { AdminGateSkeleton } from "@/components/skeletons/dashboard-skeletons";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -161,6 +162,20 @@ export function AdminSessionGate({ children }: { children: ReactNode }) {
     void checkSession();
   }, [checkSession]);
 
+  React.useEffect(() => {
+    const handleExpired = () => {
+      if (isDemoModeAllowed() && typeof window !== "undefined") {
+        if (localStorage.getItem("orva_demo_session_active") === "true") {
+          return;
+        }
+      }
+      setState("signed-out");
+      setError("انتهت صلاحية جلسة الإدارة أو لم يتم تسجيل الدخول — أعد إدخال كلمة المرور للمتابعة.");
+    };
+    window.addEventListener("orva:admin-session-expired", handleExpired);
+    return () => window.removeEventListener("orva:admin-session-expired", handleExpired);
+  }, []);
+
   const handleRetrySessionCheck = async () => {
     if (isRetrying) return;
     setIsRetrying(true);
@@ -227,14 +242,7 @@ export function AdminSessionGate({ children }: { children: ReactNode }) {
   }, []);
 
   if (state === "checking") {
-    return (
-      <div className="grid min-h-dvh place-items-center p-6" dir="ltr">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <Spinner />
-          جارٍ التحقق من جلسة الإدارة…
-        </div>
-      </div>
-    );
+    return <AdminGateSkeleton />;
   }
 
   if (state === "signed-out") {

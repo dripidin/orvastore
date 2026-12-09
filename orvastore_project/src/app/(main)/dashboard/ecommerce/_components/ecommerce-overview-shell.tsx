@@ -5,8 +5,9 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-import { RefreshCw, Settings2, ShoppingBag } from "lucide-react";
+import { Cable, RefreshCw, Settings2, ShoppingBag } from "lucide-react";
 
+import { Badge } from "@/components/reui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
@@ -23,21 +24,21 @@ import { TopProducts } from "./top-products";
 import { TrafficSources } from "./traffic-sources";
 
 const PERIOD_ITEMS: Array<{ value: EcommercePeriod; label: string }> = [
-  { value: "all-time", label: "All Time" },
-  { value: "this-month", label: "This Month" },
-  { value: "last-30-days", label: "Last 30 Days" },
-  { value: "last-7-days", label: "Last 7 Days" },
-  { value: "last-month", label: "Last Month" },
-  { value: "year-to-date", label: "Year to Date" },
+  { value: "all-time", label: "كل الأوقات" },
+  { value: "this-month", label: "هذا الشهر" },
+  { value: "last-30-days", label: "آخر 30 يوماً" },
+  { value: "last-7-days", label: "آخر 7 أيام" },
+  { value: "last-month", label: "الشهر الماضي" },
+  { value: "year-to-date", label: "منذ بداية العام" },
 ];
 
 const CHANNEL_ITEMS: Array<{ value: EcommerceChannel; label: string }> = [
-  { value: "all-channels", label: "All Channels" },
-  { value: "meta", label: "Meta / Facebook" },
-  { value: "direct", label: "Direct Storefront" },
+  { value: "all-channels", label: "كل القنوات" },
+  { value: "meta", label: "إعلانات Meta" },
+  { value: "direct", label: "المتجر المباشر" },
   { value: "tiktok", label: "TikTok" },
   { value: "google", label: "Google" },
-  { value: "manual", label: "WhatsApp / Phone" },
+  { value: "manual", label: "واتساب / هاتف" },
 ];
 
 function EcommerceOverviewContent() {
@@ -68,13 +69,19 @@ function EcommerceOverviewContent() {
   }, [router]);
 
   return (
-    <div className="flex flex-col gap-4" dir="ltr">
+    <div className="flex flex-col gap-4" dir="rtl">
+      {/* المنطقة الحارة: مؤشر المتجر الحي + إجراء التنفيذ الأساسي الوحيد + أدوات التصفية */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="flex flex-col gap-1">
-          <h1 className="text-3xl leading-none tracking-tight">Store Overview</h1>
-          <p className="text-muted-foreground text-sm">
-            {formattedToday} • {filteredOrders.length.toLocaleString("en-US")} of{" "}
-            {allOrders.length.toLocaleString("en-US")} orders shown
+          <div className="flex items-center gap-2">
+            <h1 className="font-bold text-2xl sm:text-3xl leading-none tracking-tight">الرئيسية</h1>
+            <Badge variant="success-light" size="sm">
+              بث حي
+            </Badge>
+          </div>
+          <p className="text-muted-foreground text-xs sm:text-sm tabular-nums">
+            {formattedToday} • عرض {filteredOrders.length.toLocaleString("en-US")} من أصل{" "}
+            {allOrders.length.toLocaleString("en-US")} طلبية
           </p>
         </div>
 
@@ -83,11 +90,21 @@ function EcommerceOverviewContent() {
             nativeButton={false}
             render={<Link href="/dashboard/orders" />}
             size="sm"
-            variant="outline"
+            variant="default"
             className="gap-1.5"
           >
             <ShoppingBag className="size-3.5" />
-            <span>Orders Management</span>
+            <span>الطلبيات</span>
+          </Button>
+          <Button
+            nativeButton={false}
+            render={<Link href="/dashboard/settings?tab=gateways" />}
+            size="sm"
+            variant="outline"
+            className="gap-1.5"
+          >
+            <Cable className="size-3.5" />
+            <span>البوابات</span>
           </Button>
           <Select
             items={PERIOD_ITEMS}
@@ -97,7 +114,7 @@ function EcommerceOverviewContent() {
             }}
           >
             <SelectTrigger className="w-36" id="ecommerce-period" size="sm">
-              <SelectValue placeholder="All Time" />
+              <SelectValue placeholder="كل الأوقات" />
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
@@ -117,8 +134,8 @@ function EcommerceOverviewContent() {
               if (value) setChannel(value as EcommerceChannel);
             }}
           >
-            <SelectTrigger className="w-42" id="ecommerce-channel" size="sm">
-              <SelectValue placeholder="All Channels" />
+            <SelectTrigger className="w-40" id="ecommerce-channel" size="sm">
+              <SelectValue placeholder="كل القنوات" />
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
@@ -139,8 +156,8 @@ function EcommerceOverviewContent() {
             variant="outline"
             onClick={() => void refreshAll()}
             disabled={isRefreshing}
-            title="تحديث البيانات الحية"
-            aria-label="Refresh Store Overview"
+            title="تحديث البيانات"
+            aria-label="تحديث البيانات"
           >
             <RefreshCw className={`size-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
           </Button>
@@ -150,8 +167,8 @@ function EcommerceOverviewContent() {
             render={<Link href="/dashboard/settings" />}
             size="icon-sm"
             variant="outline"
-            title="إعدادات المتجر (Store Settings)"
-            aria-label="Open Store Settings"
+            title="إعدادات المتجر"
+            aria-label="إعدادات المتجر"
           >
             <Settings2 className="size-3.5" />
           </Button>

@@ -4,22 +4,32 @@ import * as React from "react";
 
 import { AlertCircle, AlertTriangle, CheckCircle2, FileSpreadsheet, Layers, Loader2, RefreshCw } from "lucide-react";
 
+import { OrdersTableSkeleton } from "@/components/skeletons/dashboard-skeletons";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { WilayaRiskStat } from "@/lib/analytics/wilaya-risk-guardrails";
+import { orvaFetch } from "@/lib/orva-api";
 import type { ReconciledRowItem, ReconciliationRunSummary } from "@/lib/reconciliation/reconciliation-engine";
+import { workspaceReconciliationActionsUrl, workspaceReconciliationUrl } from "@/lib/workspace/workspace-api";
+import { isMemberWorkspace, useWorkspaceAudience, WorkspaceAudienceProvider } from "@/lib/workspace/workspace-audience";
+import type { WorkspaceAudience } from "@/lib/workspace/workspace-types";
 
 import { AiDiscrepancySummaryPanel } from "./ai-discrepancy-summary-panel";
 import { ExcelUploadMapperCard, type StagedUploadFile } from "./excel-upload-mapper-card";
 import { type ReconciliationActionType, ReconciliationTable } from "./reconciliation-table";
 
-export function ReconciliationWorkspace() {
+function ReconciliationWorkspaceInner() {
+  const audience = useWorkspaceAudience();
+  const memberWorkspace = isMemberWorkspace(audience);
+  const reconUrl = workspaceReconciliationUrl(audience);
+  const reconActionsUrl = workspaceReconciliationActionsUrl(audience);
   const [couriers, setCouriers] = React.useState<any[]>([]);
   const [catalog, setCatalog] = React.useState<any[]>([]);
   const [runResult, setRunResult] = React.useState<ReconciliationRunSummary | null>(null);
   const [highRiskWilayas, setHighRiskWilayas] = React.useState<WilayaRiskStat[]>([]);
+  const [isLoadingInitial, setIsLoadingInitial] = React.useState(true);
   const [isRunning, setIsRunning] = React.useState(false);
   const [busyRowId, setBusyRowId] = React.useState<string | null>(null);
   const [feedback, setFeedback] = React.useState<{
@@ -29,7 +39,7 @@ export function ReconciliationWorkspace() {
 
   const loadInitial = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/reconciliation", { cache: "no-store" });
+      const res = await orvaFetch(reconUrl);
       const data = await res.json();
       if (res.ok && data.success) {
         setCouriers(data.couriers ?? []);
@@ -38,8 +48,10 @@ export function ReconciliationWorkspace() {
       }
     } catch {
       // handled cleanly
+    } finally {
+      setIsLoadingInitial(false);
     }
-  }, []);
+  }, [reconUrl]);
 
   React.useEffect(() => {
     void loadInitial();
@@ -67,7 +79,7 @@ export function ReconciliationWorkspace() {
         fd.append("files", item.file);
       }
 
-      const res = await fetch("/api/reconciliation", {
+      const res = await orvaFetch(reconUrl, {
         method: "POST",
         body: fd,
       });
@@ -96,7 +108,7 @@ export function ReconciliationWorkspace() {
     setIsRunning(true);
     setFeedback(null);
     try {
-      const res = await fetch("/api/reconciliation", {
+      const res = await orvaFetch(reconUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -129,9 +141,8 @@ export function ReconciliationWorkspace() {
     setIsRunning(true);
     setFeedback(null);
     try {
-      const res = await fetch("/api/cron/reconcile-couriers", {
+      const res = await orvaFetch("/api/cron/reconcile-couriers", {
         method: "POST",
-        cache: "no-store",
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -158,7 +169,7 @@ export function ReconciliationWorkspace() {
     setBusyRowId(items.length === 1 ? items[0].id : "bulk");
     setFeedback(null);
     try {
-      const res = await fetch("/api/reconciliation/actions", {
+      const res = await orvaFetch(reconActionsUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, items, ...extra }),
@@ -202,13 +213,17 @@ export function ReconciliationWorkspace() {
       }));
   }, [highRiskWilayas, runResult]);
 
+  if (isLoadingInitial) {
+    return <OrdersTableSkeleton />;
+  }
+
   return (
     <div className="space-y-4" dir="rtl">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <FileSpreadsheet className="size-6 text-primary" />
-            مركز مطابقة الطلبيات وشركات التوصيل (Excel &amp; API)
+            المطابقة
           </h1>
           <p className="text-xs text-muted-foreground mt-1">
             فرز تلقائي ومزامنة ذاتية للمبالغ والحالات عبر Webhooks وAPI وExcel، مع التقاط المرتجعات وإنذار الولايات
@@ -216,16 +231,18 @@ export function ReconciliationWorkspace() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={isRunning}
-            onClick={() => void handleRunAutoDailyCron()}
-            className="gap-1.5"
-          >
-            {isRunning ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
-            تشغيل المطابقة المالية التلقائية الآن
-          </Button>
+          {!memberWorkspace && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={isRunning}
+              onClick={() => void handleRunAutoDailyCron()}
+              className="gap-1.5"
+            >
+              {isRunning ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+              تشغيل المطابقة المالية التلقائية الآن
+            </Button>
+          )}
           <Badge variant="outline" className="text-xs gap-1">
             <Layers className="size-3.5" />
             69 ولاية • دعم متعدد الشركات
@@ -343,5 +360,13 @@ export function ReconciliationWorkspace() {
         runResult={runResult}
       />
     </div>
+  );
+}
+
+export function ReconciliationWorkspace({ workspace = "admin" }: { workspace?: WorkspaceAudience }) {
+  return (
+    <WorkspaceAudienceProvider audience={workspace}>
+      <ReconciliationWorkspaceInner />
+    </WorkspaceAudienceProvider>
   );
 }

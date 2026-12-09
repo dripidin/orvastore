@@ -5,6 +5,7 @@ import { listPublishedProducts } from "@/lib/catalog/server";
 import type { StoreProduct } from "@/lib/catalog/types";
 import { safeJsonForScript } from "@/lib/security/html-csv-sanitize";
 import { buildProductPageJsonLd } from "@/lib/seo/storefront-schema";
+import { getCachedPublicSettingsSnapshot } from "@/lib/settings/server";
 
 export function productMetadata(product: StoreProduct): Metadata {
   const { landing } = product;
@@ -29,7 +30,8 @@ export function productMetadata(product: StoreProduct): Metadata {
 
 /** Server wrapper: picks the recommended product from the live catalog and renders the landing page. */
 export async function ProductLanding({ product }: { product: StoreProduct }) {
-  const others = (await listPublishedProducts()).filter((p) => p.id !== product.id);
+  const [published, settings] = await Promise.all([listPublishedProducts(), getCachedPublicSettingsSnapshot()]);
+  const others = published.filter((p) => p.id !== product.id);
   const related =
     others.find((p) => p.packId === product.landing.crossSellTargetId) ??
     others.find((p) => !p.showOutOfStock) ??
@@ -51,6 +53,14 @@ export async function ProductLanding({ product }: { product: StoreProduct }) {
         layout={product.layout}
         related={related?.landing ?? null}
         showOutOfStock={product.showOutOfStock}
+        shippingPolicy={product.shippingPolicy}
+        optionGroups={product.optionGroups}
+        variants={product.variants}
+        customFields={product.customFields}
+        extraImages={product.images}
+        themeTemplate={settings.store.themeTemplate}
+        spreeTheme={settings.store.spreeTheme}
+        codFormConfig={settings.store.codFormConfig}
       />
     </>
   );

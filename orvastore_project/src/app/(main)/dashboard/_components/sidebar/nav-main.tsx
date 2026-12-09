@@ -3,7 +3,7 @@
 import * as React from "react";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { ChevronRight, MailIcon, PackagePlus, PlusCircleIcon, ShoppingBag } from "lucide-react";
 
@@ -30,7 +30,10 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { useSpamQueueCount } from "@/hooks/use-spam-queue-count";
+import { useTeamChatUnreadCount } from "@/hooks/use-team-chat-inbox";
+import { useAdminLocale } from "@/lib/i18n/admin-locale";
 import { orvaFetch } from "@/lib/orva-api";
+import { requestTeamChatBrowserPermission } from "@/lib/team/team-chat-notify";
 import { cn } from "@/lib/utils";
 import type {
   NavBadge,
@@ -51,6 +54,7 @@ interface NavItemProps {
   readonly isItemActive: (item: NavMainItem) => boolean;
   readonly isSubItemActive: (url: string) => boolean;
   readonly isSubmenuOpen: (item: NavMainParentItem) => boolean;
+  readonly chatUnread: number;
   readonly spamCount: number;
 }
 
@@ -58,6 +62,7 @@ interface NavLinkItemProps {
   readonly item: NavMainLinkItem;
   readonly isActive: boolean;
   readonly showIconFallback: boolean;
+  readonly liveUnread?: number;
   readonly spamCount?: number;
 }
 
@@ -120,17 +125,37 @@ function useUnreadRequests(): number {
 
 export function NavMain({ items }: NavMainProps) {
   const path = usePathname();
+  const searchParams = useSearchParams();
   const router = useRouter();
   const unread = useUnreadRequests();
+  const chatUnread = useTeamChatUnreadCount();
   const spamCount = useSpamQueueCount();
   const [quickOrderOpen, setQuickOrderOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    const onQuickOrder = () => setQuickOrderOpen(true);
+    window.addEventListener("orva:quick-order", onQuickOrder);
+    return () => window.removeEventListener("orva:quick-order", onQuickOrder);
+  }, []);
+
+  const matchesUrl = (targetUrl: string) => {
+    const [targetPath, targetQuery] = targetUrl.split("?");
+    if (targetQuery) {
+      const targetTab = new URLSearchParams(targetQuery).get("tab");
+      return path === targetPath && searchParams.get("tab") === targetTab;
+    }
+    if (targetPath === "/dashboard/settings") {
+      return path === targetPath && !searchParams.get("tab");
+    }
+    return path === targetPath;
+  };
 
   const isItemActive = (item: NavMainItem) => {
     if (hasSubItems(item)) {
       return item.subItems.some((sub) => path.startsWith(sub.url));
     }
 
-    return path === item.url;
+    return matchesUrl(item.url);
   };
 
   const isSubItemActive = (url: string) => {
@@ -151,13 +176,13 @@ export function NavMain({ items }: NavMainProps) {
                 <DropdownMenuTrigger
                   render={
                     <SidebarMenuButton
-                      tooltip="Quick Create"
+                      tooltip="إنشاء سريع"
                       className="min-w-8 bg-primary text-primary-foreground duration-200 ease-linear hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground"
                     />
                   }
                 >
                   <PlusCircleIcon />
-                  <span>Quick Create</span>
+                  <span>إنشاء سريع</span>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-52">
                   <DropdownMenuGroup>
@@ -215,6 +240,7 @@ export function NavMain({ items }: NavMainProps) {
                   isItemActive={isItemActive}
                   isSubItemActive={isSubItemActive}
                   isSubmenuOpen={isSubmenuOpen}
+                  chatUnread={chatUnread}
                   spamCount={spamCount}
                 />
               ))}
@@ -226,9 +252,10 @@ export function NavMain({ items }: NavMainProps) {
   );
 }
 
-function NavItem({ item, isItemActive, isSubItemActive, isSubmenuOpen, spamCount }: NavItemProps) {
+function NavItem({ item, isItemActive, isSubItemActive, isSubmenuOpen, chatUnread, spamCount }: NavItemProps) {
   const { state, isMobile } = useSidebar();
   const isCollapsedDesktop = state === "collapsed" && !isMobile;
+  const liveUnread = item.id === "confirm-team" ? chatUnread : 0;
   const liveSpam = item.id === "spams" ? spamCount : 0;
 
   if (!hasSubItems(item)) {
@@ -237,6 +264,7 @@ function NavItem({ item, isItemActive, isSubItemActive, isSubmenuOpen, spamCount
         item={item}
         isActive={isItemActive(item)}
         showIconFallback={isCollapsedDesktop}
+        liveUnread={liveUnread}
         spamCount={liveSpam}
       />
     );
@@ -256,16 +284,23 @@ function NavItem({ item, isItemActive, isSubItemActive, isSubmenuOpen, spamCount
   );
 }
 
-function NavLinkItem({ item, isActive, showIconFallback, spamCount = 0 }: NavLinkItemProps) {
+function NavLinkItem({ item, isActive, showIconFallback, liveUnread = 0, spamCount = 0 }: NavLinkItemProps) {
+  const href = item.id === "confirm-team" && liveUnread > 0 ? "/dashboard/confirm?chat=1" : item.url;
+  const hasTrailingBadge = liveUnread > 0 || spamCount > 0 || Boolean(item.badge);
+
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
+        className={hasTrailingBadge ? "pe-14" : undefined}
         render={
           <Link
             prefetch={false}
-            href={item.url}
+            href={href}
             target={item.newTab ? "_blank" : undefined}
             rel={item.newTab ? "noreferrer" : undefined}
+            onClick={() => {
+              if (item.id === "confirm-team") requestTeamChatBrowserPermission();
+            }}
           />
         }
         aria-disabled={item.disabled}
@@ -275,8 +310,12 @@ function NavLinkItem({ item, isActive, showIconFallback, spamCount = 0 }: NavLin
         <NavLinkIcon item={item} showFallback={showIconFallback} />
         <span>{item.title}</span>
       </SidebarMenuButton>
-      {spamCount > 0 ? (
-        <SidebarMenuBadge className="rounded-sm border border-destructive/40 bg-destructive text-[10px] text-destructive-foreground">
+      {liveUnread > 0 ? (
+        <SidebarMenuBadge className="rounded-sm border border-destructive/40 bg-destructive font-bold text-[10px] text-white">
+          {liveUnread > 99 ? "99+" : liveUnread}
+        </SidebarMenuBadge>
+      ) : spamCount > 0 ? (
+        <SidebarMenuBadge className="rounded-sm border border-destructive/40 bg-destructive font-bold text-[10px] text-white">
           {spamCount > 99 ? "99+" : spamCount}
         </SidebarMenuBadge>
       ) : (
@@ -302,6 +341,7 @@ function NavLinkIcon({ item, showFallback }: NavLinkIconProps) {
 
 function NavDropdownItem({ item, isActive, isSubItemActive }: NavDropdownItemProps) {
   const Icon = item.icon;
+  const { dir } = useAdminLocale();
 
   return (
     <SidebarMenuItem>
@@ -313,7 +353,7 @@ function NavDropdownItem({ item, isActive, isSubItemActive }: NavDropdownItemPro
           <span>{item.title}</span>
         </DropdownMenuTrigger>
 
-        <DropdownMenuContent side="right" align="start" sideOffset={12} className="w-48">
+        <DropdownMenuContent side={dir === "rtl" ? "left" : "right"} align="start" sideOffset={12} className="w-48">
           <DropdownMenuGroup>
             {item.subItems.map((subItem) => {
               const SubIcon = subItem.icon;
@@ -359,7 +399,7 @@ function NavCollapsibleItem({ item, isActive, defaultOpen, isSubItemActive }: Na
       >
         {Icon && <Icon />}
         <span>{item.title}</span>
-        <ChevronRight className="ms-auto transition-transform duration-200 group-data-panel-open/menu-button:rotate-90" />
+        <ChevronRight className="ms-auto transition-transform duration-200 rtl:rotate-180 group-data-panel-open/menu-button:rotate-90 rtl:group-data-panel-open/menu-button:rotate-90" />
       </CollapsibleTrigger>
       <NavItemBadge badge={item.badge} />
 
@@ -402,13 +442,13 @@ function NavItemBadge({ badge }: { badge?: NavBadge }) {
   return (
     <SidebarMenuBadge
       className={cn(
-        "rounded-sm border capitalize",
+        "rounded-sm border",
         badge === "new" &&
-          "border-green-600 text-green-600 peer-hover/menu-button:text-green-600 peer-data-active/menu-button:text-green-600",
-        badge === "soon" && "border-muted-foreground text-muted-foreground",
+          "border-success/25 bg-success/10 text-success-foreground dark:text-success peer-hover/menu-button:text-success-foreground peer-data-active/menu-button:text-success-foreground",
+        badge === "soon" && "border-border text-muted-foreground",
       )}
     >
-      {badge}
+      {badge === "new" ? "جديد" : "قريباً"}
     </SidebarMenuBadge>
   );
 }

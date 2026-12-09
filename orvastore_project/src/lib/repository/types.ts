@@ -83,6 +83,7 @@ export interface OrvaOrder {
   createdAt: string | null;
   customer: string | null;
   phone: string | null;
+  phoneRevealed?: boolean;
   productName: string | null;
   status: OrderStatus | string;
   wilaya: string | null;

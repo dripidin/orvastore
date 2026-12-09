@@ -3,15 +3,14 @@ import { type NextRequest, NextResponse } from "next/server";
 import { isLocalDevDemoAdminRequest, verifyAdminSession } from "@/lib/auth/admin-auth";
 import { revalidateStore } from "@/lib/catalog/revalidate";
 import { adminCreateProduct, adminListProducts } from "@/lib/catalog/server";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 import { verifyActiveStaffSession } from "@/lib/team/confirmation-team";
 
 export const dynamic = "force-dynamic";
 
 function errorResponse(err: unknown, status = 500) {
-  return NextResponse.json(
-    { success: false, error: err instanceof Error ? err.message : "Unexpected error" },
-    { status },
-  );
+  console.error("[API /api/store-products] error:", err);
+  return NextResponse.json({ success: false, error: safePublicErrorMessage(err, "Unexpected error") }, { status });
 }
 
 /** Admin or active Confirmation Staff: products catalog (internal costs stripped for staff). */

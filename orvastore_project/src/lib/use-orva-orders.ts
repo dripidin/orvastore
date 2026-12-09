@@ -3,13 +3,16 @@
 import * as React from "react";
 
 import { fetchOrvaOrders, type OrvaOrder } from "@/lib/orva-api";
-import { subscribeToOrdersStream } from "@/lib/realtime/orders-stream-client";
+import { isOrdersStreamConnected, subscribeToOrdersStream } from "@/lib/realtime/orders-stream-client";
+import { getWorkspaceOrdersRepository } from "@/lib/workspace/workspace-api";
+import { useWorkspaceAudience } from "@/lib/workspace/workspace-audience";
 
 interface UseOrvaOrdersOptions {
   pollingIntervalMs?: number;
 }
 
 export function useOrvaOrders({ pollingIntervalMs = 0 }: UseOrvaOrdersOptions = {}) {
+  const audience = useWorkspaceAudience();
   const [state, setState] = React.useState({
     orders: [] as OrvaOrder[],
     isLoading: true,
@@ -30,7 +33,8 @@ export function useOrvaOrders({ pollingIntervalMs = 0 }: UseOrvaOrdersOptions = 
     }));
 
     try {
-      const orders = await fetchOrvaOrders();
+      const orders =
+        audience === "member" ? await getWorkspaceOrdersRepository("member").getOrders() : await fetchOrvaOrders();
       if (requestId !== latestRequestId.current) return;
 
       setState((current) => ({
@@ -52,7 +56,7 @@ export function useOrvaOrders({ pollingIntervalMs = 0 }: UseOrvaOrdersOptions = 
         setState((current) => ({ ...current, isLoading: false, isRefreshing: false }));
       }
     }
-  }, []);
+  }, [audience]);
 
   React.useEffect(() => {
     void refresh();
@@ -80,18 +84,19 @@ export function useOrvaOrders({ pollingIntervalMs = 0 }: UseOrvaOrdersOptions = 
   React.useEffect(() => {
     if (pollingIntervalMs <= 0) return;
 
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === "visible") void refresh();
+    const refreshWhenVisibleAndDisconnected = () => {
+      if (document.visibilityState === "visible" && !isOrdersStreamConnected()) {
+        void refresh();
+      }
     };
-    const intervalId = window.setInterval(refreshWhenVisible, pollingIntervalMs);
-    document.addEventListener("visibilitychange", refreshWhenVisible);
+    const intervalId = window.setInterval(refreshWhenVisibleAndDisconnected, pollingIntervalMs);
+    document.addEventListener("visibilitychange", refreshWhenVisibleAndDisconnected);
 
     return () => {
       window.clearInterval(intervalId);
-      document.removeEventListener("visibilitychange", refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisibleAndDisconnected);
     };
   }, [pollingIntervalMs, refresh]);
-
 
   return { ...state, refresh };
 }

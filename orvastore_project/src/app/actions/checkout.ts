@@ -1,8 +1,14 @@
 "use server";
 
 import { evaluateWilayaRiskForCheckout } from "@/lib/analytics/wilaya-risk-guardrails";
+import { markAbandonedConverted } from "@/lib/conversion/abandoned-orders";
+import { signUpsellToken } from "@/lib/conversion/upsell-engine";
+import { renderWhatsAppTemplate, sendWhatsAppCloudMessage } from "@/lib/conversion/whatsapp-suite";
 import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
+import { resolveAuthoritativeDeliveryFee, resolveCatalogSelection } from "@/lib/delivery/shipping-policy";
+import { detectVpnProxySignals } from "@/lib/integrations/apps-extensions";
 import { onOrderCreatedMetaCapi } from "@/lib/integrations/meta/capi-service";
+import { dispatchOrderWebhooksAndSync, notifyLowStockIfNeeded } from "@/lib/integrations/outbound-webhooks";
 import {
   type FallbackOrderRecord,
   generateOrderNumber,
@@ -17,6 +23,7 @@ import { getAdminSettingsInternal } from "@/lib/settings/server";
 import {
   type CodOrderResult,
   type CodOrderSubmission,
+  calculateDeliveryTariff,
   codOrderSubmissionSchema,
   normalizeAlgerianPhone,
 } from "@/lib/types/checkout";
@@ -329,6 +336,7 @@ function buildConfirmationRedirectUrl(params: {
   shippingFee: number;
   deliveryType: string;
   quarantined?: boolean;
+  upsellToken?: string;
 }): string {
   const searchParams = new URLSearchParams({
     orderNumber: params.orderNumber,
@@ -341,6 +349,9 @@ function buildConfirmationRedirectUrl(params: {
   if (params.quarantined) {
     searchParams.set("q", "1");
   }
+  if (params.upsellToken) {
+    searchParams.set("upsell", params.upsellToken);
+  }
   return `/checkout/confirmation?${searchParams.toString()}`;
 }
 
@@ -352,17 +363,104 @@ const LEGACY_PACK_PRICES: Record<string, number[]> = {
   PACK3: [15950],
 };
 
-/** Returns an error message when the submitted unit price does not match the admin catalog. */
-async function verifyCatalogPrice(packId: string, productPrice: number): Promise<string | null> {
-  const { getAllowedPricesForPack } = await import("@/lib/catalog/server");
-  const allowed = await getAllowedPricesForPack(packId);
-  if (allowed === null) {
-    // Catalog unreachable: keep the legacy guard for the original packs, accept otherwise.
-    const legacy = LEGACY_PACK_PRICES[packId.toUpperCase()];
-    return legacy && !legacy.includes(productPrice) ? `Prix invalide pour le ${packId}` : null;
+interface VerifiedCheckoutPricing {
+  resolvedQuantity: number;
+  resolvedVariantId: string | null;
+  resolvedVariantLabel: string | null;
+  freeShippingApplied: boolean;
+  freeShippingReasonAr: string | null;
+}
+
+/** Authoritatively validates submitted product/variant price AND shipping fee (including free-shipping rules) on server. */
+async function verifyCatalogPricingAndShipping(data: CodOrderSubmission): Promise<{
+  error: { field: "productPrice" | "shippingFee"; message: string } | null;
+  resolved: VerifiedCheckoutPricing;
+}> {
+  const fallbackQty = Math.max(1, Math.min(20, Math.round(Number(data.quantity ?? 1) || 1)));
+  const fallbackResolved: VerifiedCheckoutPricing = {
+    resolvedQuantity: fallbackQty,
+    resolvedVariantId: data.variantId?.trim() || null,
+    resolvedVariantLabel: data.variantLabel?.trim() || null,
+    freeShippingApplied: false,
+    freeShippingReasonAr: null,
+  };
+
+  const { resolveCatalogOrderPolicy } = await import("@/lib/catalog/server");
+  const policy = await resolveCatalogOrderPolicy(data.packId);
+  if (policy === null) {
+    // Catalog unreachable: keep legacy price guard and strictly require canonical wilaya tariff (no unverified 0 shipping).
+    const legacy = LEGACY_PACK_PRICES[data.packId.toUpperCase()];
+    if (legacy) {
+      const unitMatches = legacy.some((u) => data.productPrice === u || data.productPrice === u * fallbackQty);
+      if (!unitMatches) {
+        return {
+          error: { field: "productPrice", message: `Prix invalide pour le ${data.packId}` },
+          resolved: fallbackResolved,
+        };
+      }
+    }
+    const expectedShipping = calculateDeliveryTariff(data.wilayaCode, data.deliveryType);
+    if (data.shippingFee !== expectedShipping) {
+      return {
+        error: { field: "shippingFee", message: `Frais de livraison incorrects pour la wilaya ${data.wilayaCode}` },
+        resolved: fallbackResolved,
+      };
+    }
+    return { error: null, resolved: fallbackResolved };
   }
-  if (allowed.length === 0) return "هذا المنتج غير متوفر حالياً للطلب.";
-  return allowed.includes(productPrice) ? null : "تغيّر سعر المنتج، يرجى تحديث الصفحة ثم إعادة الطلب.";
+
+  if (!policy.published) {
+    return {
+      error: { field: "productPrice", message: "هذا المنتج غير متوفر حالياً للطلب." },
+      resolved: fallbackResolved,
+    };
+  }
+
+  const selection = resolveCatalogSelection({
+    basePriceDzd: policy.basePriceDzd,
+    alternatePriceDzd: policy.alternatePriceDzd,
+    variants: policy.variants,
+    submittedPriceDzd: data.productPrice,
+    quantity: data.quantity,
+    variantId: data.variantId,
+  });
+
+  if (!selection.valid) {
+    return {
+      error: { field: "productPrice", message: "تغيّر سعر المنتج أو العرض المختار، يرجى تحديث الصفحة ثم إعادة الطلب." },
+      resolved: fallbackResolved,
+    };
+  }
+
+  const deliveryRes = resolveAuthoritativeDeliveryFee({
+    wilayaCode: data.wilayaCode,
+    deliveryType: data.deliveryType,
+    quantity: selection.quantity,
+    subtotalDzd: selection.expectedSubtotalDzd,
+    shippingPolicy: policy.shippingPolicy,
+    variantFreeShippingOverride: selection.matchedVariant?.freeShippingOverride,
+  });
+
+  if (data.shippingFee !== deliveryRes.shippingFeeDzd) {
+    return {
+      error: {
+        field: "shippingFee",
+        message: `مصاريف التوصيل غير متطابقة مع تسعيرة المتجر (${deliveryRes.shippingFeeDzd} د.ج).`,
+      },
+      resolved: fallbackResolved,
+    };
+  }
+
+  return {
+    error: null,
+    resolved: {
+      resolvedQuantity: selection.quantity,
+      resolvedVariantId: selection.matchedVariant?.id ?? (data.variantId?.trim() || null),
+      resolvedVariantLabel: data.variantLabel?.trim() || selection.matchedVariant?.label || null,
+      freeShippingApplied: deliveryRes.isFreeShipping,
+      freeShippingReasonAr: deliveryRes.reasonAr,
+    },
+  };
 }
 
 // ── In-Flight Concurrency Mutex ─────────────────────────────────────────────
@@ -382,11 +480,23 @@ export async function submitCodOrderAction(submission: CodOrderSubmission): Prom
       // fall back to the static tariff matrix
     }
     const parseResult = codOrderSubmissionSchema.safeParse(submission);
+    let verifiedPricing: VerifiedCheckoutPricing = {
+      resolvedQuantity: Math.max(1, Math.min(20, Math.round(Number(submission.quantity ?? 1) || 1))),
+      resolvedVariantId: submission.variantId?.trim() || null,
+      resolvedVariantLabel: submission.variantLabel?.trim() || null,
+      freeShippingApplied: false,
+      freeShippingReasonAr: null,
+    };
     if (parseResult.success) {
-      const priceError = await verifyCatalogPrice(parseResult.data.packId, parseResult.data.productPrice);
-      if (priceError) {
-        return { success: false, error: priceError, validationErrors: { productPrice: priceError } };
+      const check = await verifyCatalogPricingAndShipping(parseResult.data);
+      if (check.error) {
+        return {
+          success: false,
+          error: check.error.message,
+          validationErrors: { [check.error.field]: check.error.message },
+        };
       }
+      verifiedPricing = check.resolved;
     }
     if (!parseResult.success) {
       const firstError = parseResult.error.issues[0]?.message || "Données invalides";
@@ -425,7 +535,7 @@ export async function submitCodOrderAction(submission: CodOrderSubmission): Prom
       return await inFlight.promise;
     }
 
-    const executionPromise = executeCodOrderSubmission(validated, payloadHash);
+    const executionPromise = executeCodOrderSubmission(validated, payloadHash, verifiedPricing);
     if (key && useInMemoryCoalescing) {
       inFlightSubmissions.set(key, { payloadHash, promise: executionPromise });
     }
@@ -454,7 +564,12 @@ function generatePackOrderNumber(cleanPack: string): string {
 async function executeCodOrderSubmission(
   validated: CodOrderSubmission & { idempotencyKey: string },
   payloadHash: string,
+  verifiedPricing: VerifiedCheckoutPricing,
 ): Promise<CodOrderResult> {
+  const orderQuantity = verifiedPricing.resolvedQuantity;
+  const orderDisplayName = verifiedPricing.resolvedVariantLabel
+    ? `${validated.productName} (${verifiedPricing.resolvedVariantLabel})`
+    : validated.productName;
   try {
     const cleanPack = (validated.packId || "").toUpperCase().trim();
     let orderNumber = generatePackOrderNumber(cleanPack);
@@ -607,12 +722,27 @@ async function executeCodOrderSubmission(
       behavioralSignals: validated.behavioralSignals ?? null,
     };
     try {
+      const earlySettings = await getAdminSettingsInternal().catch(() => null);
+      let vpnReasons: string[] | undefined;
+      if (earlySettings?.appsExtensions?.blockVpnProxyCheckouts) {
+        try {
+          const { headers } = await import("next/headers");
+          const reqHdrs = await headers();
+          const vpnCheck = detectVpnProxySignals(reqHdrs);
+          if (vpnCheck.flagged) {
+            vpnReasons = vpnCheck.reasons;
+          }
+        } catch {
+          // Outside HTTP request scope (e.g. direct unit calls)
+        }
+      }
       riskAssessment = await evaluateOrderRiskForCheckout({
         customerName: validated.customerName,
         customerPhone: normalizedPhone,
         wilayaCode: validated.wilayaCode,
         packId: validated.packId,
         clientIp: telemetry.clientIp,
+        vpnReasons,
         behavioralSignals: validated.behavioralSignals ?? null,
         wilayaRisk,
       });
@@ -693,9 +823,9 @@ async function executeCodOrderSubmission(
           delivery_type: deliveryLabel,
           delivery_method: validated.deliveryType,
           delivery_time: "24 - 48 H",
-          quantity: 1,
-          product_name: validated.productName,
-          product_title: validated.productName,
+          quantity: orderQuantity,
+          product_name: orderDisplayName,
+          product_title: orderDisplayName,
           pack_id: validated.packId,
           subtotal: validated.productPrice,
           delivery_fee: validated.shippingFee,
@@ -714,7 +844,14 @@ async function executeCodOrderSubmission(
           courier: "REDEX",
           metadata: {
             packId: validated.packId,
-            productName: validated.productName,
+            productName: orderDisplayName,
+            quantity: orderQuantity,
+            ...(verifiedPricing.resolvedVariantId ? { variantId: verifiedPricing.resolvedVariantId } : {}),
+            ...(verifiedPricing.resolvedVariantLabel ? { variantLabel: verifiedPricing.resolvedVariantLabel } : {}),
+            ...(verifiedPricing.freeShippingApplied ? { freeShippingApplied: true } : {}),
+            ...(verifiedPricing.freeShippingReasonAr
+              ? { freeShippingReasonAr: verifiedPricing.freeShippingReasonAr }
+              : {}),
             attribution: {
               ...attributionPayload,
               ...(telemetry.fbc ? { fbc: telemetry.fbc } : {}),
@@ -829,6 +966,8 @@ async function executeCodOrderSubmission(
 
             const orderItemsTable = (supabase as any).from?.("order_items");
             if (typeof orderItemsTable?.insert === "function") {
+              const unitSnapshot =
+                orderQuantity > 0 ? Math.round(validated.productPrice / orderQuantity) : validated.productPrice;
               const { error: itemErr } = await orderItemsTable.insert({
                 order_id: finalOrderNumber,
                 product_id: productId,
@@ -836,9 +975,9 @@ async function executeCodOrderSubmission(
                 pack_id: validPack,
                 product_name: validated.productName,
                 product_name_snapshot: validated.productName,
-                variant_label_snapshot: validated.packId,
-                unit_price: validated.productPrice,
-                quantity: 1,
+                variant_label_snapshot: verifiedPricing.resolvedVariantLabel || validated.packId,
+                unit_price: unitSnapshot,
+                quantity: orderQuantity,
                 line_total: validated.productPrice,
               });
 
@@ -880,8 +1019,8 @@ async function executeCodOrderSubmission(
                 commune: validated.communeName,
                 delivery_type: deliveryLabel,
                 delivery_time: "24 - 48 H",
-                quantity: 1,
-                product_name: validated.productName,
+                quantity: orderQuantity,
+                product_name: orderDisplayName,
                 product_total: `${validated.productPrice.toLocaleString()} د.ج`,
                 shipping_fee: `${validated.shippingFee.toLocaleString()} د.ج`,
                 price_num: validated.totalPayable,
@@ -907,6 +1046,8 @@ async function executeCodOrderSubmission(
                   : null;
                 const orderItemsTable = (supabase as any).from?.("order_items");
                 if (typeof orderItemsTable?.insert === "function") {
+                  const unitSnapshot =
+                    orderQuantity > 0 ? Math.round(validated.productPrice / orderQuantity) : validated.productPrice;
                   await orderItemsTable.insert({
                     order_id: finalOrderNumber,
                     product_id: null,
@@ -914,9 +1055,9 @@ async function executeCodOrderSubmission(
                     pack_id: validPack,
                     product_name: validated.productName,
                     product_name_snapshot: validated.productName,
-                    variant_label_snapshot: validated.packId,
-                    unit_price: validated.productPrice,
-                    quantity: 1,
+                    variant_label_snapshot: verifiedPricing.resolvedVariantLabel || validated.packId,
+                    unit_price: unitSnapshot,
+                    quantity: orderQuantity,
                     line_total: validated.productPrice,
                   });
                 }
@@ -1141,11 +1282,11 @@ async function executeCodOrderSubmission(
           commune: validated.communeName,
           deliveryType: validated.deliveryType === "DOMICILE" ? "توصيل للمنزل" : "توصيل للمكتب (Stop Desk)",
           deliveryAddress: address,
-          productName: validated.productName,
+          productName: orderDisplayName,
           packId: validated.packId,
           productPrice: validated.productPrice,
           shippingFee: validated.shippingFee,
-          quantity: 1,
+          quantity: orderQuantity,
           total: validated.totalPayable,
           attributionSource: validated.attributionSource?.trim() || "direct",
           utmCampaign: validated.utmCampaign?.trim() || undefined,
@@ -1184,6 +1325,106 @@ async function executeCodOrderSubmission(
       }
     }
 
+    // 4B. Mark matching abandoned checkouts as recovered + resolve optional upsell & auto-WhatsApp
+    await markAbandonedConverted({
+      phone: validated.customerPhone,
+      idempotencyKey: validated.idempotencyKey,
+      orderId: finalOrderNumber,
+    }).catch(() => undefined);
+
+    let upsellToken: string | undefined;
+    if (!riskAssessment.isSpam) {
+      const liveSettings = await getAdminSettingsInternal().catch(() => null);
+      if (liveSettings?.upsell?.enabled) {
+        try {
+          upsellToken = signUpsellToken({
+            orderNumber: finalOrderNumber,
+            basePackId: validated.packId,
+            offerPackId: liveSettings.upsell.offerPackId,
+            offerProductName: liveSettings.upsell.offerProductName,
+            offerPriceDzd: liveSettings.upsell.offerPriceDzd,
+            offerOriginalPriceDzd: liveSettings.upsell.offerOriginalPriceDzd,
+            offerImageUrl: liveSettings.upsell.offerImageUrl,
+            headlineAr: liveSettings.upsell.headlineAr,
+            subheadlineAr: liveSettings.upsell.subheadlineAr,
+            ctaTextAr: liveSettings.upsell.ctaTextAr,
+            expiresMinutes: liveSettings.upsell.expiresMinutes,
+          });
+        } catch {
+          upsellToken = undefined;
+        }
+      }
+      if (
+        liveSettings?.whatsapp?.enabled &&
+        liveSettings.whatsapp.cloudApiEnabled &&
+        liveSettings.whatsapp.autoSendOnOrderCreate &&
+        liveSettings.whatsapp.cloudAccessToken?.trim()
+      ) {
+        const waText = renderWhatsAppTemplate(liveSettings.whatsapp.templates.confirm, {
+          customerName: validated.customerName,
+          orderId: finalOrderNumber,
+          productName: validated.productName,
+          totalDzd: validated.totalPayable,
+          wilayaName: validated.wilayaName,
+        });
+        void sendWhatsAppCloudMessage({
+          phoneNumberId: liveSettings.whatsapp.cloudPhoneNumberId,
+          accessToken: liveSettings.whatsapp.cloudAccessToken,
+          toPhone: validated.customerPhone,
+          message: waText,
+        }).catch(() => undefined);
+      }
+
+      if (liveSettings?.appsExtensions) {
+        void dispatchOrderWebhooksAndSync(
+          {
+            event: "order.created",
+            orderNumber: finalOrderNumber,
+            customerName: validated.customerName,
+            customerPhone: normalizedPhone,
+            wilayaCode: validated.wilayaCode,
+            wilayaName: validated.wilayaName,
+            communeName: validated.communeName,
+            deliveryType: validated.deliveryType,
+            packId: validated.packId,
+            productName: validated.productName,
+            quantity: orderQuantity,
+            productPriceDzd: validated.productPrice,
+            shippingFeeDzd: validated.shippingFee,
+            totalPayableDzd: validated.totalPayable,
+            createdAt: orderCreatedAt,
+          },
+          liveSettings.appsExtensions,
+        ).catch(() => undefined);
+
+        if (liveSettings.appsExtensions.lowStockTelegramAlertsEnabled && liveSettings.telegram.enabled) {
+          void (async () => {
+            try {
+              const db = getDatabaseClient();
+              const { data: prodRow } = await db
+                .from("products")
+                .select("stock_quantity, name")
+                .eq("slug", validated.packId.toLowerCase())
+                .maybeSingle();
+              if (prodRow && typeof prodRow.stock_quantity === "number") {
+                await notifyLowStockIfNeeded({
+                  packId: validated.packId,
+                  productName: String(prodRow.name ?? validated.productName),
+                  remainingStock: prodRow.stock_quantity,
+                  threshold: liveSettings.appsExtensions.lowStockThresholdDefault,
+                  telegramEnabled: liveSettings.telegram.enabled,
+                  telegramBotToken: liveSettings.telegram.botToken,
+                  telegramChatId: liveSettings.telegram.chatId,
+                });
+              }
+            } catch {
+              // Non-blocking alert
+            }
+          })();
+        }
+      }
+    }
+
     // 5. Success Redirect URL Formulation (PII-free; `&q=1` silently suppresses pixels for quarantined spams)
     return {
       success: true,
@@ -1196,6 +1437,7 @@ async function executeCodOrderSubmission(
         shippingFee: validated.shippingFee,
         deliveryType: validated.deliveryType,
         quarantined: riskAssessment.isSpam,
+        upsellToken,
       }),
     };
   } catch (err: any) {

@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { verifyAdminSession } from "@/lib/auth/admin-auth";
+import { verifyAdminSessionOrLocalDevDemo } from "@/lib/auth/admin-auth";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 import { getMediaSettingsInternal, saveMediaSettingsInternal } from "@/lib/settings/server";
 import {
   clampMaxUploadSizeMb,
@@ -16,7 +17,7 @@ function unauthorized() {
 }
 
 export async function GET(request: NextRequest) {
-  if (!(await verifyAdminSession(request))) return unauthorized();
+  if (!(await verifyAdminSessionOrLocalDevDemo(request))) return unauthorized();
   const settings = await getMediaSettingsInternal();
   return NextResponse.json({
     success: true,
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest) {
 }
 
 async function handleSave(request: NextRequest) {
-  if (!(await verifyAdminSession(request))) return unauthorized();
+  if (!(await verifyAdminSessionOrLocalDevDemo(request))) return unauthorized();
   try {
     const body = (await request.json().catch(() => null)) as {
       maxUploadSizeMb?: unknown;
@@ -63,8 +64,9 @@ async function handleSave(request: NextRequest) {
       message: "تم حفظ إعدادات الوسائط بنجاح.",
     });
   } catch (err) {
+    console.error("[API /api/media/settings] save error:", err);
     return NextResponse.json(
-      { success: false, error: err instanceof Error ? err.message : "تعذر حفظ الإعدادات." },
+      { success: false, error: safePublicErrorMessage(err, "تعذر حفظ الإعدادات.") },
       { status: 500 },
     );
   }

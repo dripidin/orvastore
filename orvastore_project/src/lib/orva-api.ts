@@ -1,3 +1,5 @@
+import { runWithTrackedOrvaFetch, trackPendingRequest } from "@/lib/network/connection-monitor";
+
 export type RawOrvaOrder = Record<string, unknown>;
 
 export interface OrvaOrder {
@@ -5,6 +7,7 @@ export interface OrvaOrder {
   createdAt: string | null;
   customer: string | null;
   phone: string | null;
+  phoneRevealed?: boolean;
   productName: string | null;
   status: string;
   wilaya: string | null;
@@ -53,6 +56,8 @@ export interface OrvaOrder {
   wilayaDeliveryRate?: number | null;
   aiRiskVerdict?: string | null;
   deliveryVerifiedAt?: string | null;
+  staffDiscountMaxPercent?: number;
+  staffDiscountBaseDzd?: number;
   raw: RawOrvaOrder;
 }
 
@@ -85,9 +90,11 @@ function getSafeApiMessage(status: number) {
 
 export async function orvaFetch(input: RequestInfo | URL, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
+  let demoActive = false;
   if (typeof window !== "undefined" && !headers.has("Authorization")) {
     try {
-      if (window.localStorage.getItem("orva_demo_session_active") === "true") {
+      demoActive = window.localStorage.getItem("orva_demo_session_active") === "true";
+      if (demoActive) {
         headers.set("x-orva-demo-session", "1");
       }
     } catch {
@@ -95,12 +102,25 @@ export async function orvaFetch(input: RequestInfo | URL, init: RequestInit = {}
     }
   }
 
-  return fetch(input, {
-    ...init,
-    headers,
-    cache: "no-store",
-    credentials: "same-origin",
-  });
+  const stopTracking = typeof window !== "undefined" ? trackPendingRequest(1500) : null;
+  try {
+    const response = await runWithTrackedOrvaFetch(() =>
+      fetch(input, {
+        ...init,
+        headers,
+        cache: "no-store",
+        credentials: "same-origin",
+      }),
+    );
+
+    if (response.status === 401 && typeof window !== "undefined" && !demoActive && !String(input).includes("/api/auth")) {
+      window.dispatchEvent(new CustomEvent("orva:admin-session-expired"));
+    }
+
+    return response;
+  } finally {
+    stopTracking?.();
+  }
 }
 
 export async function orvaRequestJson<T>(input: RequestInfo | URL, init: RequestInit = {}): Promise<T> {
@@ -193,6 +213,7 @@ export function normalizeOrvaOrder(value: unknown): OrvaOrder | null {
     createdAt: readOptionalString(raw, "created_at", "createdAt", "date"),
     customer: readOptionalString(raw, "fullName", "full_name", "customer", "customer_name", "customerName"),
     phone: readOptionalString(raw, "phone", "phone_number", "customer_phone", "customerPhone"),
+    phoneRevealed: raw.phoneRevealed === true || raw.phone_revealed === true,
     productName: readOptionalString(raw, "productName", "product_name", "product", "product_title", "productTitle"),
     status: readString(raw, "status").toLowerCase() || "unknown",
     wilaya:
@@ -322,6 +343,14 @@ export function normalizeOrvaOrder(value: unknown): OrvaOrder | null {
     })(),
     aiRiskVerdict: readOptionalString(raw, "aiRiskVerdict", "ai_risk_verdict"),
     deliveryVerifiedAt: readOptionalString(raw, "deliveryVerifiedAt", "delivery_verified_at"),
+    staffDiscountMaxPercent: (() => {
+      const n = Number(raw.staffDiscountMaxPercent ?? raw.staff_discount_max_percent);
+      return Number.isFinite(n) ? n : undefined;
+    })(),
+    staffDiscountBaseDzd: (() => {
+      const n = Number(raw.staffDiscountBaseDzd ?? raw.staff_discount_base_dzd);
+      return Number.isFinite(n) ? n : undefined;
+    })(),
     raw,
   };
 }

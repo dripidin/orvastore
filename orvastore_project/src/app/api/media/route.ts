@@ -19,6 +19,7 @@ import {
   scanAllMediaUsages,
   unlinkMediaUrlReferences,
 } from "@/lib/media/usage-scanner";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 import { getMediaSettingsInternal } from "@/lib/settings/server";
 import { clampMaxUploadSizeMb } from "@/lib/settings/settings-store";
 
@@ -56,8 +57,9 @@ export async function GET(request: NextRequest) {
       items,
     });
   } catch (err) {
+    console.error("[API /api/media] GET error:", err);
     return NextResponse.json(
-      { success: false, error: err instanceof Error ? err.message : "تعذر جلب مكتبة الوسائط." },
+      { success: false, error: safePublicErrorMessage(err, "تعذر جلب مكتبة الوسائط.") },
       { status: 500 },
     );
   }
@@ -137,7 +139,7 @@ export async function POST(request: NextRequest) {
 
     const res = await uploadMediaDataUrl({
       dataUrl: body.dataUrl,
-      name: body.name || "image",
+      name: body.name ?? "image",
       folder: sanitizeMediaFolder(body.folder, "products"),
     });
 
@@ -149,8 +151,9 @@ export async function POST(request: NextRequest) {
       url: res.url,
     });
   } catch (err) {
+    console.error("[API /api/media] POST error:", err);
     return NextResponse.json(
-      { success: false, error: err instanceof Error ? err.message : "فشل رفع الصورة." },
+      { success: false, error: safePublicErrorMessage(err, "فشل رفع الصورة.") },
       { status: 400 },
     );
   }
@@ -197,9 +200,13 @@ export async function PATCH(request: NextRequest) {
       },
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "تعذر إعادة تسمية الملف.";
-    const status = msg.includes("يوجد ملف آخر") ? 409 : msg.includes("غير موجود") ? 404 : 400;
-    return NextResponse.json({ success: false, error: msg }, { status });
+    console.error("[API /api/media] PATCH error:", err);
+    const rawMsg = err instanceof Error ? err.message : "";
+    const status = rawMsg.includes("يوجد ملف آخر") ? 409 : rawMsg.includes("غير موجود") ? 404 : 400;
+    return NextResponse.json(
+      { success: false, error: safePublicErrorMessage(err, "تعذر إعادة تسمية الملف.") },
+      { status },
+    );
   }
 }
 
@@ -247,8 +254,9 @@ export async function DELETE(request: NextRequest) {
       unlinkSummary,
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "تعذر حذف الصورة.";
-    const status = msg.includes("غير موجود") ? 404 : 400;
-    return NextResponse.json({ success: false, error: msg }, { status });
+    console.error("[API /api/media] DELETE error:", err);
+    const rawMsg = err instanceof Error ? err.message : "";
+    const status = rawMsg.includes("غير موجود") ? 404 : 400;
+    return NextResponse.json({ success: false, error: safePublicErrorMessage(err, "تعذر حذف الصورة.") }, { status });
   }
 }

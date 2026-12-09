@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 
-import { getAdminSettingsAction } from "@/app/actions/settings";
 import { WebMcpProvider } from "@/components/storefront/agent/webmcp-provider";
 import { MetaPixel } from "@/components/storefront/analytics/meta-pixel";
+import { StorefrontExtensionsHead } from "@/components/storefront/analytics/storefront-extensions-head";
 import { TikTokPixel } from "@/components/storefront/analytics/tiktok-pixel";
 import { StorefrontDirectionSync } from "@/components/storefront/layout/storefront-direction-sync";
 import { StorefrontFooter } from "@/components/storefront/layout/storefront-footer";
@@ -11,20 +11,49 @@ import { TopNoticeBar } from "@/components/storefront/layout/top-notice-bar";
 import { type MetaPixelScope, sanitizeMetaPixelId } from "@/lib/analytics/meta-pixel";
 import { listBestSellers, listPublishedProducts } from "@/lib/catalog/server";
 import { toNavProduct } from "@/lib/catalog/types";
+import { type AppsExtensionsConfig, DEFAULT_APPS_EXTENSIONS_CONFIG } from "@/lib/integrations/apps-extensions";
 import { ORVA_CANONICAL_ORIGIN } from "@/lib/seo/storefront-schema";
+import { getCachedPublicSettingsSnapshot } from "@/lib/settings/server";
 import { fallbackSettingsStore, normalizeStoreLogoUrl, OFFICIAL_STORE_LOGO_URL } from "@/lib/settings/settings-store";
+import {
+  DEFAULT_SPREE_THEME_CONFIG,
+  type StorefrontSpreeThemeConfig,
+  type StoreThemeTemplateId,
+} from "@/lib/settings/storefront-theme";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  metadataBase: new URL(ORVA_CANONICAL_ORIGIN),
-  title: "متجر أورفا | ORVA STORE DZ — عتاد ومعدات الصيانة والورشة الأصلية",
-  description:
-    "المتجر الجزائري الأول المتخصص في باقات العتاد وأدوات الصيانة الأصلية من كراون (CROWN) وستاركل برو (STARCLE PRO). الدفع عند الاستلام مع حق المعاينة والتوصيل لـ 69 ولاية.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  let metaVerification = "";
+  try {
+    const settings = await getCachedPublicSettingsSnapshot();
+    metaVerification = settings.appsExtensions?.metaDomainVerification ?? "";
+  } catch {
+    metaVerification = "";
+  }
+
+  return {
+    metadataBase: new URL(ORVA_CANONICAL_ORIGIN),
+    title: "متجر أورفا | ORVA STORE DZ — عتاد ومعدات الصيانة والورشة الأصلية",
+    description:
+      "المتجر الجزائري الأول المتخصص في باقات العتاد وأدوات الصيانة الأصلية من كراون (CROWN) وستاركل برو (STARCLE PRO). الدفع عند الاستلام مع حق المعاينة والتوصيل لـ 69 ولاية.",
+    ...(metaVerification
+      ? {
+          verification: {
+            other: {
+              "facebook-domain-verification": metaVerification,
+            },
+          },
+        }
+      : {}),
+  };
+}
 
 export default async function StorefrontLayout({ children }: { children: React.ReactNode }) {
-  const published = await listPublishedProducts();
+  const [published, snapshotSettings] = await Promise.all([
+    listPublishedProducts(),
+    getCachedPublicSettingsSnapshot().catch(() => null),
+  ]);
   const navProducts = published.map(toNavProduct);
   // Navbar: only the 2 most ordered products; the footer keeps the full list.
   const bestSellers = (await listBestSellers(2, published)).map(toNavProduct);
@@ -45,9 +74,12 @@ export default async function StorefrontLayout({ children }: { children: React.R
   let brandName = "ORVA Store";
   let storeLanguage: "ar" | "fr" | "en" = "ar";
   let languageMode: "fixed" | "device" = "fixed";
+  let themeTemplate: StoreThemeTemplateId = "orva_classic";
+  let spreeTheme: StorefrontSpreeThemeConfig = DEFAULT_SPREE_THEME_CONFIG;
+  let appsExtensions: AppsExtensionsConfig = DEFAULT_APPS_EXTENSIONS_CONFIG;
 
   try {
-    const settings = await getAdminSettingsAction();
+    const settings = snapshotSettings ?? (await getCachedPublicSettingsSnapshot());
     if (settings.metaPixel) {
       const rawPixelId = settings.metaPixel.pixelId?.trim() || "";
       const resolvedRate = (settings.metaPixel as { usdToDzdRate?: unknown }).usdToDzdRate;
@@ -71,6 +103,9 @@ export default async function StorefrontLayout({ children }: { children: React.R
     brandName = settings.store.brandName || brandName;
     storeLanguage = settings.store.language || "ar";
     languageMode = settings.store.languageMode || "fixed";
+    themeTemplate = settings.store.themeTemplate ?? "orva_classic";
+    spreeTheme = settings.store.spreeTheme ?? DEFAULT_SPREE_THEME_CONFIG;
+    appsExtensions = settings.appsExtensions ?? DEFAULT_APPS_EXTENSIONS_CONFIG;
   } catch {
     // Keep env fallback when settings DB is unavailable
   }
@@ -94,15 +129,23 @@ export default async function StorefrontLayout({ children }: { children: React.R
         scope={tiktokPixel.scope}
         pages={tiktokPixel.pages}
       />
+      <StorefrontExtensionsHead config={appsExtensions} />
       <WebMcpProvider products={navProducts} />
       <StorefrontDirectionSync language={storeLanguage} languageMode={languageMode} />
-      <TopNoticeBar language={storeLanguage} languageMode={languageMode} />
+      <TopNoticeBar
+        language={storeLanguage}
+        languageMode={languageMode}
+        customTextAr={themeTemplate === "storefront_spree" ? spreeTheme.noticeBarTextAr : undefined}
+        visible={themeTemplate === "storefront_spree" ? spreeTheme.showNoticeBar : true}
+      />
       <StorefrontHeader
         products={bestSellers}
         logoUrl={storeLogoUrl}
         brandName={brandName}
         language={storeLanguage}
         languageMode={languageMode}
+        themeTemplate={themeTemplate}
+        showSearch={themeTemplate === "storefront_spree" ? spreeTheme.showHeaderSearch : false}
       />
       <main className="w-full min-w-0 flex-1">{children}</main>
       <StorefrontFooter

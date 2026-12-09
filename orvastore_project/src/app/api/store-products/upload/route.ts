@@ -1,7 +1,8 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { verifyAdminSession } from "@/lib/auth/admin-auth";
+import { verifyAdminSessionOrLocalDevDemo } from "@/lib/auth/admin-auth";
 import { uploadProductImage, uploadProductImageBuffer } from "@/lib/catalog/server";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 import { getMediaSettingsInternal } from "@/lib/settings/server";
 import { clampMaxUploadSizeMb } from "@/lib/settings/settings-store";
 
@@ -11,7 +12,7 @@ const MAX_UPLOAD_FILES = 20;
 
 /** Admin: upload one product image (multipart binary or { dataUrl, name }) to Hostinger media storage. */
 export async function POST(request: NextRequest) {
-  if (!(await verifyAdminSession(request))) {
+  if (!(await verifyAdminSessionOrLocalDevDemo(request))) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
   }
   try {
@@ -53,9 +54,7 @@ export async function POST(request: NextRequest) {
     const url = await uploadProductImage(dataUrl, name);
     return NextResponse.json({ success: true, url });
   } catch (err) {
-    return NextResponse.json(
-      { success: false, error: err instanceof Error ? err.message : "Upload failed" },
-      { status: 400 },
-    );
+    console.error("[API /api/store-products/upload] error:", err);
+    return NextResponse.json({ success: false, error: safePublicErrorMessage(err, "Upload failed") }, { status: 400 });
   }
 }

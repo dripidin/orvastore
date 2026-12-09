@@ -41,9 +41,7 @@ const localRevocationCache: Map<string, number> = new Map();
 
 function getOrCreateAdminLoginFailureBuckets(): Map<string, number[]> {
   const g = globalThis as { __orvaAdminLoginFailures?: Map<string, number[]> };
-  if (!g.__orvaAdminLoginFailures) {
-    g.__orvaAdminLoginFailures = new Map();
-  }
+  g.__orvaAdminLoginFailures ??= new Map();
   return g.__orvaAdminLoginFailures;
 }
 
@@ -601,6 +599,14 @@ export function isLocalDevDemoAdminRequest(request: NextRequest): boolean {
     .trim()
     .toLowerCase();
   return host === "localhost" || host === "127.0.0.1";
+}
+
+/**
+ * Authorizes requests backed by either a verified admin session or the strictly local-dev demo header.
+ * Never returns `true` for unauthenticated requests in `production` or `test`.
+ */
+export async function verifyAdminSessionOrLocalDevDemo(request: NextRequest): Promise<boolean> {
+  return (await verifyAdminSession(request)) || isLocalDevDemoAdminRequest(request);
 }
 
 type TestServerActionContext = {

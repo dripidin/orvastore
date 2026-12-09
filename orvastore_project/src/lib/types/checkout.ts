@@ -5,7 +5,7 @@
 
 import { z } from "zod";
 
-import { ALGERIA_69_WILAYAS as GEO_ALGERIA_69_WILAYAS, getMotherWilayaCode } from "@/lib/geo/algeria-69";
+import { ALGERIA_69_WILAYAS as GEO_ALGERIA_69_WILAYAS, getMotherWilayaCode } from "@/lib/geo/wilayas-69";
 import { type BehavioralSignals, BehavioralSignalsSchema } from "@/lib/risk/contracts";
 
 // ── 1. Storefront Checkout ↔ Orders Domain Contract ──────────────────────────
@@ -22,6 +22,9 @@ export interface CodOrderSubmission {
   /** Catalog id: product slug uppercased (PACK1..PACK3 for the original packs). */
   packId: string;
   productName: string;
+  quantity?: number;
+  variantId?: string;
+  variantLabel?: string;
   productPrice: number;
   shippingFee: number;
   totalPayable: number;
@@ -210,6 +213,9 @@ export const codOrderSubmissionSchema = z
       .max(80, "Identifiant produit invalide")
       .regex(/^[A-Za-z0-9_-]+$/, "Identifiant produit invalide"),
     productName: z.string({ message: "Nom du produit requis" }).min(1, "Nom du produit requis"),
+    quantity: z.number().int().min(1).max(20).optional(),
+    variantId: z.string().trim().max(64).optional(),
+    variantLabel: z.string().trim().max(160).optional(),
     productPrice: z.number().positive("Prix du produit invalide"),
     shippingFee: z.number().nonnegative("Frais de livraison invalides"),
     totalPayable: z.number().positive("Montant total invalide"),
@@ -277,10 +283,10 @@ export const codOrderSubmissionSchema = z
       });
     }
 
-    // 5. Shipping tariff verification across all 69 wilayas for both DOMICILE and STOP_DESK
+    // 5. Shipping tariff sanity check across 69 wilayas (0 is permitted here only if server catalog authorizes free shipping)
     try {
       const expectedShipping = calculateDeliveryTariff(data.wilayaCode, data.deliveryType);
-      if (data.shippingFee !== expectedShipping) {
+      if (data.shippingFee !== expectedShipping && data.shippingFee !== 0) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: `Frais de livraison incorrects pour la wilaya ${data.wilayaCode}`,

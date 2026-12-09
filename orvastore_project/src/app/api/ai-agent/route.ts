@@ -6,13 +6,14 @@ import {
   probeOrvaGeminiConnection,
   runOrvaGeminiAgentQuery,
 } from "@/lib/ai/store-ai-context";
-import { verifyAdminSession } from "@/lib/auth/admin-auth";
+import { verifyAdminSessionOrLocalDevDemo } from "@/lib/auth/admin-auth";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 import { getAdminSettingsInternal } from "@/lib/settings/server";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  if (!(await verifyAdminSession(request))) {
+  if (!(await verifyAdminSessionOrLocalDevDemo(request))) {
     return NextResponse.json({ success: false, error: "Unauthorized: Admin session required" }, { status: 401 });
   }
 
@@ -74,7 +75,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  if (!(await verifyAdminSession(request))) {
+  if (!(await verifyAdminSessionOrLocalDevDemo(request))) {
     return NextResponse.json({ success: false, error: "Unauthorized: Admin session required" }, { status: 401 });
   }
 
@@ -141,7 +142,8 @@ export async function POST(request: NextRequest) {
       latencyMs: result.latencyMs,
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "تعذر معالجة طلب Orva Agent AI.";
+    console.error("[API /api/ai-agent] POST error:", err);
+    const msg = safePublicErrorMessage(err, "تعذر معالجة طلب Orva Agent AI.");
     return NextResponse.json(
       {
         success: false,

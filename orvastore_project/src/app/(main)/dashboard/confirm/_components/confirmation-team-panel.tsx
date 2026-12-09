@@ -3,8 +3,10 @@
 import * as React from "react";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 
 import {
+  BarChart3,
   ExternalLink,
   MapPin,
   MessageCircle,
@@ -34,10 +36,24 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useTeamChatUnread } from "@/hooks/use-team-chat-inbox";
 import { orvaFetch } from "@/lib/orva-api";
 import type { ChatOrderMentionSummary } from "@/lib/team/order-mentions";
+import {
+  getTeamChatUnreadSnapshot,
+  markAdminMemberRead,
+  requestTeamChatBrowserPermission,
+  setTeamChatViewing,
+} from "@/lib/team/team-chat-notify";
+
+import {
+  type ConfirmationMemberReportView,
+  ConfirmationTeamInsights,
+  type TeamAuditView,
+} from "./confirmation-team-insights";
 
 type Member = {
   id: string;
@@ -45,6 +61,8 @@ type Member = {
   username: string;
   active: boolean;
   createdAt?: string;
+  payoutRateDzd?: number | null;
+  maxDiscountPercent?: number;
 };
 
 type Kpi = {
@@ -61,16 +79,24 @@ type Kpi = {
 const TEAM_API = "/api/team/confirmation/";
 
 export function ConfirmationTeamPanel() {
+  const searchParams = useSearchParams();
+  const chatUnread = useTeamChatUnread();
   const [members, setMembers] = React.useState<Member[]>([]);
   const [kpi, setKpi] = React.useState<Kpi[]>([]);
   const [messages, setMessages] = React.useState<TeamChatMessageItem[]>([]);
   const [selectedMemberId, setSelectedMemberId] = React.useState<string>("");
-  const [activeTab, setActiveTab] = React.useState<"team" | "chat">("team");
+  const [activeTab, setActiveTab] = React.useState<"team" | "reports" | "chat">(
+    searchParams.get("chat") === "1" ? "chat" : "team",
+  );
+  const [audit, setAudit] = React.useState<TeamAuditView[]>([]);
+  const [reports, setReports] = React.useState<ConfirmationMemberReportView[]>([]);
+  const [memberPayoutDrafts, setMemberPayoutDrafts] = React.useState<Record<string, string>>({});
   const [inspectedOrder, setInspectedOrder] = React.useState<ChatOrderMentionSummary | null>(null);
 
   const [name, setName] = React.useState("");
   const [username, setUsername] = React.useState("");
   const [password, setPassword] = React.useState("");
+  const [payoutRate, setPayoutRate] = React.useState("100");
   const [error, setError] = React.useState("");
   const [loading, setLoading] = React.useState(false);
 
@@ -87,9 +113,22 @@ export function ConfirmationTeamPanel() {
       setMembers(nextMembers);
       setKpi(data.kpi || []);
       setMessages(data.messages || []);
-      setSelectedMemberId((prev) =>
-        prev && nextMembers.some((m) => m.id === prev) ? prev : (nextMembers[0]?.id ?? ""),
-      );
+      setAudit(data.audit || []);
+      setReports(data.reports || []);
+      if (!silent) {
+        const nextDrafts: Record<string, string> = {};
+        for (const member of nextMembers) {
+          nextDrafts[member.id] = member.payoutRateDzd == null ? "" : String(member.payoutRateDzd);
+        }
+        setMemberPayoutDrafts(nextDrafts);
+      }
+      if (data.payoutRateDzd != null) setPayoutRate(String(data.payoutRateDzd));
+      setSelectedMemberId((prev) => {
+        if (prev && nextMembers.some((m) => m.id === prev)) return prev;
+        const unreadEntries = Object.entries(getTeamChatUnreadSnapshot().byMember).sort((a, b) => b[1] - a[1]);
+        const topUnread = unreadEntries.find(([id, count]) => count > 0 && nextMembers.some((m) => m.id === id));
+        return topUnread?.[0] ?? nextMembers[0]?.id ?? "";
+      });
     } catch {
       if (!silent) setError("تعذر تحميل بيانات فريق التأكيد");
     } finally {
@@ -102,6 +141,10 @@ export function ConfirmationTeamPanel() {
   }, [load]);
 
   React.useEffect(() => {
+    if (searchParams.get("chat") === "1") setActiveTab("chat");
+  }, [searchParams]);
+
+  React.useEffect(() => {
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         void load(true).catch(() => undefined);
@@ -109,6 +152,53 @@ export function ConfirmationTeamPanel() {
     }, 5000);
     return () => window.clearInterval(timer);
   }, [load]);
+
+  React.useEffect(() => {
+    const open = activeTab === "chat" && Boolean(selectedMemberId);
+    setTeamChatViewing({ open, memberId: open ? selectedMemberId : undefined });
+  }, [activeTab, selectedMemberId]);
+
+  React.useEffect(() => {
+    if (activeTab === "chat") requestTeamChatBrowserPermission();
+  }, [activeTab]);
+
+  React.useEffect(() => {
+    if (activeTab === "chat" && selectedMemberId) {
+      markAdminMemberRead(messages, selectedMemberId);
+    }
+  }, [activeTab, messages, selectedMemberId]);
+
+  React.useEffect(() => {
+    return () => setTeamChatViewing({ open: false });
+  }, []);
+
+  const handleSaveMemberSettings = React.useCallback(
+    async (memberId: string, patch: { payoutRateDzd?: string; maxDiscountPercent?: number }) => {
+      setError("");
+      try {
+        const res = await orvaFetch(TEAM_API, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            actor: "admin",
+            action: "update_member_settings",
+            id: memberId,
+            payoutRateDzd: patch.payoutRateDzd,
+            maxDiscountPercent: patch.maxDiscountPercent,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data.error || "تعذر حفظ إعدادات العضو");
+          return;
+        }
+        await load(true);
+      } catch {
+        setError("تعذر حفظ إعدادات العضو");
+      }
+    },
+    [load],
+  );
 
   const handleToggleMemberActive = React.useCallback(
     async (memberId: string, active: boolean) => {
@@ -201,6 +291,36 @@ export function ConfirmationTeamPanel() {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="space-y-1">
+          <Label htmlFor="payout-rate" className="text-xs">
+            السعر الافتراضي للطلبية المسلّمة (د.ج)
+          </Label>
+          <Input
+            id="payout-rate"
+            type="number"
+            min={0}
+            value={payoutRate}
+            onChange={(e) => setPayoutRate(e.target.value)}
+            className="h-8 w-32 text-xs"
+          />
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() =>
+            void orvaFetch(TEAM_API, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ actor: "admin", action: "set_payout_rate", rateDzd: Number(payoutRate) }),
+            }).then(() => load(true))
+          }
+        >
+          حفظ سعر التأكيد
+        </Button>
+      </div>
+
       {error && (
         <p
           role="alert"
@@ -254,9 +374,11 @@ export function ConfirmationTeamPanel() {
         </Card>
       </div>
 
-      <OrderMoneyReports />
-
-      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as "team" | "chat")} className="space-y-4">
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => setActiveTab(v as "team" | "reports" | "chat")}
+        className="space-y-4"
+      >
         <TabsList className="h-10 w-full max-w-full justify-start gap-2 overflow-x-auto sm:w-fit">
           <TabsTrigger value="team" className="shrink-0 gap-1.5 px-4 font-semibold text-xs">
             <Users className="size-3.5" />
@@ -265,12 +387,26 @@ export function ConfirmationTeamPanel() {
               {members.length}
             </Badge>
           </TabsTrigger>
-          <TabsTrigger value="chat" className="shrink-0 gap-1.5 px-4 font-semibold text-xs">
+          <TabsTrigger value="reports" className="shrink-0 gap-1.5 px-4 font-semibold text-xs">
+            <BarChart3 className="size-3.5" />
+            <span>الأداء والتدقيق</span>
+          </TabsTrigger>
+          <TabsTrigger
+            value="chat"
+            className="shrink-0 gap-1.5 px-4 font-semibold text-xs"
+            onClick={() => requestTeamChatBrowserPermission()}
+          >
             <MessageSquare className="size-3.5" />
             <span>المحادثات المباشرة</span>
-            <Badge variant="secondary" className="font-mono text-[10px]">
-              {messages.length}
-            </Badge>
+            {chatUnread.count > 0 ? (
+              <Badge variant="destructive" className="font-mono text-[10px]">
+                {chatUnread.count > 99 ? "99+" : chatUnread.count}
+              </Badge>
+            ) : (
+              <Badge variant="secondary" className="font-mono text-[10px]">
+                {messages.length}
+              </Badge>
+            )}
           </TabsTrigger>
         </TabsList>
 
@@ -385,13 +521,15 @@ export function ConfirmationTeamPanel() {
                       <th className="p-3 text-center">رفض</th>
                       <th className="p-3 text-center">دون رد</th>
                       <th className="p-3 text-center">نسبة التأكيد</th>
+                      <th className="p-3 text-center">سعر المسلّمة</th>
+                      <th className="p-3 text-center">سقف الخصم</th>
                       <th className="p-3 text-end">تواصل</th>
                     </tr>
                   </thead>
                   <tbody>
                     {kpi.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="p-8 text-center text-muted-foreground">
+                        <td colSpan={10} className="p-8 text-center text-muted-foreground">
                           لا يوجد أعضاء مسجّلون بعد. أضف أول موظف تأكيد أعلاه.
                         </td>
                       </tr>
@@ -448,20 +586,79 @@ export function ConfirmationTeamPanel() {
                                 {row.confirmationRate}%
                               </Badge>
                             </td>
-                            <td className="whitespace-nowrap p-3 text-end">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="xs"
-                                onClick={() => {
-                                  setSelectedMemberId(row.memberId);
-                                  setActiveTab("chat");
+                            <td className="p-3 text-center">
+                              <div className="inline-flex items-center gap-1">
+                                <Input
+                                  aria-label={`سعر المسلّمة لـ ${row.name}`}
+                                  type="number"
+                                  min={0}
+                                  value={memberPayoutDrafts[row.memberId] ?? ""}
+                                  placeholder={payoutRate}
+                                  onChange={(e) =>
+                                    setMemberPayoutDrafts((prev) => ({ ...prev, [row.memberId]: e.target.value }))
+                                  }
+                                  onBlur={() =>
+                                    void handleSaveMemberSettings(row.memberId, {
+                                      payoutRateDzd: memberPayoutDrafts[row.memberId] ?? "",
+                                    })
+                                  }
+                                  className="h-7 w-20 text-center text-[11px]"
+                                />
+                                <span className="text-[10px] text-muted-foreground">د.ج</span>
+                              </div>
+                            </td>
+                            <td className="p-3 text-center">
+                              <Select
+                                value={String(memberInfo?.maxDiscountPercent ?? 10)}
+                                onValueChange={(val) => {
+                                  if (!val) return;
+                                  void handleSaveMemberSettings(row.memberId, { maxDiscountPercent: Number(val) });
                                 }}
-                                className="h-7 gap-1 text-[11px]"
                               >
-                                <MessageSquare className="size-3" />
-                                <span>مراسلة</span>
-                              </Button>
+                                <SelectTrigger aria-label={`سقف خصم ${row.name}`} className="h-7 w-28 text-[11px]">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="10">10% = 800 د.ج</SelectItem>
+                                  <SelectItem value="5">5% = 400 د.ج</SelectItem>
+                                  <SelectItem value="0">بدون خصم</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </td>
+                            <td className="whitespace-nowrap p-3 text-end">
+                              <div className="inline-flex items-center gap-1">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="xs"
+                                  onClick={() => {
+                                    setSelectedMemberId(row.memberId);
+                                    setActiveTab("chat");
+                                  }}
+                                  className="h-7 gap-1 text-[11px]"
+                                >
+                                  <MessageSquare className="size-3" />
+                                  <span>مراسلة</span>
+                                  {(chatUnread.byMember[row.memberId] || 0) > 0 ? (
+                                    <Badge variant="destructive" className="font-mono text-[10px]">
+                                      {chatUnread.byMember[row.memberId]}
+                                    </Badge>
+                                  ) : null}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="xs"
+                                  onClick={() => {
+                                    setSelectedMemberId(row.memberId);
+                                    setActiveTab("reports");
+                                  }}
+                                  className="h-7 gap-1 text-[11px]"
+                                >
+                                  <BarChart3 className="size-3" />
+                                  <span>تقرير</span>
+                                </Button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -474,11 +671,19 @@ export function ConfirmationTeamPanel() {
           </Card>
         </TabsContent>
 
+        <TabsContent value="reports">
+          <div className="flex flex-col gap-4">
+            <OrderMoneyReports />
+            <ConfirmationTeamInsights reports={reports} audit={audit} selectedMemberId={selectedMemberId} />
+          </div>
+        </TabsContent>
+
         <TabsContent value="chat">
           <TeamAdminBlockChat
             members={chatMembers}
             messages={messages}
             selectedMemberId={selectedMemberId}
+            unreadByMember={chatUnread.byMember}
             onSelectMember={setSelectedMemberId}
             onSendMessage={handleSendAdminMessage}
             onToggleActive={handleToggleMemberActive}

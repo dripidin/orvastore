@@ -6,19 +6,20 @@ import { SettingsIntegrations } from "./settings-integrations";
 import { SyncFeesCard } from "./sync-fees-card";
 
 export const metadata: Metadata = {
-  title: "System Settings, Gemini AI & Integrations Center | ORVA Store",
-  description:
-    "Orva Agent AI, Meta Pixel & CAPI, Telegram Bot Instant Alerts, and Courier Logistics Management — ORVA Store",
+  title: "الإعدادات والبوابات | متجر أورفا",
+  description: "إعدادات المتجر، قالب سبري، وبوابات الشحن والإعلانات والذكاء الاصطناعي — متجر أورفا",
 };
 
 export default function Page() {
   return (
-    <div className="flex flex-col gap-6" dir="rtl">
-      <header className="flex flex-col gap-1 border-b pb-4">
-        <h1 className="font-extrabold text-2xl sm:text-3xl">إعدادات النظام والذكاء الاصطناعي والتكاملات اللوجستية</h1>
-        <p className="text-muted-foreground text-sm">
-          إدارة مساعد الذكاء الاصطناعي، بيكسل فيسبوك، إشعارات تيليجرام الفورية، وإعدادات الربط اللوجستي مع شركة التوصيل.
-        </p>
+    <div className="flex flex-col gap-5" dir="rtl">
+      <header className="flex flex-wrap items-end justify-between gap-3 border-b pb-4">
+        <div className="flex flex-col gap-1">
+          <h1 className="font-bold text-2xl sm:text-3xl tracking-tight">الإعدادات والبوابات</h1>
+          <p className="text-muted-foreground text-xs sm:text-sm">
+            التحكم بالمتجر، تخصيص قالب سبري، وإدارة بوابات الربط الخارجية من مركز واحد.
+          </p>
+        </div>
       </header>
 
       <SyncFeesCard />

@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { ShopCatalogClient } from "@/components/storefront/shop/shop-catalog-client";
 import { listPublishedProducts } from "@/lib/catalog/server";
 import { publicListActiveCategories } from "@/lib/categories/server";
+import { getCachedPublicSettingsSnapshot } from "@/lib/settings/server";
 
 export const dynamic = "force-dynamic";
 
@@ -21,11 +22,14 @@ const PROMISES = [
   { icon: Truck, title: "توصيل لـ 69 ولاية", text: "للمنزل أو لمكتب التوصيل" },
 ];
 
-export default async function ShopPage() {
-  const [products, categories] = await Promise.all([
+export default async function ShopPage({ searchParams }: { searchParams?: Promise<{ q?: string }> }) {
+  const [products, categories, settings, resolvedSearch] = await Promise.all([
     listPublishedProducts(),
     publicListActiveCategories().catch(() => []),
+    getCachedPublicSettingsSnapshot(),
+    searchParams ?? Promise.resolve<{ q?: string }>({}),
   ]);
+  const initialQuery = typeof resolvedSearch?.q === "string" ? resolvedSearch.q.trim() : "";
 
   return (
     <div className="space-y-10 pb-20">
@@ -53,7 +57,13 @@ export default async function ShopPage() {
       </section>
 
       <section className="mx-auto max-w-7xl px-4 sm:px-6">
-        <ShopCatalogClient products={products} categories={categories} />
+        <ShopCatalogClient
+          products={products}
+          categories={categories}
+          initialQuery={initialQuery}
+          themeTemplate={settings.store.themeTemplate}
+          spreeTheme={settings.store.spreeTheme}
+        />
       </section>
     </div>
   );

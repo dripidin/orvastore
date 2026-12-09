@@ -14,6 +14,7 @@ import {
   loadAllStoreOrdersForReconciliation,
   runMultiCourierReconciliation,
 } from "@/lib/reconciliation/reconciliation-engine";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 import { runPendingTelegramReminder } from "@/lib/telegram/pending-reminder-runner";
 
 import crypto from "node:crypto";
@@ -62,13 +63,13 @@ async function handleCronReconciliation() {
         continue;
       }
       const client = new EcoTrackClient({
-        courierId: cfg?.id || cid,
+        courierId: cfg?.id ?? cid,
         baseUrl: cfg?.baseUrl,
         token: cfg?.apiToken,
       });
       const res = await client.getAllOrdersPaginated({ maxPages: 12, enrichStatuses: true });
       if (!res.success) {
-        syncErrors.push({ courierId: cid, error: res.error || "API pull failed" });
+        syncErrors.push({ courierId: cid, error: res.error ?? "API pull failed" });
         continue;
       }
 
@@ -78,7 +79,7 @@ async function handleCronReconciliation() {
         return {
           rowIndex: idx + 1,
           courierId: cid,
-          courierName: cfg?.nameAr || cfg?.name || cid,
+          courierName: cfg?.nameAr ?? cfg?.name ?? cid,
           sourceFileName: `CRON:${cid}`,
           trackingCode: o.tracking.toUpperCase(),
           reference: o.reference || "",
@@ -112,7 +113,7 @@ async function handleCronReconciliation() {
     } else if (provider.getOrders) {
       const res = await provider.getOrders({ page: 1 }, credentials);
       if (!res.success) {
-        syncErrors.push({ courierId: cid, error: res.error || "Provider getOrders failed" });
+        syncErrors.push({ courierId: cid, error: res.error ?? "Provider getOrders failed" });
         continue;
       }
       extRows = res.orders.map((o, idx) => {
@@ -121,7 +122,7 @@ async function handleCronReconciliation() {
         return {
           rowIndex: idx + 1,
           courierId: cid,
-          courierName: cfg?.nameAr || provider.name,
+          courierName: cfg?.nameAr ?? provider.name,
           sourceFileName: `CRON:${cid}`,
           trackingCode: o.tracking.toUpperCase(),
           reference: o.reference || "",
@@ -156,7 +157,7 @@ async function handleCronReconciliation() {
     if (extRows.length > 0) {
       batches.push({
         courierId: cid,
-        courierName: cfg?.nameAr || cfg?.name || provider.name,
+        courierName: cfg?.nameAr ?? cfg?.name ?? provider.name,
         sourceType: "api",
         rows: extRows,
       });
@@ -183,7 +184,7 @@ async function handleCronReconciliation() {
     metaCapiFlush = await claimAndFlushMetaCapiOutbox({ limit: 25, timeBudgetMs: 12_000 });
   } catch (capiErr: any) {
     console.warn("[Cron /api/cron/reconcile-couriers] Meta CAPI outbox flush warning:", capiErr);
-    metaCapiFlush = { error: capiErr?.message || "Meta CAPI outbox flush failed" };
+    metaCapiFlush = { error: safePublicErrorMessage(capiErr, "Meta CAPI outbox flush failed") };
   }
 
   try {

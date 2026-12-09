@@ -26,6 +26,7 @@ import {
   XCircle,
 } from "lucide-react";
 
+import { OrderWhatsAppButton } from "@/components/conversion/order-whatsapp-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -1089,6 +1090,7 @@ export function OrderDetailsDrawer({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            <OrderWhatsAppButton orderId={order.id} mode="admin" />
             {!isTerminal && onOpenSwitchDialog && (
               <Button
                 size="sm"

@@ -1,26 +1,44 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 
 import Link from "next/link";
 
 import { CheckCircle2, Home, ShieldCheck, Star, Truck } from "lucide-react";
 
 import { EmbeddedCodOrderForm } from "@/components/storefront/checkout/embedded-cod-order-form";
+import { CustomSpecsSection } from "@/components/storefront/pack/custom-specs-section";
+import {
+  ProductFaqSection,
+  ProductReviewsSection,
+  PromoBlocksSection,
+} from "@/components/storefront/pack/landing-rich-blocks";
+import { MediaGalleryLightbox } from "@/components/storefront/pack/media-gallery-lightbox";
 import { PackCrossSell } from "@/components/storefront/pack/pack-cross-sell";
-import { PackFaq } from "@/components/storefront/pack/pack-faq";
-import { PackGallery } from "@/components/storefront/pack/pack-gallery";
 import { StickyMobileOrderBar } from "@/components/storefront/pack/sticky-mobile-order-bar";
+import { VariantOfferPicker, type VariantSelectionSnapshot } from "@/components/storefront/pack/variant-offer-picker";
 import { WhatsInTheBox } from "@/components/storefront/pack/whats-in-the-box";
 import { ReassuranceGrid } from "@/components/storefront/shared/reassurance-grid";
 import type { StorefrontPack } from "@/data/storefront-packs";
 import { trackMetaViewContent } from "@/lib/analytics/meta-pixel";
 import { trackTikTokViewContent } from "@/lib/analytics/tiktok-pixel";
 import {
+  formatShippingBadgeAr,
+  type ProductCustomField,
+  type ProductOptionGroup,
+  type ProductShippingPolicy,
+  type ProductVariantOffer,
+} from "@/lib/delivery/shipping-policy";
+import {
   createDefaultLayoutConfig,
   type ProductPageLayoutConfig,
   type ProductPageSectionId,
 } from "@/lib/repository/layout-types";
+import type {
+  CodFormCustomizationConfig,
+  StorefrontSpreeThemeConfig,
+  StoreThemeTemplateId,
+} from "@/lib/settings/storefront-theme";
 
 export interface DynamicPackLayoutProps {
   /** Catalog id sent with the order (slug uppercased, e.g. PACK1). */
@@ -33,6 +51,22 @@ export interface DynamicPackLayoutProps {
   related?: StorefrontPack | null;
   /** Admin switch: show the "temporarily out of stock" notice. */
   showOutOfStock?: boolean;
+  /** Free delivery policy for this product. */
+  shippingPolicy?: ProductShippingPolicy;
+  /** Product option groups (color, size, etc.). */
+  optionGroups?: ProductOptionGroup[];
+  /** Variant / bundle offers with custom pricing & qty. */
+  variants?: ProductVariantOffer[];
+  /** Technical specifications rows. */
+  customFields?: ProductCustomField[];
+  /** Extra gallery media URLs. */
+  extraImages?: string[];
+  /** Active store theme template. */
+  themeTemplate?: StoreThemeTemplateId;
+  /** Storefront Spree theme customization settings. */
+  spreeTheme?: StorefrontSpreeThemeConfig;
+  /** COD form skinning & field visibility configuration. */
+  codFormConfig?: CodFormCustomizationConfig;
 }
 
 export function DynamicPackLayout({
@@ -41,9 +75,44 @@ export function DynamicPackLayout({
   layout,
   related = null,
   showOutOfStock = false,
+  shippingPolicy,
+  optionGroups = [],
+  variants = [],
+  customFields = [],
+  extraImages = [],
+  themeTemplate = "orva_classic",
+  spreeTheme,
+  codFormConfig,
 }: DynamicPackLayoutProps) {
   const [layoutConfig] = useState<ProductPageLayoutConfig>(() => layout ?? createDefaultLayoutConfig(pack.slug));
-  const hasDiscount = pack.originalPriceDzd > pack.priceDzd;
+  const initialVariant = useMemo(
+    () => variants.find((v) => v.isAvailable && (v.stock === null || v.stock === undefined || v.stock > 0)) ?? null,
+    [variants],
+  );
+  const [selection, setSelection] = useState<VariantSelectionSnapshot>(() => ({
+    selectedVariant: initialVariant,
+    quantity: initialVariant?.quantity ?? 1,
+    effectivePriceDzd: initialVariant?.priceDzd ?? pack.priceDzd,
+    effectiveOriginalPriceDzd:
+      initialVariant?.originalPriceDzd ?? (pack.originalPriceDzd > 0 ? pack.originalPriceDzd : null),
+    variantFreeShippingOverride: Boolean(initialVariant?.freeShippingOverride),
+    selectedVariantId: initialVariant?.id,
+    selectedVariantLabel: initialVariant?.label,
+  }));
+
+  const handleVariantChange = useCallback((next: VariantSelectionSnapshot) => {
+    setSelection(next);
+  }, []);
+
+  const activePriceDzd = selection.effectivePriceDzd;
+  const activeOrigPriceDzd =
+    selection.effectiveOriginalPriceDzd ?? (pack.originalPriceDzd > 0 ? pack.originalPriceDzd : null);
+  const hasDiscount = activeOrigPriceDzd !== null && activeOrigPriceDzd > activePriceDzd;
+  const activeSavingsDzd = hasDiscount && activeOrigPriceDzd ? activeOrigPriceDzd - activePriceDzd : pack.savingsDzd;
+  const shippingBadgeAr = formatShippingBadgeAr(shippingPolicy);
+  const isSpreeVisual =
+    layoutConfig.templateStyle === "storefront_classic" ||
+    (themeTemplate === "storefront_spree" && layoutConfig.templateStyle !== "cod_landing");
 
   useEffect(() => {
     trackTikTokViewContent({
@@ -69,6 +138,14 @@ export function DynamicPackLayout({
         return layoutConfig.showFeatures;
       case "benefits":
         return layoutConfig.showBenefits;
+      case "specs":
+        return layoutConfig.showSpecs !== false;
+      case "promoBanner":
+        return layoutConfig.showPromoBanner !== false;
+      case "reviews":
+        return layoutConfig.showReviews !== false;
+      case "faq":
+        return layoutConfig.showFaq !== false;
       case "orderForm":
         return true; // Essential checkout form can never be disabled
       default:
@@ -93,7 +170,15 @@ export function DynamicPackLayout({
   );
 
   const renderGallery = () => (
-    <PackGallery heroImage={pack.heroImage} allProductsImage={pack.allProductsImage} packName={pack.nameAr} />
+    <MediaGalleryLightbox
+      heroImage={pack.heroImage}
+      allProductsImage={pack.allProductsImage}
+      extraImages={extraImages}
+      packName={pack.nameAr}
+      enableLightbox={spreeTheme?.enableGalleryLightbox ?? true}
+      aspectRatio={isSpreeVisual ? "square" : "4/3"}
+      studioBackground={layoutConfig.galleryStudioBackground ?? "default"}
+    />
   );
 
   const renderTitleCard = () => (
@@ -121,29 +206,47 @@ export function DynamicPackLayout({
 
       {/* Sleek Pricing Section */}
       <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-baseline gap-3">
+        <div className="flex flex-wrap items-baseline gap-3">
           <span className="text-2xl sm:text-3xl font-black text-amber-600 font-mono">
-            {new Intl.NumberFormat("fr-DZ").format(pack.priceDzd)} د.ج
+            {new Intl.NumberFormat("fr-DZ").format(activePriceDzd)} د.ج
           </span>
-          {hasDiscount && (
+          {hasDiscount && activeOrigPriceDzd && (
             <>
               <span className="text-sm line-through text-slate-400 font-mono">
-                {new Intl.NumberFormat("fr-DZ").format(pack.originalPriceDzd)} د.ج
+                {new Intl.NumberFormat("fr-DZ").format(activeOrigPriceDzd)} د.ج
               </span>
               <span className="text-[10px] bg-red-50 text-red-700 border border-red-200 px-2 py-0.5 rounded font-bold">
-                توفير {new Intl.NumberFormat("fr-DZ").format(pack.savingsDzd)} د.ج
+                توفير {new Intl.NumberFormat("fr-DZ").format(activeSavingsDzd)} د.ج
               </span>
             </>
           )}
         </div>
-        {showOutOfStock ? (
-          <div className="text-xs text-white font-bold bg-slate-900 px-3 py-1 rounded-lg">نفدت الكمية مؤقتاً</div>
-        ) : (
-          <div className="text-xs text-amber-800 font-medium bg-amber-100 border border-amber-300 px-3 py-1 rounded-lg">
-            الدفع عند الاستلام
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {shippingBadgeAr && (
+            <div className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1 font-bold text-xs text-emerald-800">
+              <Truck className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{shippingBadgeAr}</span>
+            </div>
+          )}
+          {showOutOfStock ? (
+            <div className="text-xs text-white font-bold bg-slate-900 px-3 py-1 rounded-lg">نفدت الكمية مؤقتاً</div>
+          ) : (
+            <div className="text-xs text-amber-800 font-medium bg-amber-100 border border-amber-300 px-3 py-1 rounded-lg">
+              الدفع عند الاستلام
+            </div>
+          )}
+        </div>
       </div>
+
+      {/* Interactive Variants, Bundle Offers & Options */}
+      <VariantOfferPicker
+        basePriceDzd={pack.priceDzd}
+        originalPriceDzd={pack.originalPriceDzd > 0 ? pack.originalPriceDzd : null}
+        shippingPolicy={shippingPolicy}
+        optionGroups={optionGroups}
+        variants={variants}
+        onChange={handleVariantChange}
+      />
 
       {/* Highlights Bullet List (controlled by showDescription) */}
       {layoutConfig.showDescription && pack.highlightsAr.length > 0 && (
@@ -186,7 +289,7 @@ export function DynamicPackLayout({
         >
           <span>اطلب الآن — الدفع عند الاستلام</span>
           <span className="rounded-lg bg-slate-950/15 px-2 py-0.5 font-mono text-xs font-black whitespace-nowrap">
-            {new Intl.NumberFormat("fr-DZ").format(pack.priceDzd)} د.ج
+            {new Intl.NumberFormat("fr-DZ").format(activePriceDzd)} د.ج
           </span>
         </a>
       </div>
@@ -222,21 +325,46 @@ export function DynamicPackLayout({
   const renderOrderForm = () => (
     <EmbeddedCodOrderForm
       lockedPackId={packId}
-      defaultPrice={pack.priceDzd}
+      defaultPrice={activePriceDzd}
       defaultProductName={pack.nameAr}
-      originalPrice={pack.originalPriceDzd}
-      savings={pack.savingsDzd}
+      originalPrice={activeOrigPriceDzd ?? undefined}
+      savings={activeSavingsDzd}
+      codFormConfig={codFormConfig}
+      shippingPolicy={shippingPolicy}
+      quantity={selection.quantity}
+      selectedVariantId={selection.selectedVariantId}
+      selectedVariantLabel={selection.selectedVariantLabel}
+      variantFreeShippingOverride={selection.variantFreeShippingOverride}
     />
   );
 
   const renderFeatures = () =>
     pack.boxItems.length > 0 ? <WhatsInTheBox items={pack.boxItems} packName={pack.nameAr} /> : null;
 
+  const renderSpecs = () => <CustomSpecsSection fields={customFields} productName={pack.nameAr} />;
+
+  const renderPromoBanner = () => (
+    <PromoBlocksSection
+      blocks={layoutConfig.landingBlocks}
+      countdownTextAr={layoutConfig.promoCountdownTextAr}
+      isSpreeVisual={isSpreeVisual}
+      liquidContext={{
+        productTitle: pack.nameAr,
+        productPriceDzd: activePriceDzd,
+        savingsDzd: activeSavingsDzd,
+        shippingBadgeAr: shippingBadgeAr ?? undefined,
+        hasFreeShipping: Boolean(shippingPolicy && shippingPolicy.mode !== "standard"),
+      }}
+    />
+  );
+
   const renderBenefits = () => <ReassuranceGrid />;
+
+  const renderReviews = () => <ProductReviewsSection reviews={layoutConfig.reviews} />;
 
   const renderRelatedProducts = () => <PackCrossSell currentPack={pack} targetPack={related} />;
 
-  const renderFaq = () => <PackFaq />;
+  const renderFaq = () => <ProductFaqSection customFaqs={layoutConfig.faqItems} />;
 
   // Render a specific section by its layout ID
   const renderSectionById = (sectionId: ProductPageSectionId) => {
@@ -255,8 +383,16 @@ export function DynamicPackLayout({
         return <React.Fragment key="description">{renderDescriptionCard()}</React.Fragment>;
       case "features":
         return <React.Fragment key="features">{renderFeatures()}</React.Fragment>;
+      case "specs":
+        return <React.Fragment key="specs">{renderSpecs()}</React.Fragment>;
+      case "promoBanner":
+        return <React.Fragment key="promoBanner">{renderPromoBanner()}</React.Fragment>;
       case "benefits":
         return <React.Fragment key="benefits">{renderBenefits()}</React.Fragment>;
+      case "reviews":
+        return <React.Fragment key="reviews">{renderReviews()}</React.Fragment>;
+      case "faq":
+        return <React.Fragment key="faq">{renderFaq()}</React.Fragment>;
       case "relatedProducts":
         return <React.Fragment key="relatedProducts">{renderRelatedProducts()}</React.Fragment>;
       default:
@@ -285,7 +421,9 @@ export function DynamicPackLayout({
             </div>
 
             {/* Sticky Order Form Column */}
-            <div className="min-w-0 lg:col-span-5 lg:sticky lg:top-6">{renderOrderForm()}</div>
+            <div className="min-w-0 lg:col-span-5 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:pe-1">
+              {renderOrderForm()}
+            </div>
           </div>
         </section>
       ) : (
@@ -325,16 +463,22 @@ export function DynamicPackLayout({
               );
             })}
 
-          {/* Customer FAQ Accordion */}
-          <div>{renderFaq()}</div>
+          {/* Fallback FAQ only if not already positioned inside desktopSectionOrder */}
+          {!sectionOrder.includes("faq") && isSectionVisible("faq") && <div>{renderFaq()}</div>}
         </div>
       )}
 
       {/* In stacked mode, render FAQ if not part of section order */}
-      {!isSplitMode && <div>{renderFaq()}</div>}
+      {!isSplitMode && !sectionOrder.includes("faq") && isSectionVisible("faq") && <div>{renderFaq()}</div>}
 
       {/* Sticky Floating Bottom Action Bar for Mobile */}
-      <StickyMobileOrderBar priceDzd={pack.priceDzd} originalPriceDzd={pack.originalPriceDzd} packName={pack.nameAr} />
+      {spreeTheme?.showStickyMobileBar !== false && (
+        <StickyMobileOrderBar
+          priceDzd={activePriceDzd}
+          originalPriceDzd={activeOrigPriceDzd ?? 0}
+          packName={pack.nameAr}
+        />
+      )}
     </div>
   );
 }

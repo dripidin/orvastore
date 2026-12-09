@@ -50,7 +50,7 @@ export function DeliveryTimelineDrawer({
 
   const trackingCode = resolveOrderTrackingCode(order) || tracking?.trackingCode || "—";
   const courierStatusInfo = mapExternalCourierStatus(tracking?.externalStatusCode);
-  const receiptBadge = getReceiptClassificationBadge(tracking?.receiptClassification || "Unknown");
+  const receiptBadge = getReceiptClassificationBadge(tracking?.receiptClassification ?? "Unknown");
   const timelineEvents: DeliveryTimelineEvent[] = buildOrderTimeline(order, tracking);
 
   const handleCopyTracking = () => {

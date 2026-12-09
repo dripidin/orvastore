@@ -1,4 +1,10 @@
 import type { PackBoxItem, StorefrontPack } from "@/data/storefront-packs";
+import type {
+  ProductCustomField,
+  ProductOptionGroup,
+  ProductShippingPolicy,
+  ProductVariantOffer,
+} from "@/lib/delivery/shipping-policy";
 import type { ProductPageLayoutConfig } from "@/lib/repository/layout-types";
 
 /** DB status of a row in public.products. Only PUBLISHED rows are visible in the store. */
@@ -17,6 +23,10 @@ export interface LandingOverrides {
   showOutOfStock?: boolean;
   seoTitle?: string;
   seoDescription?: string;
+  shippingPolicy?: ProductShippingPolicy;
+  optionGroups?: ProductOptionGroup[];
+  variants?: ProductVariantOffer[];
+  customFields?: ProductCustomField[];
 }
 
 /** A product as the storefront sees it (no internal costs). */
@@ -35,6 +45,10 @@ export interface StoreProduct {
   images: string[];
   stockQuantity: number;
   showOutOfStock: boolean;
+  shippingPolicy?: ProductShippingPolicy;
+  optionGroups?: ProductOptionGroup[];
+  variants?: ProductVariantOffer[];
+  customFields?: ProductCustomField[];
   status: CatalogStatus;
   isFeatured: boolean;
   sortOrder: number;

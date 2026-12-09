@@ -1,11 +1,27 @@
+import { cache } from "react";
+
+import { unstable_cache } from "next/cache";
+
 import { type PackBoxItem, STOREFRONT_PACKS, type StorefrontPack } from "@/data/storefront-packs";
 import { adminListCategories } from "@/lib/categories/server";
 import type { CategoryRecord } from "@/lib/categories/types";
-import { getDatabaseClient } from "@/lib/db";
+import { getDatabaseClient, isUsingMockDatabaseClient, queryRows, resolveMysqlConfig } from "@/lib/db";
+import {
+  sanitizeCustomFields,
+  sanitizeOptionGroups,
+  sanitizeShippingPolicy,
+  sanitizeVariantOffers,
+} from "@/lib/delivery/shipping-policy";
+import { sanitizeProductWmsProfile } from "@/lib/inventory/wms-engine";
 import { uploadMediaBuffer, uploadMediaDataUrl } from "@/lib/media/hostinger-media";
-import { createDefaultLayoutConfig, type ProductPageLayoutConfig } from "@/lib/repository/layout-types";
+import {
+  createDefaultLayoutConfig,
+  normalizeProductPageLayout,
+  type ProductPageLayoutConfig,
+} from "@/lib/repository/layout-types";
 import type { Product, ProductStatus } from "@/lib/repository/product-types";
 
+import { CATALOG_CACHE_TAGS } from "./revalidate";
 import {
   type CatalogStatus,
   type LandingOverrides,
@@ -44,6 +60,13 @@ function db(): any {
   return getDatabaseClient() as any;
 }
 
+function pickStr(...vals: Array<string | null | undefined>): string {
+  for (const v of vals) {
+    if (typeof v === "string" && v.length > 0) return v;
+  }
+  return "";
+}
+
 function num(value: unknown, fallback = 0): number {
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
@@ -68,8 +91,8 @@ function buildLanding(row: ProductRow, images: string[]): StorefrontPack {
   const legacy = LEGACY_BY_SLUG[row.slug];
   const price = num(row.base_price);
   const original = row.original_price == null ? null : num(row.original_price);
-  const subtitle = meta.subtitle || row.short_description || legacy?.subtitleAr || "";
-  const description = row.description || legacy?.descriptionAr || subtitle;
+  const subtitle = pickStr(meta.subtitle, row.short_description, legacy?.subtitleAr);
+  const description = pickStr(row.description, legacy?.descriptionAr, subtitle);
   const seedItems: string[] = Array.isArray(meta.items) ? meta.items.map(String) : [];
   const highlights =
     landing.highlightsAr && landing.highlightsAr.length > 0
@@ -98,10 +121,15 @@ function buildLanding(row: ProductRow, images: string[]): StorefrontPack {
     reviewsCount: landing.reviewsCount ?? legacy?.reviewsCount ?? 0,
     heroImage: images[0],
     allProductsImage: images[1] ?? images[0],
+    galleryImages: images,
     heroImageAlt: row.name,
     descriptionAr: description,
     highlightsAr: highlights,
     boxItems,
+    shippingPolicy: sanitizeShippingPolicy(meta.shippingPolicy ?? landing.shippingPolicy),
+    optionGroups: sanitizeOptionGroups(meta.optionGroups ?? landing.optionGroups),
+    variants: sanitizeVariantOffers(meta.variants ?? landing.variants),
+    customFields: sanitizeCustomFields(meta.customFields ?? landing.customFields),
     crossSellTargetId: landing.crossSellSlug
       ? packIdFromSlug(landing.crossSellSlug)
       : (legacy?.crossSellTargetId ?? ""),
@@ -110,9 +138,11 @@ function buildLanding(row: ProductRow, images: string[]): StorefrontPack {
       legacy?.crossSellSubtitle ?? "اكتشف باقي منتجات متجر أورفا بنفس شروط التوصيل والدفع عند الاستلام",
     crossSellCtaText: legacy?.crossSellCtaText ?? "شاهد المنتج",
     seo: {
-      title:
-        landing.seoTitle || `${row.name} — ${new Intl.NumberFormat("fr-DZ").format(price)} د.ج | متجر أورفا ORVA Store`,
-      description: landing.seoDescription || description,
+      title: pickStr(
+        landing.seoTitle,
+        `${row.name} — ${new Intl.NumberFormat("fr-DZ").format(price)} د.ج | متجر أورفا ORVA Store`,
+      ),
+      description: pickStr(landing.seoDescription, description),
       keywords: legacy?.seo.keywords ?? [row.name, "ORVA", "الجزائر", "الدفع عند الاستلام"],
     },
   };
@@ -125,6 +155,11 @@ function toStoreProduct(row: ProductRow, categoryMap?: Map<string, CategoryRecor
   const cat = categoryId ? categoryMap?.get(categoryId) : undefined;
   const parentCat = cat?.parent_id ? categoryMap?.get(cat.parent_id) : undefined;
   const categoryPath = cat ? (parentCat ? `${parentCat.name} / ${cat.name}` : cat.name) : null;
+  const shippingPolicy = sanitizeShippingPolicy(meta.shippingPolicy ?? meta.landing?.shippingPolicy);
+  const optionGroups = sanitizeOptionGroups(meta.optionGroups ?? meta.landing?.optionGroups);
+  const variants = sanitizeVariantOffers(meta.variants ?? meta.landing?.variants);
+  const customFields = sanitizeCustomFields(meta.customFields ?? meta.landing?.customFields);
+
   return {
     id: row.id,
     slug: row.slug,
@@ -139,6 +174,10 @@ function toStoreProduct(row: ProductRow, categoryMap?: Map<string, CategoryRecor
     images,
     stockQuantity: num(row.stock_quantity),
     showOutOfStock: meta.landing?.showOutOfStock === true,
+    shippingPolicy,
+    optionGroups,
+    variants,
+    customFields,
     status: row.status,
     isFeatured: row.is_featured !== false,
     sortOrder: num(meta.sortOrder, 100),
@@ -149,7 +188,7 @@ function toStoreProduct(row: ProductRow, categoryMap?: Map<string, CategoryRecor
     categoryPath,
     updatedAt: row.updated_at,
     landing: buildLanding(row, images),
-    layout: meta.layout ?? null,
+    layout: meta.layout ? normalizeProductPageLayout(meta.layout, row.slug) : null,
   };
 }
 
@@ -182,6 +221,38 @@ function sortProducts(list: StoreProduct[]): StoreProduct[] {
 
 // ── Storefront reads ─────────────────────────────────────────────────────────
 
+const DEFAULT_CATALOG_STORE_ID = "orvastore";
+const CATALOG_CACHE_TTL_SECONDS = 60;
+
+function isMissingNextCacheRuntimeError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return /incrementalCache|staticGenerationAsyncStorage|Invariant/i.test(err.message);
+}
+
+function withCatalogUnstableCache<TArgs extends unknown[], TResult>(
+  fn: (...args: TArgs) => Promise<TResult>,
+  keyParts: string[],
+  tags: string[],
+): (...args: TArgs) => Promise<TResult> {
+  const cachedFn = unstable_cache(fn, keyParts, {
+    revalidate: CATALOG_CACHE_TTL_SECONDS,
+    tags,
+  });
+  return async (...args: TArgs): Promise<TResult> => {
+    if (isUsingMockDatabaseClient()) {
+      return fn(...args);
+    }
+    try {
+      return await cachedFn(...args);
+    } catch (err) {
+      if (isMissingNextCacheRuntimeError(err)) {
+        return fn(...args);
+      }
+      throw err;
+    }
+  };
+}
+
 async function readCategoryLookupMap(): Promise<Map<string, CategoryRecord>> {
   try {
     const { categories } = await adminListCategories();
@@ -191,7 +262,7 @@ async function readCategoryLookupMap(): Promise<Map<string, CategoryRecord>> {
   }
 }
 
-export async function listPublishedProducts(): Promise<StoreProduct[]> {
+async function listPublishedProductsUncached(): Promise<StoreProduct[]> {
   try {
     const [{ data, error }, categoryMap] = await Promise.all([
       db().from("products").select("*").eq("status", "PUBLISHED"),
@@ -205,7 +276,17 @@ export async function listPublishedProducts(): Promise<StoreProduct[]> {
   }
 }
 
-export async function getPublishedProductBySlug(slug: string): Promise<StoreProduct | null> {
+const listPublishedProductsCached = withCatalogUnstableCache(
+  listPublishedProductsUncached,
+  ["catalog", "published-products", DEFAULT_CATALOG_STORE_ID],
+  [CATALOG_CACHE_TAGS.all, CATALOG_CACHE_TAGS.products],
+);
+
+export const listPublishedProducts: () => Promise<StoreProduct[]> = cache(async () => {
+  return listPublishedProductsCached();
+});
+
+async function getPublishedProductBySlugUncached(slug: string): Promise<StoreProduct | null> {
   try {
     const [{ data, error }, categoryMap] = await Promise.all([
       db().from("products").select("*").eq("slug", slug).eq("status", "PUBLISHED").maybeSingle(),
@@ -219,51 +300,163 @@ export async function getPublishedProductBySlug(slug: string): Promise<StoreProd
   }
 }
 
-/** Published products ranked by number of (non-cancelled) orders; ties fall back to catalog order. */
-export async function listBestSellers(limit = 2, published?: StoreProduct[]): Promise<StoreProduct[]> {
-  const products = published ?? (await listPublishedProducts());
+const getPublishedProductBySlugCached = withCatalogUnstableCache(
+  getPublishedProductBySlugUncached,
+  ["catalog", "published-product-by-slug", DEFAULT_CATALOG_STORE_ID],
+  [CATALOG_CACHE_TAGS.all, CATALOG_CACHE_TAGS.products],
+);
+
+export const getPublishedProductBySlug: (slug: string) => Promise<StoreProduct | null> = cache(async (slug: string) => {
+  return getPublishedProductBySlugCached(slug);
+});
+
+async function readBestSellerCountsUncached(
+  storeId: string = DEFAULT_CATALOG_STORE_ID,
+): Promise<Array<[string, number]>> {
   const counts = new Map<string, number>();
+  const normalizedStoreId = storeId.trim() || DEFAULT_CATALOG_STORE_ID;
+
+  if (resolveMysqlConfig() !== null && !isUsingMockDatabaseClient()) {
+    try {
+      const rows = await queryRows<{ pack_key: string | null; order_count: number | string }>(
+        `SELECT UPPER(pack_id) AS pack_key, COUNT(*) AS order_count
+         FROM orders
+         WHERE pack_id IS NOT NULL
+           AND TRIM(pack_id) <> ''
+           AND (store_id = ? OR (? = 'orvastore' AND store_id IS NULL))
+           AND (is_spam IS NULL OR is_spam = 0)
+           AND UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'DELETED')
+         GROUP BY UPPER(pack_id)
+         ORDER BY order_count DESC
+         LIMIT 50`,
+        [normalizedStoreId, normalizedStoreId],
+      );
+      for (const row of rows) {
+        const key = String(row.pack_key || "")
+          .trim()
+          .toUpperCase();
+        const cnt = Number(row.order_count);
+        if (key && Number.isFinite(cnt) && cnt > 0) {
+          counts.set(key, cnt);
+        }
+      }
+      return Array.from(counts.entries());
+    } catch (err) {
+      console.warn("[catalog] listBestSellers SQL aggregate fallback:", err);
+    }
+  }
+
   try {
     const { data, error } = await db()
       .from("orders")
-      .select("pack_id, status")
+      .select("pack_id, status, is_spam, store_id")
       .not("pack_id", "is", null)
       .order("created_at", { ascending: false })
-      .limit(5000);
+      .limit(500);
     if (error) throw error;
     for (const row of data ?? []) {
+      const rowStoreId = typeof row.store_id === "string" ? row.store_id.trim() : "";
+      if (rowStoreId && rowStoreId !== normalizedStoreId) continue;
+      if (!rowStoreId && normalizedStoreId !== DEFAULT_CATALOG_STORE_ID) continue;
+      if (row.is_spam === true || row.is_spam === 1) continue;
       const status = String(row.status || "").toUpperCase();
       if (status === "CANCELLED" || status === "DELETED") continue;
-      const key = String(row.pack_id).toUpperCase();
+      const key = String(row.pack_id).trim().toUpperCase();
+      if (!key) continue;
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
   } catch (err) {
     console.warn("[catalog] listBestSellers: order counts unavailable:", err);
   }
-  return products
-    .map((p, index) => ({ p, index, n: counts.get(p.packId) ?? 0 }))
-    .sort((a, b) => b.n - a.n || a.index - b.index)
-    .slice(0, limit)
-    .map((x) => x.p);
+  return Array.from(counts.entries());
+}
+
+const readBestSellerCountsCached = withCatalogUnstableCache(
+  readBestSellerCountsUncached,
+  ["catalog", "best-seller-counts"],
+  [CATALOG_CACHE_TAGS.all, CATALOG_CACHE_TAGS.bestSellers],
+);
+
+/** Published products ranked by number of (non-cancelled, non-spam) orders; ties fall back to catalog order. */
+export const listBestSellers: (limit?: number, published?: StoreProduct[]) => Promise<StoreProduct[]> = cache(
+  async (limit = 2, published?: StoreProduct[]): Promise<StoreProduct[]> => {
+    const [products, countEntries] = await Promise.all([
+      published ? Promise.resolve(published) : listPublishedProducts(),
+      readBestSellerCountsCached(DEFAULT_CATALOG_STORE_ID),
+    ]);
+    const counts = new Map<string, number>(countEntries);
+    return products
+      .map((p, index) => ({ p, index, n: counts.get(p.packId) ?? 0 }))
+      .sort((a, b) => b.n - a.n || a.index - b.index)
+      .slice(0, limit)
+      .map((x) => x.p);
+  },
+);
+
+export interface CatalogOrderPolicy {
+  published: boolean;
+  title: string;
+  basePriceDzd: number;
+  alternatePriceDzd: number | null;
+  shippingPolicy: ReturnType<typeof sanitizeShippingPolicy>;
+  variants: ReturnType<typeof sanitizeVariantOffers>;
+  stockQuantity: number;
+  lowStockThreshold: number;
+}
+
+/** Resolves authoritative product pricing, variants, and shipping policy from DB (null when DB unreachable). */
+export async function resolveCatalogOrderPolicy(packId: string): Promise<CatalogOrderPolicy | null> {
+  try {
+    const { data, error } = await db()
+      .from("products")
+      .select("name, base_price, stock_quantity, metadata, status")
+      .eq("slug", packId.toLowerCase())
+      .maybeSingle();
+    if (error) return null;
+    if (!data || data.status !== "PUBLISHED") {
+      return {
+        published: false,
+        title: "",
+        basePriceDzd: 0,
+        alternatePriceDzd: null,
+        shippingPolicy: sanitizeShippingPolicy(null),
+        variants: [],
+        stockQuantity: 0,
+        lowStockThreshold: 5,
+      };
+    }
+    const meta = (data.metadata ?? {}) as Record<string, any>;
+    const alt = meta.landing?.alternatePriceDzd ? num(meta.landing.alternatePriceDzd) : null;
+    return {
+      published: true,
+      title: String(data.name || ""),
+      basePriceDzd: num(data.base_price),
+      alternatePriceDzd: alt && alt > 0 ? alt : null,
+      shippingPolicy: sanitizeShippingPolicy(meta.shippingPolicy ?? meta.landing?.shippingPolicy),
+      variants: sanitizeVariantOffers(meta.variants ?? meta.landing?.variants),
+      stockQuantity: num(data.stock_quantity, 0),
+      lowStockThreshold: num(meta.lowStockThreshold, 5),
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** Accepted unit prices for an order line, read from the DB (null = product unknown / DB offline). */
 export async function getAllowedPricesForPack(packId: string): Promise<number[] | null> {
-  try {
-    const { data, error } = await db()
-      .from("products")
-      .select("base_price, metadata, status")
-      .eq("slug", packId.toLowerCase())
-      .maybeSingle();
-    if (error) return null;
-    if (data?.status !== "PUBLISHED") return [];
-    const prices = [num(data.base_price)];
-    const alt = data.metadata?.landing?.alternatePriceDzd;
-    if (alt) prices.push(num(alt));
-    return prices;
-  } catch {
-    return null;
+  const policy = await resolveCatalogOrderPolicy(packId);
+  if (policy === null) return null;
+  if (!policy.published) return [];
+  const prices = new Set<number>([policy.basePriceDzd]);
+  if (policy.alternatePriceDzd && policy.alternatePriceDzd > 0) {
+    prices.add(policy.alternatePriceDzd);
   }
+  for (const variant of policy.variants) {
+    if (variant.isAvailable && variant.priceDzd > 0) {
+      prices.add(variant.priceDzd);
+    }
+  }
+  return Array.from(prices);
 }
 
 // ── Admin (dashboard) ────────────────────────────────────────────────────────
@@ -434,12 +627,17 @@ function toAdminProduct(
     originalPrice: sp.originalPriceDzd,
     highlights: sp.landing.highlightsAr,
     layout: sp.layout,
-    layoutDraft: row.metadata?.layoutDraft ?? null,
+    layoutDraft: row.metadata?.layoutDraft ? normalizeProductPageLayout(row.metadata.layoutDraft, row.slug) : null,
     showOutOfStock: sp.showOutOfStock,
+    shippingPolicy: sp.shippingPolicy,
+    optionGroups: sp.optionGroups,
+    variants: sp.variants,
+    customFields: sp.customFields,
     categoryId: sp.categoryId ?? null,
     categoryName: sp.categoryName ?? null,
     categoryIcon: sp.categoryIcon ?? null,
     categoryPath: sp.categoryPath ?? null,
+    wms: sanitizeProductWmsProfile(rawMeta.wms, row.sku ?? ""),
   };
 }
 
@@ -481,6 +679,7 @@ export async function adminListProducts(): Promise<Product[]> {
         slug: sp.slug,
         publicUrl: sp.route,
         originalPrice: sp.originalPriceDzd ?? undefined,
+        wms: sanitizeProductWmsProfile(null, sp.sku || sp.packId),
       }));
     }
     throw err;
@@ -537,7 +736,7 @@ export async function adminCreateProduct(input: AdminProductInput): Promise<Prod
   const price = num(input.sellingPrice);
   if (price <= 0) throw new Error("سعر البيع غير صالح");
 
-  const slug = await uniqueSlug(slugify(input.slug || input.sku || title));
+  const slug = await uniqueSlug(slugify(pickStr(input.slug, input.sku, title)));
   const normalizedLinks = input.metaAdsLinks ?? (input.metaAdsLink ? [input.metaAdsLink] : []);
   const primaryFromLinks =
     normalizedLinks.find((l) => l.isPrimary && l.enabled) ??
@@ -555,9 +754,14 @@ export async function adminCreateProduct(input: AdminProductInput): Promise<Prod
     lowStockThreshold: input.lowStockThreshold ?? 5,
     sortOrder: 100,
     landing: { highlightsAr: input.highlights ?? [], showOutOfStock: input.showOutOfStock === true },
-    layout: input.layout ?? createDefaultLayoutConfig(slug),
+    layout: normalizeProductPageLayout(input.layout ?? createDefaultLayoutConfig(slug), slug),
+    shippingPolicy: sanitizeShippingPolicy(input.shippingPolicy),
+    optionGroups: sanitizeOptionGroups(input.optionGroups),
+    variants: sanitizeVariantOffers(input.variants),
+    customFields: sanitizeCustomFields(input.customFields),
     purchaseCost: num(input.purchaseCost, 0),
     marketingCostPerOrder: resolvedMarketingCost,
+    wms: sanitizeProductWmsProfile(input.wms, input.sku?.trim() || ""),
     ...(primaryFromLinks !== undefined ? { metaAdsLink: primaryFromLinks } : {}),
     ...(normalizedLinks.length > 0 ? { metaAdsLinks: normalizedLinks } : {}),
   };
@@ -604,10 +808,14 @@ export async function adminUpdateProduct(id: string, input: AdminProductInput): 
   }
   if (input.description !== undefined) patch.description = input.description;
   if (input.sellingPrice !== undefined) patch.base_price = num(input.sellingPrice);
-  if (input.originalPrice !== undefined) patch.original_price = input.originalPrice || null;
+  if (input.originalPrice !== undefined) {
+    patch.original_price = input.originalPrice && input.originalPrice > 0 ? input.originalPrice : null;
+  }
   if (input.stockQuantity !== undefined) patch.stock_quantity = Math.max(0, Math.round(num(input.stockQuantity)));
   if (input.status !== undefined) patch.status = STATUS_TO_DB[input.status];
-  if (input.categoryId !== undefined) patch.category_id = input.categoryId || null;
+  if (input.categoryId !== undefined) {
+    patch.category_id = input.categoryId && input.categoryId.length > 0 ? input.categoryId : null;
+  }
   if (input.images !== undefined) meta.images = input.images;
   if (input.lowStockThreshold !== undefined) meta.lowStockThreshold = input.lowStockThreshold;
   if (input.highlights !== undefined) meta.landing = { ...(meta.landing ?? {}), highlightsAr: input.highlights };
@@ -640,10 +848,28 @@ export async function adminUpdateProduct(id: string, input: AdminProductInput): 
   if (input.marketingCostPerOrder !== undefined) {
     meta.marketingCostPerOrder = Math.max(0, num(input.marketingCostPerOrder, 0));
   }
-  if (input.layoutDraft !== undefined) meta.layoutDraft = input.layoutDraft;
+  if (input.shippingPolicy !== undefined) {
+    meta.shippingPolicy = sanitizeShippingPolicy(input.shippingPolicy);
+  }
+  if (input.optionGroups !== undefined) {
+    meta.optionGroups = sanitizeOptionGroups(input.optionGroups);
+  }
+  if (input.variants !== undefined) {
+    meta.variants = sanitizeVariantOffers(input.variants);
+  }
+  if (input.customFields !== undefined) {
+    meta.customFields = sanitizeCustomFields(input.customFields);
+  }
+  if (input.layoutDraft !== undefined) {
+    meta.layoutDraft = input.layoutDraft ? normalizeProductPageLayout(input.layoutDraft, current.slug) : null;
+  }
   if (input.layout !== undefined) {
-    meta.layout = input.layout;
+    meta.layout = normalizeProductPageLayout(input.layout, current.slug);
     delete meta.layoutDraft;
+  }
+  if (input.wms !== undefined) {
+    const baseSku = (input.sku ?? current.sku ?? "").trim();
+    meta.wms = sanitizeProductWmsProfile({ ...(meta.wms ?? {}), ...input.wms }, baseSku);
   }
   patch.metadata = meta;
 

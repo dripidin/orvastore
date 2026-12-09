@@ -88,14 +88,14 @@ export function AdminLocaleProvider({ children }: { children: React.ReactNode })
 
   React.useEffect(() => {
     if (typeof document === "undefined") return;
-    const dir = "ltr";
+    const dir = locale === "ar" ? "rtl" : "ltr";
     document.documentElement.lang = locale;
     document.documentElement.dir = dir;
     window.localStorage.setItem(STORAGE_KEY, locale);
   }, [locale]);
 
   const value = React.useMemo<LocaleContextValue>(() => {
-    const dir = "ltr";
+    const dir = locale === "ar" ? "rtl" : "ltr";
     return {
       locale,
       dir,
@@ -133,11 +133,10 @@ export function useAdminLocale() {
   if (!ctx) {
     return {
       locale: "ar" as AdminLocale,
-      dir: "ltr" as const,
+      dir: "rtl" as const,
       setLocale: () => undefined,
       t: (key: DictKey) => DICT.ar[key] || key,
-      formatDzd: (n: number | null | undefined) =>
-        n === null || n === undefined ? "غير متوفر" : `${n} د.ج`,
+      formatDzd: (n: number | null | undefined) => (n === null || n === undefined ? "غير متوفر" : `${n} د.ج`),
       formatDate: (iso: string) => iso,
     };
   }

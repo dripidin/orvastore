@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect } from "react";
+
 import { ChevronUp, ShoppingBag } from "lucide-react";
 
 export interface StickyMobileOrderBarProps {
@@ -9,6 +11,27 @@ export interface StickyMobileOrderBarProps {
 }
 
 export function StickyMobileOrderBar({ priceDzd, originalPriceDzd, packName }: StickyMobileOrderBarProps) {
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const rootStyle = document.documentElement.style;
+    const media = window.matchMedia("(max-width: 767px)");
+
+    const syncToastOffset = () => {
+      if (media.matches) {
+        rootStyle.setProperty("--orva-toast-bottom", "5rem");
+      } else {
+        rootStyle.removeProperty("--orva-toast-bottom");
+      }
+    };
+
+    syncToastOffset();
+    media.addEventListener("change", syncToastOffset);
+    return () => {
+      media.removeEventListener("change", syncToastOffset);
+      rootStyle.removeProperty("--orva-toast-bottom");
+    };
+  }, []);
+
   const handleScrollToForm = () => {
     const formElement = document.getElementById("order-form-container") || document.getElementById("order-form");
     if (formElement) {

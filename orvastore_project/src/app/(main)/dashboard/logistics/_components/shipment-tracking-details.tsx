@@ -26,6 +26,8 @@ import type { CourierRemarkItem, ParcelLocationStage } from "@/lib/couriers/type
 import { getLocationStageLabelAr } from "@/lib/delivery/courier-status-mapper";
 import { ALGERIA_69_WILAYAS } from "@/lib/geo/algeria-69";
 import { orvaFetch } from "@/lib/orva-api";
+import { workspaceOrdersApi } from "@/lib/workspace/workspace-api";
+import { useWorkspaceAudience } from "@/lib/workspace/workspace-audience";
 
 interface TrackingActivity {
   date?: string;
@@ -114,6 +116,7 @@ function Fact({ icon, label, value }: { icon: React.ReactNode; label: string; va
 }
 
 export function ShipmentTrackingDetails({ order }: ShipmentTrackingDetailsProps) {
+  const ordersApi = workspaceOrdersApi(useWorkspaceAudience());
   const trackingCode = order?.redex_tracking_code?.trim() || null;
   const [data, setData] = React.useState<TrackingInfo | null>(null);
   const [loading, setLoading] = React.useState(false);
@@ -127,7 +130,7 @@ export function ShipmentTrackingDetails({ order }: ShipmentTrackingDetailsProps)
       try {
         const qs = new URLSearchParams({ action: "track", tracking: code });
         if (order?.courierId) qs.set("courierId", order.courierId);
-        const res = await orvaFetch(`/api/delivery?${qs.toString()}`, {
+        const res = await orvaFetch(`${ordersApi}?${qs.toString()}`, {
           cache: "no-store",
           credentials: "same-origin",
         });
@@ -140,7 +143,7 @@ export function ShipmentTrackingDetails({ order }: ShipmentTrackingDetailsProps)
         setLoading(false);
       }
     },
-    [order?.courierId],
+    [order?.courierId, ordersApi],
   );
 
   React.useEffect(() => {
@@ -153,7 +156,7 @@ export function ShipmentTrackingDetails({ order }: ShipmentTrackingDetailsProps)
     if (!trackingCode || !remarkDraft.trim()) return;
     setSendingRemark(true);
     try {
-      const res = await orvaFetch("/api/delivery", {
+      const res = await orvaFetch(ordersApi, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

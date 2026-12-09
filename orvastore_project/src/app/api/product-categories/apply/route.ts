@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
 import { adminApplyCategoryAssignments } from "@/lib/categories/server";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 
 export const dynamic = "force-dynamic";
 
@@ -44,8 +45,9 @@ export async function POST(request: NextRequest) {
       usedRpc: result.usedRpc,
     });
   } catch (error) {
+    console.error("[API /api/product-categories/apply] POST error:", error);
     return NextResponse.json(
-      { success: false, error: error instanceof Error ? error.message : "تعذر حفظ ارتباطات المنتجات." },
+      { success: false, error: safePublicErrorMessage(error, "تعذر حفظ ارتباطات المنتجات.") },
       { status: 400 },
     );
   }

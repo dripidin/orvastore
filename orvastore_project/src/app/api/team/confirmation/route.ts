@@ -20,14 +20,21 @@ import {
   authenticateConfirmationMember,
   confirmationKpi,
   createConfirmationMember,
+  getConfirmationPayoutRate,
+  getOrderDiscountCap,
   hasRevealedPhone,
+  listConfirmationMemberReports,
   listConfirmationMembers,
   listStaffOrderQueue,
+  listTeamAudit,
   listTeamMessages,
   recordConfirmationOutcome,
   revealOrderPhone,
   setConfirmationMemberActive,
+  setConfirmationPayoutRate,
+  setOrderDiscountCap,
   TeamValidationError,
+  updateConfirmationMemberSettings,
   verifyActiveStaffSession,
 } from "@/lib/team/confirmation-team";
 
@@ -81,29 +88,31 @@ export async function GET(request: NextRequest) {
   }
 
   const admin = (await verifyAdminSession(request)) || isLocalDevDemoAdminRequest(request);
-  if (requestedActor === "admin") {
-    if (!admin) {
-      return jsonNoStore({ success: false, error: "Unauthorized" }, 401);
-    }
-    const [members, kpi, messages] = await Promise.all([
-      listConfirmationMembers(),
-      confirmationKpi(),
-      listTeamMessages(),
-    ]);
-    return jsonNoStore({
-      success: true,
-      role: "admin",
-      members,
-      kpi,
-      messages,
-    });
+  if (requestedActor === "admin" && !admin) {
+    return jsonNoStore({ success: false, error: "Unauthorized" }, 401);
   }
-
   if (admin) {
-    const [members, kpi, messages] = await Promise.all([
+    if (view === "discount_cap") {
+      const orderId = request.nextUrl.searchParams.get("orderId") || "";
+      const cap = await getOrderDiscountCap(orderId);
+      return jsonNoStore({ success: true, maxPercent: cap });
+    }
+    if (view === "chat_inbox") {
+      const [members, messages] = await Promise.all([listConfirmationMembers(), listTeamMessages()]);
+      return jsonNoStore({
+        success: true,
+        role: "admin",
+        members: members.map((member) => ({ id: member.id, name: member.name, username: member.username })),
+        messages,
+      });
+    }
+    const memberId = request.nextUrl.searchParams.get("memberId") || undefined;
+    const [members, kpi, messages, audit, reports] = await Promise.all([
       listConfirmationMembers(),
       confirmationKpi(),
       listTeamMessages(),
+      listTeamAudit(memberId),
+      listConfirmationMemberReports(),
     ]);
     return jsonNoStore({
       success: true,
@@ -111,6 +120,9 @@ export async function GET(request: NextRequest) {
       members,
       kpi,
       messages,
+      audit,
+      reports,
+      payoutRateDzd: getConfirmationPayoutRate(),
     });
   }
 
@@ -194,7 +206,20 @@ export async function POST(request: NextRequest) {
     const admin = (await verifyAdminSession(request)) || isLocalDevDemoAdminRequest(request);
     const staff = await verifyActiveStaffSession(request);
 
-    if (action === "create" || action === "active") {
+    if (action === "set_payout_rate") {
+      if (!admin) {
+        return jsonNoStore({ success: false, error: "انتهت جلسة الإدارة — يرجى تسجيل الدخول بحساب الأدمن أولاً." }, 403);
+      }
+      const rate = setConfirmationPayoutRate(Number(body.rateDzd));
+      return jsonNoStore({ success: true, payoutRateDzd: rate });
+    }
+
+    if (
+      action === "create" ||
+      action === "active" ||
+      action === "update_member_settings" ||
+      action === "set_order_discount_cap"
+    ) {
       if (!admin) {
         return jsonNoStore({ success: false, error: "انتهت جلسة الإدارة — يرجى تسجيل الدخول بحساب الأدمن أولاً." }, 403);
       }
@@ -204,7 +229,39 @@ export async function POST(request: NextRequest) {
           username: String(body.username || ""),
           password: String(body.password || ""),
         });
+        const payoutRateDzd =
+          body.payoutRateDzd == null || body.payoutRateDzd === "" ? undefined : Number(body.payoutRateDzd);
+        const maxDiscountPercent =
+          body.maxDiscountPercent == null || body.maxDiscountPercent === ""
+            ? undefined
+            : Number(body.maxDiscountPercent);
+        if (payoutRateDzd != null || maxDiscountPercent != null) {
+          const updated = await updateConfirmationMemberSettings(member.id, {
+            payoutRateDzd,
+            maxDiscountPercent,
+          });
+          return jsonNoStore({ success: true, member: updated });
+        }
         return jsonNoStore({ success: true, member });
+      }
+      if (action === "update_member_settings") {
+        const patch: { payoutRateDzd?: number | null; maxDiscountPercent?: number } = {};
+        if ("payoutRateDzd" in body) {
+          patch.payoutRateDzd =
+            body.payoutRateDzd === "" || body.payoutRateDzd == null ? null : Number(body.payoutRateDzd);
+        }
+        if (body.maxDiscountPercent != null && body.maxDiscountPercent !== "") {
+          patch.maxDiscountPercent = Number(body.maxDiscountPercent);
+        }
+        const updated = await updateConfirmationMemberSettings(String(body.id || body.memberId || ""), patch);
+        return jsonNoStore({ success: true, member: updated });
+      }
+      if (action === "set_order_discount_cap") {
+        const cap = await setOrderDiscountCap(
+          String(body.orderId || ""),
+          Number(body.maxPercent ?? body.maxDiscountPercent),
+        );
+        return jsonNoStore({ success: true, ...cap });
       }
       const updated = await setConfirmationMemberActive(String(body.id || ""), Boolean(body.active));
       return jsonNoStore({ success: true, member: updated });

@@ -2,19 +2,34 @@
 
 import * as React from "react";
 
+import dynamic from "next/dynamic";
+
 import { AlertCircle, Forklift, RefreshCw } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { fetchOrvaOrders, formatDzd, type OrvaOrder } from "@/lib/orva-api";
+import { getWorkspaceOrdersRepository } from "@/lib/workspace/workspace-api";
+import { useWorkspaceAudience, WorkspaceAudienceProvider } from "@/lib/workspace/workspace-audience";
+import type { WorkspaceAudience } from "@/lib/workspace/workspace-types";
 
 import { OrderSwitchDialog } from "../../ecommerce/_components/order-switch-dialog";
-import { AlgeriaMap } from "./algeria-map";
 import { DeliveryStatsStrip } from "./delivery-stats-strip";
 import { SelectedShipmentSummary } from "./selected-shipment-summary";
 import { ShipmentDetailsCard } from "./shipment-details-card";
 import { ShipmentTrackingDetails } from "./shipment-tracking-details";
 import { ShipmentsTable } from "./shipments-table";
+
+const AlgeriaMap = dynamic(() => import("./algeria-map").then((mod) => mod.AlgeriaMap), {
+  ssr: false,
+  loading: () => (
+    <div
+      role="status"
+      className="h-[520px] w-full animate-pulse rounded-xl border bg-muted/40"
+      aria-label="جاري تحميل خريطة الجزائر"
+    />
+  ),
+});
 
 function extractConversionsFromRemarks(remarks: any): { isSwitched: boolean } {
   if (!remarks) return { isSwitched: false };
@@ -31,7 +46,8 @@ function extractConversionsFromRemarks(remarks: any): { isSwitched: boolean } {
   return { isSwitched: false };
 }
 
-export function Logistics() {
+function LogisticsWorkspace() {
+  const audience = useWorkspaceAudience();
   const [orders, setOrders] = React.useState<any[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -56,7 +72,8 @@ export function Logistics() {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const liveOrders = await fetchOrvaOrders();
+      const liveOrders =
+        audience === "member" ? await getWorkspaceOrdersRepository("member").getOrders() : await fetchOrvaOrders();
       const mapped = liveOrders.map(toLogisticsOrder);
       if (isMountedRef.current) {
         setOrders(mapped);
@@ -73,7 +90,7 @@ export function Logistics() {
         setIsLoading(false);
       }
     }
-  }, []); // Stable reference with empty dependency array!
+  }, [audience]);
 
   React.useEffect(() => {
     void fetchOrders();
@@ -120,7 +137,7 @@ export function Logistics() {
           <div className="flex items-center gap-2.5">
             <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground flex items-center gap-2.5">
               <Forklift className="size-6 text-primary" />
-              <span>اللوجستيك والتوصيل (ORVA LOGISTICS)</span>
+              <span>اللوجستيك</span>
             </h1>
           </div>
           <p className="text-muted-foreground text-xs sm:text-sm">
@@ -208,6 +225,14 @@ export function Logistics() {
         />
       )}
     </div>
+  );
+}
+
+export function Logistics({ workspace = "admin" }: { workspace?: WorkspaceAudience }) {
+  return (
+    <WorkspaceAudienceProvider audience={workspace}>
+      <LogisticsWorkspace />
+    </WorkspaceAudienceProvider>
   );
 }
 
