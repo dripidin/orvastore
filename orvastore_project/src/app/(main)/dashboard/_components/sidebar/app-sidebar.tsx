@@ -25,7 +25,6 @@ import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 import { NavMain } from "./nav-main";
 import { NavUser } from "./nav-user";
-import { SupportCard } from "./support-card";
 
 interface CachedBranding {
   brandName: string;
@@ -150,7 +149,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         </Suspense>
       </SidebarContent>
       <SidebarFooter>
-        <SupportCard brandName={brandName} />
         <NavUser />
       </SidebarFooter>
     </Sidebar>

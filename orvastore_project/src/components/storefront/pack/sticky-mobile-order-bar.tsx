@@ -4,6 +4,8 @@ import { useEffect } from "react";
 
 import { ChevronUp, ShoppingBag } from "lucide-react";
 
+import { useOrderFormStyle } from "@/components/storefront/checkout/order-form-style";
+
 export interface StickyMobileOrderBarProps {
   priceDzd: number;
   originalPriceDzd: number;
@@ -11,6 +13,7 @@ export interface StickyMobileOrderBarProps {
 }
 
 export function StickyMobileOrderBar({ priceDzd, originalPriceDzd, packName }: StickyMobileOrderBarProps) {
+  const monochrome = useOrderFormStyle() === "monochrome";
   useEffect(() => {
     if (typeof window === "undefined") return;
     const rootStyle = document.documentElement.style;
@@ -52,9 +55,13 @@ export function StickyMobileOrderBar({ priceDzd, originalPriceDzd, packName }: S
       <div className="max-w-lg mx-auto flex min-w-0 items-center justify-between gap-2">
         {/* Price Column */}
         <div className="text-right shrink-0 min-w-0">
-          <div className="text-[10px] text-amber-700 font-bold leading-tight">الدفع عند الاستلام</div>
-          <div className="text-base sm:text-lg font-black text-slate-900 leading-tight whitespace-nowrap font-mono">
-            {priceDzd.toLocaleString("fr-DZ")} <span className="text-[11px] font-sans text-amber-600">د.ج</span>
+          <div
+            className={`whitespace-nowrap font-mono text-base font-black leading-tight sm:text-lg ${
+              monochrome ? "text-neutral-950" : "text-slate-900"
+            }`}
+          >
+            {priceDzd.toLocaleString("fr-DZ")}{" "}
+            <span className={`font-sans text-[11px] ${monochrome ? "text-neutral-500" : "text-amber-600"}`}>د.ج</span>
           </div>
           {originalPriceDzd > priceDzd && (
             <div className="text-[10px] text-slate-400 line-through whitespace-nowrap font-mono">
@@ -67,7 +74,11 @@ export function StickyMobileOrderBar({ priceDzd, originalPriceDzd, packName }: S
         <button
           type="button"
           onClick={handleScrollToForm}
-          className="min-w-0 flex-1 inline-flex items-center justify-center gap-1.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black text-xs sm:text-sm py-2.5 px-3 rounded-xl shadow-lg shadow-amber-500/20 active:scale-95 transition cursor-pointer leading-snug text-center"
+          className={`inline-flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-center font-black text-xs leading-snug shadow-lg transition active:scale-95 sm:text-sm ${
+            monochrome
+              ? "bg-neutral-950 text-white hover:bg-neutral-800"
+              : "bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-amber-500/20 hover:from-amber-600 hover:to-amber-700"
+          }`}
         >
           <ShoppingBag className="size-4 shrink-0" />
           <span className="truncate sm:whitespace-normal">اطلب الآن — عند الاستلام</span>

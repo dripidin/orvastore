@@ -4,6 +4,7 @@ import * as React from "react";
 
 import { Check, Minus, Plus, Sparkles, Truck } from "lucide-react";
 
+import { useOrderFormStyle } from "@/components/storefront/checkout/order-form-style";
 import {
   formatShippingBadgeAr,
   type ProductOptionGroup,
@@ -42,6 +43,7 @@ export function VariantOfferPicker({
   variants = [],
   onChange,
 }: VariantOfferPickerProps) {
+  const monochrome = useOrderFormStyle() === "monochrome";
   const availableVariants = React.useMemo(
     () => variants.filter((v) => v.isAvailable && (v.stock === null || v.stock === undefined || v.stock > 0)),
     [variants],
@@ -146,7 +148,9 @@ export function VariantOfferPicker({
             <div key={group.id} className="space-y-1.5">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-slate-800">{group.name}:</span>
-                <span className="font-semibold text-amber-800">{selectedOptions[group.name] ?? ""}</span>
+                <span className={`font-semibold ${monochrome ? "text-neutral-800" : "text-amber-800"}`}>
+                  {selectedOptions[group.name] ?? ""}
+                </span>
               </div>
               <div className="flex flex-wrap gap-2">
                 {group.values.map((val) => {
@@ -178,11 +182,15 @@ export function VariantOfferPicker({
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 font-extrabold text-xs text-slate-900 sm:text-sm">
-              <Sparkles className="size-4 text-amber-600" aria-hidden="true" />
+              <Sparkles className={`size-4 ${monochrome ? "text-neutral-700" : "text-amber-600"}`} aria-hidden="true" />
               <span>اختر العرض أو الباقة المناسبة لك:</span>
             </span>
             {shippingBadge && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 font-bold text-[10px] text-emerald-900">
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-bold text-[10px] ${
+                  monochrome ? "bg-neutral-200 text-neutral-900" : "bg-emerald-100 text-emerald-900"
+                }`}
+              >
                 <Truck className="size-3" aria-hidden="true" />
                 {shippingBadge}
               </span>
@@ -204,29 +212,47 @@ export function VariantOfferPicker({
                   onClick={() => handleSelectVariant(variant)}
                   className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border p-3 text-right transition ${
                     isSelected
-                      ? "border-2 border-amber-500 bg-amber-50/70 shadow-xs"
-                      : "border-slate-200 bg-slate-50/60 hover:border-amber-300 hover:bg-white"
+                      ? monochrome
+                        ? "border-2 border-neutral-900 bg-neutral-100 shadow-xs"
+                        : "border-2 border-amber-500 bg-amber-50/70 shadow-xs"
+                      : monochrome
+                        ? "border-neutral-200 bg-neutral-50/60 hover:border-neutral-400 hover:bg-white"
+                        : "border-slate-200 bg-slate-50/60 hover:border-amber-300 hover:bg-white"
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <span
                       aria-hidden="true"
                       className={`grid size-4 shrink-0 place-items-center rounded-full border-2 ${
-                        isSelected ? "border-amber-600 bg-amber-500 text-slate-950" : "border-slate-400 bg-white"
+                        isSelected
+                          ? monochrome
+                            ? "border-neutral-900 bg-neutral-900 text-white"
+                            : "border-amber-600 bg-amber-500 text-slate-950"
+                          : "border-slate-400 bg-white"
                       }`}
                     >
-                      {isSelected && <span className="size-1.5 rounded-full bg-slate-950" />}
+                      {isSelected && (
+                        <span className={`size-1.5 rounded-full ${monochrome ? "bg-white" : "bg-slate-950"}`} />
+                      )}
                     </span>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-extrabold text-xs text-slate-900 sm:text-sm">{variant.label}</span>
                         {variant.badgeAr && (
-                          <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-bold text-[10px] text-amber-900">
+                          <span
+                            className={`rounded-full px-2 py-0.5 font-bold text-[10px] ${
+                              monochrome ? "bg-neutral-200 text-neutral-900" : "bg-amber-500/20 text-amber-900"
+                            }`}
+                          >
                             {variant.badgeAr}
                           </span>
                         )}
                         {variant.freeShippingOverride && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-[10px] text-emerald-800">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-bold text-[10px] ${
+                              monochrome ? "bg-neutral-200 text-neutral-800" : "bg-emerald-100 text-emerald-800"
+                            }`}
+                          >
                             <Truck className="size-2.5" aria-hidden="true" />
                             توصيل مجاني
                           </span>
@@ -255,7 +281,13 @@ export function VariantOfferPicker({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="font-bold text-xs text-slate-900 sm:text-sm">الكمية المطلوبة</div>
-            {shippingBadge && <div className="mt-0.5 font-semibold text-[11px] text-emerald-700">{shippingBadge}</div>}
+            {shippingBadge && (
+              <div
+                className={`mt-0.5 font-semibold text-[11px] ${monochrome ? "text-neutral-700" : "text-emerald-700"}`}
+              >
+                {shippingBadge}
+              </div>
+            )}
           </div>
           <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1">
             <button

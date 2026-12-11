@@ -7,6 +7,7 @@ import Link from "next/link";
 import { CheckCircle2, Home, ShieldCheck, Star, Truck } from "lucide-react";
 
 import { EmbeddedCodOrderForm } from "@/components/storefront/checkout/embedded-cod-order-form";
+import { OrderFormStyleProvider } from "@/components/storefront/checkout/order-form-style";
 import { CustomSpecsSection } from "@/components/storefront/pack/custom-specs-section";
 import {
   ProductFaqSection,
@@ -14,6 +15,7 @@ import {
   PromoBlocksSection,
 } from "@/components/storefront/pack/landing-rich-blocks";
 import { MediaGalleryLightbox } from "@/components/storefront/pack/media-gallery-lightbox";
+import { OfferCountdown } from "@/components/storefront/pack/offer-countdown";
 import { PackCrossSell } from "@/components/storefront/pack/pack-cross-sell";
 import { StickyMobileOrderBar } from "@/components/storefront/pack/sticky-mobile-order-bar";
 import { VariantOfferPicker, type VariantSelectionSnapshot } from "@/components/storefront/pack/variant-offer-picker";
@@ -31,13 +33,16 @@ import {
 } from "@/lib/delivery/shipping-policy";
 import {
   createDefaultLayoutConfig,
+  getSectionStyleCss,
   type ProductPageLayoutConfig,
   type ProductPageSectionId,
 } from "@/lib/repository/layout-types";
-import type {
-  CodFormCustomizationConfig,
-  StorefrontSpreeThemeConfig,
-  StoreThemeTemplateId,
+import {
+  type CodFormCustomizationConfig,
+  DEFAULT_COD_FORM_CONFIG,
+  type StorefrontSpreeThemeConfig,
+  type StoreThemeTemplateId,
+  sanitizeCodFormConfig,
 } from "@/lib/settings/storefront-theme";
 
 export interface DynamicPackLayoutProps {
@@ -113,6 +118,15 @@ export function DynamicPackLayout({
   const isSpreeVisual =
     layoutConfig.templateStyle === "storefront_classic" ||
     (themeTemplate === "storefront_spree" && layoutConfig.templateStyle !== "cod_landing");
+  const formCfg = sanitizeCodFormConfig(layoutConfig.codFormConfig, codFormConfig ?? DEFAULT_COD_FORM_CONFIG);
+  const monochrome = formCfg.formStyle === "monochrome";
+  const showPriceNow = formCfg.showPriceNow !== false;
+  const showPriceBefore = formCfg.showPriceBefore !== false;
+  const showHeadline = formCfg.showHeadline !== false;
+  const showOrderForm = formCfg.showOrderForm !== false;
+  const offerTimerEndsAt = formCfg.offerTimerEndsAt ?? null;
+  const showOfferTimer = formCfg.showOfferTimer !== false && Boolean(offerTimerEndsAt);
+  const formatPrice = (value: number) => `${new Intl.NumberFormat("fr-DZ").format(value)} د.ج`;
 
   useEffect(() => {
     trackTikTokViewContent({
@@ -126,6 +140,8 @@ export function DynamicPackLayout({
       priceDzd: pack.priceDzd,
     });
   }, [packId, pack.nameAr, pack.priceDzd]);
+
+  const sectionStyle = (sectionId: ProductPageSectionId) => getSectionStyleCss(layoutConfig.sectionStyles?.[sectionId]);
 
   // Section visibility predicate
   const isSectionVisible = (sectionId: ProductPageSectionId): boolean => {
@@ -147,7 +163,7 @@ export function DynamicPackLayout({
       case "faq":
         return layoutConfig.showFaq !== false;
       case "orderForm":
-        return true; // Essential checkout form can never be disabled
+        return showOrderForm;
       default:
         return true;
     }
@@ -155,13 +171,19 @@ export function DynamicPackLayout({
 
   // Section Component Renderers
   const renderBreadcrumbs = () => (
-    <nav aria-label="مسار التنقل" className="mb-6 flex items-center gap-2 text-xs text-slate-500">
-      <Link href="/" className="hover:text-amber-600 flex items-center gap-1 transition">
+    <nav
+      aria-label="مسار التنقل"
+      className={`flex items-center gap-2 text-xs text-slate-500 ${monochrome ? "" : "mb-6"}`}
+    >
+      <Link
+        href="/"
+        className={`flex items-center gap-1 transition ${monochrome ? "hover:text-neutral-900" : "hover:text-amber-600"}`}
+      >
         <Home className="size-3.5" />
         <span>الرئيسية</span>
       </Link>
       <span>/</span>
-      <Link href="/shop/" className="hover:text-amber-600 transition">
+      <Link href="/shop/" className={`transition ${monochrome ? "hover:text-neutral-900" : "hover:text-amber-600"}`}>
         كل المنتجات
       </Link>
       <span>/</span>
@@ -181,147 +203,6 @@ export function DynamicPackLayout({
     />
   );
 
-  const showTitleBadge = layoutConfig.showTitleBadge !== false;
-  const showTitleRating = layoutConfig.showTitleRating !== false;
-  const showTitleSubtitle = layoutConfig.showTitleSubtitle !== false;
-  const showTitlePriceBox = layoutConfig.showTitlePriceBox !== false;
-  const showTitleTrustStrip = layoutConfig.showTitleTrustStrip !== false;
-  const showTitleQuickCta = layoutConfig.showTitleQuickCta !== false;
-
-  const renderTitleCard = () => (
-    <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-sm space-y-5 text-right">
-      {(showTitleBadge || (showTitleRating && pack.reviewsCount > 0)) && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {showTitleBadge && (
-            <span className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-800 border border-amber-200/80 rounded-full px-3 py-1 text-xs font-bold shadow-2xs">
-              {pack.badgeAr}
-            </span>
-          )}
-          {showTitleRating && pack.reviewsCount > 0 && (
-            <div className="flex items-center gap-1.5 text-xs text-slate-500">
-              <div className="flex text-amber-500">
-                {[...Array(5)].map((_, i) => (
-                  <Star key={i} className="size-4 fill-amber-500 text-amber-500" />
-                ))}
-              </div>
-              <span className="font-bold text-slate-900 font-mono">{pack.rating} / 5</span>
-              <span>({pack.reviewsCount} تقييم زبون حقيقي)</span>
-            </div>
-          )}
-        </div>
-      )}
-
-      <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-900 leading-tight">{pack.nameAr}</h1>
-
-      {showTitleSubtitle && <p className="text-sm sm:text-base text-slate-600 leading-relaxed">{pack.subtitleAr}</p>}
-
-      {/* Sleek Pricing Section */}
-      {showTitlePriceBox && (
-        <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-baseline gap-3">
-            <span className="text-2xl sm:text-3xl font-black text-amber-600 font-mono">
-              {new Intl.NumberFormat("fr-DZ").format(activePriceDzd)} د.ج
-            </span>
-            {hasDiscount && activeOrigPriceDzd && (
-              <>
-                <span className="text-sm line-through text-slate-400 font-mono">
-                  {new Intl.NumberFormat("fr-DZ").format(activeOrigPriceDzd)} د.ج
-                </span>
-                <span className="text-[10px] bg-red-50 text-red-700 border border-red-200 px-2 py-0.5 rounded font-bold">
-                  توفير {new Intl.NumberFormat("fr-DZ").format(activeSavingsDzd)} د.ج
-                </span>
-              </>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {shippingBadgeAr && (
-              <div className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1 font-bold text-xs text-emerald-800">
-                <Truck className="size-3.5 shrink-0" aria-hidden="true" />
-                <span>{shippingBadgeAr}</span>
-              </div>
-            )}
-            {showOutOfStock ? (
-              <div className="text-xs text-white font-bold bg-slate-900 px-3 py-1 rounded-lg">نفدت الكمية مؤقتاً</div>
-            ) : (
-              <div className="text-xs text-amber-800 font-medium bg-amber-100 border border-amber-300 px-3 py-1 rounded-lg">
-                الدفع عند الاستلام
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Interactive Variants, Bundle Offers & Options */}
-      <VariantOfferPicker
-        basePriceDzd={pack.priceDzd}
-        originalPriceDzd={pack.originalPriceDzd > 0 ? pack.originalPriceDzd : null}
-        shippingPolicy={shippingPolicy}
-        optionGroups={optionGroups}
-        variants={variants}
-        onChange={handleVariantChange}
-      />
-
-      {/* Highlights Bullet List (controlled by showDescription) */}
-      {layoutConfig.showDescription && pack.highlightsAr.length > 0 && (
-        <div className="space-y-2.5 pt-2">
-          <h2 className="font-bold text-sm text-slate-900">أهم ما يميز هذه الباقة:</h2>
-          <ul className="space-y-2 text-xs sm:text-sm text-slate-700">
-            {pack.highlightsAr.map((highlight, index) => (
-              <li key={index} className="flex items-start gap-2.5">
-                <CheckCircle2 className="size-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span>{highlight}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {/* High-Contrast Reassurance Mini Grid */}
-      {showTitleTrustStrip && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t border-slate-200 text-xs">
-          <div className="flex min-w-0 items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
-            <ShieldCheck className="size-4 text-emerald-600 shrink-0" />
-            <div className="min-w-0">
-              <div className="font-bold text-slate-900">المعاينة قبل الدفع</div>
-              <div className="text-slate-500 text-[10px]">افحص محتوى الطرد يداً بيد</div>
-            </div>
-          </div>
-          <div className="flex min-w-0 items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
-            <Truck className="size-4 text-amber-600 shrink-0" />
-            <div className="min-w-0">
-              <div className="font-bold text-slate-900">توصيل سريع لجميع الولايات</div>
-              <div className="text-slate-500 text-[10px]">خلال 24 إلى 48 ساعة</div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Mobile CTA Button */}
-      {showTitleQuickCta && (
-        <div className="pt-2 lg:hidden">
-          <a
-            href="#order-form-container"
-            className="w-full min-w-0 inline-flex flex-wrap items-center justify-center gap-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black text-sm sm:text-base rounded-xl px-4 py-3.5 shadow-md transition active:scale-[0.99] text-center"
-          >
-            <span>اطلب الآن — الدفع عند الاستلام</span>
-            <span className="rounded-lg bg-slate-950/15 px-2 py-0.5 font-mono text-xs font-black whitespace-nowrap">
-              {new Intl.NumberFormat("fr-DZ").format(activePriceDzd)} د.ج
-            </span>
-          </a>
-        </div>
-      )}
-    </div>
-  );
-
-  const renderSubtitleBanner = () => (
-    <div className="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-4 text-slate-700 text-sm leading-relaxed text-right">
-      <span className="inline-block bg-amber-500 text-slate-950 text-xs px-2.5 py-0.5 rounded-full font-bold ml-2">
-        {pack.badgeAr}
-      </span>
-      {pack.subtitleAr}
-    </div>
-  );
-
   const renderDescriptionCard = () => (
     <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-sm space-y-4 text-right">
       <h2 className="text-lg sm:text-xl font-bold text-slate-900">تفاصيل ومواصفات الباقة الكاملة</h2>
@@ -330,7 +211,9 @@ export function DynamicPackLayout({
         <ul className="space-y-2 text-xs sm:text-sm text-slate-700">
           {pack.highlightsAr.map((highlight, index) => (
             <li key={index} className="flex items-start gap-2.5">
-              <CheckCircle2 className="size-4 text-emerald-600 shrink-0 mt-0.5" />
+              <CheckCircle2
+                className={`mt-0.5 size-4 shrink-0 ${monochrome ? "text-neutral-700" : "text-emerald-600"}`}
+              />
               <span>{highlight}</span>
             </li>
           ))}
@@ -339,22 +222,32 @@ export function DynamicPackLayout({
     </div>
   );
 
-  const renderOrderForm = () => (
-    <EmbeddedCodOrderForm
-      lockedPackId={packId}
-      defaultPrice={activePriceDzd}
-      defaultProductName={pack.nameAr}
-      originalPrice={activeOrigPriceDzd ?? undefined}
-      savings={activeSavingsDzd}
-      codFormConfig={codFormConfig}
-      shippingPolicy={shippingPolicy}
-      quantity={selection.quantity}
-      selectedVariantId={selection.selectedVariantId}
-      selectedVariantLabel={selection.selectedVariantLabel}
-      variantFreeShippingOverride={selection.variantFreeShippingOverride}
-      showCommuneOfficeNotice={layoutConfig.showCommuneOfficeNotice !== false}
-    />
-  );
+  const renderOrderForm = () =>
+    !showOrderForm ? (
+      <div
+        role="status"
+        className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-6 text-center text-sm text-slate-600"
+      >
+        الطلب من هذه الصفحة متوقف حالياً.
+      </div>
+    ) : (
+      <EmbeddedCodOrderForm
+        lockedPackId={packId}
+        defaultPrice={activePriceDzd}
+        defaultProductName={pack.nameAr}
+        originalPrice={activeOrigPriceDzd ?? undefined}
+        savings={activeSavingsDzd}
+        codFormConfig={formCfg}
+        shippingPolicy={shippingPolicy}
+        quantity={selection.quantity}
+        selectedVariantId={selection.selectedVariantId}
+        selectedVariantLabel={selection.selectedVariantLabel}
+        variantFreeShippingOverride={selection.variantFreeShippingOverride}
+        showCommuneOfficeNotice={layoutConfig.showCommuneOfficeNotice !== false}
+        suppressPriceSummary={monochrome ? showPriceNow : false}
+        hideSubmitPrice={monochrome ? showPriceNow || formCfg.showSummaryBox : false}
+      />
+    );
 
   const renderFeatures = () =>
     pack.boxItems.length > 0 ? <WhatsInTheBox items={pack.boxItems} packName={pack.nameAr} /> : null;
@@ -384,6 +277,151 @@ export function DynamicPackLayout({
 
   const renderFaq = () => <ProductFaqSection customFaqs={layoutConfig.faqItems} />;
 
+  const showTitleBadge = layoutConfig.showTitleBadge !== false;
+  const hasPackBadge = Boolean(pack.badgeAr.trim());
+  const showTitleRating = layoutConfig.showTitleRating !== false;
+  const showTitleSubtitle = layoutConfig.showTitleSubtitle !== false;
+  const showTitlePriceBox = layoutConfig.showTitlePriceBox !== false;
+  const showTitleTrustStrip = layoutConfig.showTitleTrustStrip !== false;
+  const showTitleQuickCta = layoutConfig.showTitleQuickCta !== false;
+
+  const renderTitleCard = () => (
+    <div className="space-y-5 rounded-3xl border border-slate-200 bg-white p-6 text-right shadow-sm sm:p-8">
+      {((showTitleBadge && hasPackBadge) || (showTitleRating && pack.reviewsCount > 0)) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {showTitleBadge && hasPackBadge ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200/80 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800 shadow-2xs">
+              {pack.badgeAr}
+            </span>
+          ) : null}
+          {showTitleRating && pack.reviewsCount > 0 ? (
+            <div className="flex items-center gap-1.5 text-xs text-slate-500">
+              <div className="flex text-amber-500">
+                {[...Array(5)].map((_, i) => (
+                  <Star key={i} className="size-4 fill-amber-500 text-amber-500" />
+                ))}
+              </div>
+              <span className="font-mono font-bold text-slate-900">{pack.rating} / 5</span>
+              <span>({pack.reviewsCount} تقييم زبون حقيقي)</span>
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {showHeadline ? (
+        <h1 className="text-2xl font-black leading-tight text-slate-900 sm:text-3xl lg:text-4xl">{pack.nameAr}</h1>
+      ) : (
+        <h1 className="sr-only">{pack.nameAr}</h1>
+      )}
+
+      {showTitleSubtitle ? (
+        <p className="text-sm leading-relaxed text-slate-600 sm:text-base">{pack.subtitleAr}</p>
+      ) : null}
+
+      {showTitlePriceBox ? (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
+          <div className="flex flex-wrap items-baseline gap-3">
+            {showPriceNow ? (
+              <span className="font-mono text-2xl font-black text-amber-600 sm:text-3xl">
+                {formatPrice(activePriceDzd)}
+              </span>
+            ) : null}
+            {showPriceBefore && hasDiscount && activeOrigPriceDzd ? (
+              <>
+                <span className="font-mono text-sm text-slate-400 line-through">{formatPrice(activeOrigPriceDzd)}</span>
+                <span className="rounded border border-red-200 bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-700">
+                  توفير {formatPrice(activeSavingsDzd)}
+                </span>
+              </>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {shippingBadgeAr ? (
+              <div className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
+                <Truck className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>{shippingBadgeAr}</span>
+              </div>
+            ) : null}
+            {showOutOfStock ? (
+              <div className="rounded-lg bg-slate-900 px-3 py-1 text-xs font-bold text-white">نفدت الكمية مؤقتاً</div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {showOfferTimer && offerTimerEndsAt ? <OfferCountdown endsAt={offerTimerEndsAt} /> : null}
+
+      <VariantOfferPicker
+        basePriceDzd={pack.priceDzd}
+        originalPriceDzd={pack.originalPriceDzd > 0 ? pack.originalPriceDzd : null}
+        shippingPolicy={shippingPolicy}
+        optionGroups={optionGroups}
+        variants={variants}
+        onChange={handleVariantChange}
+      />
+
+      {layoutConfig.showDescription && pack.highlightsAr.length > 0 ? (
+        <div className="space-y-2.5 pt-2">
+          <h2 className="text-sm font-bold text-slate-900">أهم ما يميز هذه الباقة:</h2>
+          <ul className="space-y-2 text-xs text-slate-700 sm:text-sm">
+            {pack.highlightsAr.map((highlight, index) => (
+              <li key={index} className="flex items-start gap-2.5">
+                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                <span>{highlight}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {showTitleTrustStrip ? (
+        <div className="grid grid-cols-1 gap-3 border-t border-slate-200 pt-4 text-xs sm:grid-cols-2">
+          <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <ShieldCheck className="size-4 shrink-0 text-emerald-600" />
+            <div className="min-w-0">
+              <div className="font-bold text-slate-900">المعاينة قبل الدفع</div>
+              <div className="text-[10px] text-slate-500">افحص محتوى الطرد يداً بيد</div>
+            </div>
+          </div>
+          <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <Truck className="size-4 shrink-0 text-amber-600" />
+            <div className="min-w-0">
+              <div className="font-bold text-slate-900">توصيل سريع لجميع الولايات</div>
+              <div className="text-[10px] text-slate-500">خلال 24 إلى 48 ساعة</div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {showTitleQuickCta ? (
+        <div className="pt-2 lg:hidden">
+          <a
+            href="#order-form-container"
+            className="inline-flex w-full min-w-0 flex-wrap items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-4 py-3.5 text-center text-sm font-black text-slate-950 shadow-md transition hover:from-amber-600 hover:to-amber-700 active:scale-[0.99] sm:text-base"
+          >
+            <span>اطلب الآن — الدفع عند الاستلام</span>
+            {showPriceNow ? (
+              <span className="whitespace-nowrap rounded-lg bg-slate-950/15 px-2 py-0.5 font-mono text-xs font-black">
+                {formatPrice(activePriceDzd)}
+              </span>
+            ) : null}
+          </a>
+        </div>
+      ) : null}
+    </div>
+  );
+
+  const renderSubtitleBanner = () => (
+    <div className="rounded-2xl border border-amber-200/80 bg-amber-50/70 p-4 text-right text-sm leading-relaxed text-slate-700">
+      {pack.badgeAr ? (
+        <span className="ml-2 inline-block rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-bold text-slate-950">
+          {pack.badgeAr}
+        </span>
+      ) : null}
+      {pack.subtitleAr}
+    </div>
+  );
+
   // Render a specific section by its layout ID
   const renderSectionById = (sectionId: ProductPageSectionId) => {
     if (!isSectionVisible(sectionId)) return null;
@@ -392,11 +430,11 @@ export function DynamicPackLayout({
       case "gallery":
         return <React.Fragment key="gallery">{renderGallery()}</React.Fragment>;
       case "title":
-        return <React.Fragment key="title">{renderTitleCard()}</React.Fragment>;
+        return monochrome ? null : <React.Fragment key="title">{renderTitleCard()}</React.Fragment>;
       case "subtitle":
-        return <React.Fragment key="subtitle">{renderSubtitleBanner()}</React.Fragment>;
+        return monochrome ? null : <React.Fragment key="subtitle">{renderSubtitleBanner()}</React.Fragment>;
       case "orderForm":
-        return <React.Fragment key="orderForm">{renderOrderForm()}</React.Fragment>;
+        return monochrome ? null : <React.Fragment key="orderForm">{renderOrderForm()}</React.Fragment>;
       case "description":
         return <React.Fragment key="description">{renderDescriptionCard()}</React.Fragment>;
       case "features":
@@ -418,85 +456,151 @@ export function DynamicPackLayout({
     }
   };
 
-  const isSplitMode = layoutConfig.desktopLayoutMode === "split";
   const sectionOrder = layoutConfig.desktopSectionOrder || [];
+  const lowerSectionIds = sectionOrder.filter(
+    (sectionId) =>
+      sectionId !== "gallery" && sectionId !== "title" && sectionId !== "subtitle" && sectionId !== "orderForm",
+  );
+  const showComparePrice = showPriceBefore && hasDiscount && activeOrigPriceDzd !== null;
+  const isSplitMode = layoutConfig.desktopLayoutMode === "split";
+
+  if (!monochrome) {
+    return (
+      <OrderFormStyleProvider style="default">
+        <div
+          className="min-h-screen space-y-12 overflow-x-clip bg-slate-50/60 pb-24 text-slate-900 sm:space-y-16"
+          dir="rtl"
+          data-form-style="default"
+        >
+          {isSplitMode ? (
+            <section aria-label={pack.nameAr} className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 sm:pt-8">
+              {renderBreadcrumbs()}
+              <div className="grid grid-cols-1 items-start gap-6 sm:gap-8 lg:grid-cols-12">
+                <div className="min-w-0 space-y-6 lg:col-span-7">
+                  {isSectionVisible("gallery") ? <div style={sectionStyle("gallery")}>{renderGallery()}</div> : null}
+                  {isSectionVisible("title") ? <div style={sectionStyle("title")}>{renderTitleCard()}</div> : null}
+                </div>
+                <div className="min-w-0 lg:sticky lg:top-24 lg:col-span-5 lg:pe-1">
+                  <div style={sectionStyle("orderForm")}>{renderOrderForm()}</div>
+                </div>
+              </div>
+            </section>
+          ) : (
+            <section aria-label={pack.nameAr} className="mx-auto max-w-7xl space-y-8 px-4 pt-6 sm:px-6 sm:pt-8">
+              {renderBreadcrumbs()}
+              {sectionOrder.map((sectionId) => {
+                if (!isSectionVisible(sectionId)) return null;
+                return (
+                  <div key={sectionId} className="w-full" style={sectionStyle(sectionId)}>
+                    {renderSectionById(sectionId)}
+                  </div>
+                );
+              })}
+            </section>
+          )}
+
+          {isSplitMode ? (
+            <div className="space-y-12 sm:space-y-16">
+              {sectionOrder
+                .filter(
+                  (sectionId) =>
+                    sectionId !== "gallery" &&
+                    sectionId !== "title" &&
+                    sectionId !== "subtitle" &&
+                    sectionId !== "orderForm" &&
+                    sectionId !== "description",
+                )
+                .map((sectionId) => {
+                  if (!isSectionVisible(sectionId)) return null;
+                  return (
+                    <div key={sectionId} className="w-full" style={sectionStyle(sectionId)}>
+                      {renderSectionById(sectionId)}
+                    </div>
+                  );
+                })}
+              {!sectionOrder.includes("faq") && isSectionVisible("faq") ? <div>{renderFaq()}</div> : null}
+            </div>
+          ) : null}
+
+          {!isSplitMode && !sectionOrder.includes("faq") && isSectionVisible("faq") ? <div>{renderFaq()}</div> : null}
+
+          {spreeTheme?.showStickyMobileBar !== false ? (
+            <StickyMobileOrderBar
+              priceDzd={activePriceDzd}
+              originalPriceDzd={activeOrigPriceDzd ?? 0}
+              packName={pack.nameAr}
+            />
+          ) : null}
+        </div>
+      </OrderFormStyleProvider>
+    );
+  }
 
   return (
-    <div
-      className="space-y-12 sm:space-y-16 pb-24 bg-slate-50/60 text-slate-900 min-h-screen overflow-x-clip"
-      dir="rtl"
-    >
-      {isSplitMode ? (
-        /* ── Desktop Split View ── */
-        <section aria-label={pack.nameAr} className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8">
+    <OrderFormStyleProvider style="monochrome">
+      <div
+        data-form-style="monochrome"
+        className="flex min-h-screen flex-col gap-12 overflow-x-clip bg-slate-50/60 pb-16 text-slate-900 sm:gap-16"
+        dir="rtl"
+      >
+        <section
+          aria-label={pack.nameAr}
+          className="mx-auto flex w-full max-w-xl flex-col gap-5 px-4 pt-6 sm:px-6 sm:pt-8"
+        >
           {renderBreadcrumbs()}
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
-            {/* Visual Stage & Details Column */}
-            <div className="min-w-0 lg:col-span-7 space-y-6">
-              {isSectionVisible("gallery") && renderGallery()}
-              {isSectionVisible("title") && renderTitleCard()}
+          <div style={sectionStyle("gallery")}>{renderGallery()}</div>
+          {showPriceNow || showComparePrice ? (
+            <div className="flex flex-wrap items-baseline justify-center gap-3">
+              {showPriceNow ? (
+                <span className="font-mono text-3xl font-black text-slate-900 sm:text-4xl">
+                  {formatPrice(activePriceDzd)}
+                </span>
+              ) : null}
+              {showComparePrice && activeOrigPriceDzd ? (
+                <span className="font-mono text-base text-slate-400 line-through">
+                  {formatPrice(activeOrigPriceDzd)}
+                </span>
+              ) : null}
             </div>
-
-            {/* Sticky Order Form Column */}
-            <div className="min-w-0 lg:col-span-5 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:pe-1">
-              {renderOrderForm()}
+          ) : null}
+          {showHeadline ? (
+            <h1 className="text-center text-xl font-black leading-tight text-slate-900 sm:text-2xl">{pack.nameAr}</h1>
+          ) : (
+            <h1 className="sr-only">{pack.nameAr}</h1>
+          )}
+          {showOfferTimer && offerTimerEndsAt ? <OfferCountdown endsAt={offerTimerEndsAt} /> : null}
+          <VariantOfferPicker
+            basePriceDzd={pack.priceDzd}
+            originalPriceDzd={pack.originalPriceDzd > 0 ? pack.originalPriceDzd : null}
+            shippingPolicy={shippingPolicy}
+            optionGroups={optionGroups}
+            variants={variants}
+            onChange={handleVariantChange}
+          />
+          {showOrderForm ? (
+            <div style={sectionStyle("orderForm")}>{renderOrderForm()}</div>
+          ) : (
+            <div
+              role="status"
+              className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-6 text-center text-sm text-slate-600"
+            >
+              الطلب من هذه الصفحة متوقف حالياً.
             </div>
-          </div>
+          )}
         </section>
-      ) : (
-        /* ── Desktop / Mobile Stacked View ── */
-        <section aria-label={pack.nameAr} className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8 space-y-8">
-          {renderBreadcrumbs()}
-          {sectionOrder.map((secId) => {
-            if (!isSectionVisible(secId)) return null;
+
+        <div className="flex flex-col gap-12 sm:gap-16">
+          {lowerSectionIds.map((sectionId) => {
+            if (!isSectionVisible(sectionId)) return null;
             return (
-              <div key={secId} className="w-full">
-                {renderSectionById(secId)}
+              <div key={sectionId} className="w-full" style={sectionStyle(sectionId)}>
+                {renderSectionById(sectionId)}
               </div>
             );
           })}
-        </section>
-      )}
-
-      {/* Sequential sections below the hero split (in split mode) */}
-      {isSplitMode && (
-        <div className="space-y-12 sm:space-y-16">
-          {/* Render remaining sections ordered by desktopSectionOrder */}
-          {sectionOrder
-            .filter(
-              (secId) =>
-                secId !== "gallery" &&
-                secId !== "title" &&
-                secId !== "subtitle" &&
-                secId !== "orderForm" &&
-                secId !== "description",
-            )
-            .map((secId) => {
-              if (!isSectionVisible(secId)) return null;
-              return (
-                <div key={secId} className="w-full">
-                  {renderSectionById(secId)}
-                </div>
-              );
-            })}
-
-          {/* Fallback FAQ only if not already positioned inside desktopSectionOrder */}
-          {!sectionOrder.includes("faq") && isSectionVisible("faq") && <div>{renderFaq()}</div>}
+          {!sectionOrder.includes("faq") && isSectionVisible("faq") ? <div>{renderFaq()}</div> : null}
         </div>
-      )}
-
-      {/* In stacked mode, render FAQ if not part of section order */}
-      {!isSplitMode && !sectionOrder.includes("faq") && isSectionVisible("faq") && <div>{renderFaq()}</div>}
-
-      {/* Sticky Floating Bottom Action Bar for Mobile */}
-      {spreeTheme?.showStickyMobileBar !== false && (
-        <StickyMobileOrderBar
-          priceDzd={activePriceDzd}
-          originalPriceDzd={activeOrigPriceDzd ?? 0}
-          packName={pack.nameAr}
-        />
-      )}
-    </div>
+      </div>
+    </OrderFormStyleProvider>
   );
 }

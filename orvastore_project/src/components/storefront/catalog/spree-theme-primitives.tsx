@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { ArrowLeft, CheckCircle2, PackageCheck, ShieldCheck, Sparkles, Truck } from "lucide-react";
+import { ArrowLeft, CheckCircle2, PackageCheck, ShieldCheck, Truck } from "lucide-react";
 
 import type { StoreAccentPreset, StorefrontSpreeThemeConfig } from "@/lib/settings/storefront-theme";
 
@@ -98,13 +98,6 @@ export function SpreeHeroSection({
 
         <div className="relative grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
           <div className="space-y-5 lg:col-span-7">
-            <div
-              className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-xs font-bold ${accent.badgeSoft}`}
-            >
-              <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
-              <span>{spreeTheme.heroBadgeAr}</span>
-            </div>
-
             <h1
               id="spree-hero-heading"
               className="font-black text-3xl text-slate-950 leading-[1.2] tracking-tight sm:text-5xl"

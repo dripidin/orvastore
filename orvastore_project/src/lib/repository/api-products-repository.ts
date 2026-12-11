@@ -1,21 +1,23 @@
 "use client";
 
 import { orvaFetch } from "@/lib/orva-api";
+import { uploadFileWithResume } from "@/lib/uploads/upload-client";
+
+import type { ProductPageLayoutConfig } from "./layout-types";
 /**
  * Dashboard products repository backed by the server catalog (Supabase `products` table).
  * Replaces the localStorage mock so every admin change reaches the storefront.
  */
 import { getMockProductsRepository } from "./mock-products-repository";
 import type {
-  IProductsRepository,
   InventoryRecord,
+  IProductsRepository,
   Product,
   ProductAnalytics,
   ProductCreateInput,
   ProductDeleteResult,
   ProductUpdateInput,
 } from "./product-types";
-import type { ProductPageLayoutConfig } from "./layout-types";
 
 async function api<T>(url: string, init: RequestInit = {}): Promise<T> {
   const res = await orvaFetch(url, {
@@ -26,7 +28,8 @@ async function api<T>(url: string, init: RequestInit = {}): Promise<T> {
   });
   const body = (await res.json().catch(() => null)) as ({ success?: boolean; error?: string } & T) | null;
   if (!res.ok || !body || body.success === false) {
-    throw new Error(body?.error || `تعذر الاتصال بالخادم (HTTP ${res.status})`);
+    const message = body?.error;
+    throw new Error(message ? message : `تعذر الاتصال بالخادم (HTTP ${res.status})`);
   }
   return body;
 }
@@ -56,21 +59,20 @@ function notify() {
 export class ApiProductsRepository implements IProductsRepository {
   private cache: Product[] = [];
 
-  /** Uploads a single binary File via multipart FormData (supports 4MB–100MB limit) and returns its public URL. */
+  /** Uploads a single binary File with real byte progress and resume, and returns its public URL. */
   async uploadImageFile(file: File, name?: string): Promise<string> {
-    const form = new FormData();
-    form.set("file", file, file.name || "image");
-    if (name) form.set("name", name);
-    const res = await orvaFetch("/api/store-products/upload", {
-      method: "POST",
-      credentials: "same-origin",
-      body: form,
+    const payload = name && name !== file.name ? new File([file], name, { type: file.type }) : file;
+    const uploaded = await uploadFileWithResume({
+      file: payload,
+      uploadId: crypto.randomUUID(),
+      acknowledgedBytes: 0,
+      target: "product",
+      folder: "products",
+      signal: new AbortController().signal,
+      onProgress: () => undefined,
     });
-    const body = (await res.json().catch(() => null)) as { success?: boolean; url?: string; error?: string } | null;
-    if (!res.ok || !body?.success || !body.url) {
-      throw new Error(body?.error || `تعذر رفع الصورة (HTTP ${res.status})`);
-    }
-    return body.url;
+    if (!uploaded.url) throw new Error("تعذر رفع الصورة.");
+    return uploaded.url;
   }
 
   async getProducts(): Promise<Product[]> {

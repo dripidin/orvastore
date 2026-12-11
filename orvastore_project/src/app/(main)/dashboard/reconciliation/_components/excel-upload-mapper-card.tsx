@@ -2,16 +2,7 @@
 
 import * as React from "react";
 
-import {
-  AlertTriangle,
-  CheckCircle2,
-  DownloadCloud,
-  FileSpreadsheet,
-  Loader2,
-  Plus,
-  Trash2,
-  Upload,
-} from "lucide-react";
+import { AlertTriangle, CheckCircle2, DownloadCloud, FileSpreadsheet, Loader2 } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { FileDropzone, type UploadLaneSnapshot } from "@/components/uploads/file-dropzone";
+import { UploadRejectedError } from "@/lib/uploads/upload-client";
 
 interface CourierOption {
   id: string;
@@ -37,7 +30,9 @@ interface CatalogPreset {
 
 export interface StagedUploadFile {
   id: string;
-  file: File;
+  uploadId: string;
+  fileName: string;
+  sizeBytes: number;
   courierId: string;
   courierName: string;
   customCourierName: string;
@@ -69,7 +64,10 @@ export function ExcelUploadMapperCard({
   onRunExcelReconciliation,
   onRunApiReconciliation,
 }: ExcelUploadMapperCardProps) {
-  const [stagedFiles, setStagedFiles] = React.useState<StagedUploadFile[]>([]);
+  const [lanes, setLanes] = React.useState<UploadLaneSnapshot[]>([]);
+  const [courierByLane, setCourierByLane] = React.useState<
+    Record<string, { courierId: string; courierName: string; customCourierName: string }>
+  >({});
   const [includeStoreOnly, setIncludeStoreOnly] = React.useState(true);
   const [selectedApiCourierId, setSelectedApiCourierId] = React.useState("redex");
 
@@ -86,43 +84,56 @@ export function ExcelUploadMapperCard({
     return Array.from(map.values());
   }, [couriers, catalog]);
 
-  const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []);
-    if (files.length === 0) return;
+  const inferCourier = React.useCallback(
+    (fileName: string) => {
+      const lower = fileName.toLowerCase();
+      return (
+        combinedOptions.find((opt) => lower.includes(opt.id)) ??
+        combinedOptions[0] ?? { id: "redex", label: "Redex Express" }
+      );
+    },
+    [combinedOptions],
+  );
 
-    setStagedFiles((prev) => [
-      ...prev,
-      ...files.map((file, idx) => {
-        const lower = file.name.toLowerCase();
-        const inferred = combinedOptions.find((opt) => lower.includes(opt.id)) ??
-          combinedOptions[0] ?? { id: "redex", label: "Redex Express" };
+  React.useEffect(() => {
+    setCourierByLane((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const lane of lanes) {
+        if (!next[lane.id]) {
+          const inferred = inferCourier(lane.fileName);
+          next[lane.id] = { courierId: inferred.id, courierName: inferred.label, customCourierName: "" };
+          changed = true;
+        }
+      }
+      for (const id of Object.keys(next)) {
+        if (!lanes.some((lane) => lane.id === id)) {
+          delete next[id];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [lanes, inferCourier]);
 
-        return {
-          id: `${Date.now()}-${idx}-${file.name}`,
-          file,
-          courierId: inferred.id,
-          courierName: inferred.label,
-          customCourierName: "",
-        };
-      }),
-    ]);
-    e.target.value = "";
-  };
-
-  const updateStagedCourier = (rowId: string, courierId: string) => {
-    const opt = combinedOptions.find((o) => o.id === courierId);
-    setStagedFiles((prev) =>
-      prev.map((item) =>
-        item.id === rowId
-          ? {
-              ...item,
-              courierId,
-              courierName: courierId === "__new__" ? item.customCourierName || "شركة جديدة" : opt?.label || courierId,
-            }
-          : item,
-      ),
-    );
-  };
+  const readyFiles = lanes
+    .filter((lane) => lane.status === "done")
+    .map((lane) => {
+      const meta = courierByLane[lane.id] ?? {
+        courierId: inferCourier(lane.fileName).id,
+        courierName: inferCourier(lane.fileName).label,
+        customCourierName: "",
+      };
+      return {
+        id: lane.id,
+        uploadId: lane.uploadId,
+        fileName: lane.fileName,
+        sizeBytes: lane.sizeBytes,
+        courierId: meta.courierId,
+        courierName: meta.courierId === "__new__" ? meta.customCourierName || "شركة خارجية" : meta.courierName,
+        customCourierName: meta.customCourierName,
+      };
+    });
 
   return (
     <Card className="border-primary/20">
@@ -138,106 +149,100 @@ export function ExcelUploadMapperCard({
               بشركته ويُسجّل النظام الشركة الجديدة تلقائياً ثم يفرز كل الطلبيات والتكرارات عبر الشركات.
             </CardDescription>
           </div>
-          <label className="flex items-center gap-2 text-xs border rounded-lg px-2.5 py-1.5 cursor-pointer bg-muted/20">
-            <Switch checked={includeStoreOnly} onCheckedChange={setIncludeStoreOnly} />
-            <span>شمول طلبيات المتجر غير المرفوعة للمقارنة</span>
-          </label>
+          <div className="flex items-center gap-2 text-xs border rounded-lg px-2.5 py-1.5 bg-muted/20">
+            <Switch id="include-store-only-switch" checked={includeStoreOnly} onCheckedChange={setIncludeStoreOnly} />
+            <Label htmlFor="include-store-only-switch" className="cursor-pointer text-xs font-normal">
+              شمول طلبيات المتجر غير المرفوعة للمقارنة
+            </Label>
+          </div>
         </div>
       </CardHeader>
 
       <CardContent className="space-y-4 text-xs">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Excel Multi-File Dropzone */}
-          <div className="rounded-xl border border-dashed border-primary/40 bg-primary/5 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Label className="font-bold text-xs flex items-center gap-1.5">
-                <Upload className="size-4 text-primary" />
-                إرفاق ملفات Excel / CSV لشركات التوصيل
-              </Label>
-              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground font-semibold text-xs cursor-pointer hover:opacity-90">
-                <Plus className="size-3.5" />
-                <span>اختيار ملفات (.xlsx, .xls, .csv)</span>
-                <input type="file" multiple accept=".xlsx,.xls,.csv" className="hidden" onChange={handleFilePick} />
-              </label>
-            </div>
-
-            {stagedFiles.length === 0 ? (
-              <p className="text-[11px] text-muted-foreground">
-                لم يتم اختيار أي ملف بعد. يمكنك اختيار أكثر من ملف لشركات متعددة (مثلاً ملف Redex + ملف Yalidine) لاكتشاف
-                الطلبيات المتكررة بينهما تلقائياً.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {stagedFiles.map((item) => (
-                  <div key={item.id} className="rounded-lg border bg-background p-2.5 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono font-semibold truncate">{item.file.name}</span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <Badge variant="outline" className="text-[10px]">
-                          {(item.file.size / 1024).toFixed(1)} KB
-                        </Badge>
-                        <Button
-                          type="button"
-                          size="icon-xs"
-                          variant="ghost"
-                          onClick={() => setStagedFiles((prev) => prev.filter((x) => x.id !== item.id))}
-                        >
-                          <Trash2 className="size-3.5 text-destructive" />
-                        </Button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <Select
-                        value={item.courierId}
-                        onValueChange={(val) => {
-                          if (!val) return;
-                          updateStagedCourier(item.id, val);
+          <div className="flex flex-col gap-3">
+            <Label className="flex items-center gap-1.5 font-bold text-xs">
+              <FileSpreadsheet className="size-4 text-primary" />
+              إرفاق ملفات Excel / CSV لشركات التوصيل
+            </Label>
+            <FileDropzone
+              target="blob"
+              multiple
+              accept=".xlsx,.xls,.csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+              maxBytes={10 * 1024 * 1024}
+              idleTitle="اسحب ملفات Excel أو CSV وأفلتها هنا"
+              idleHint="يمكنك رفع أكثر من ملف لشركات متعددة. كل ملف يتقدم وحده، وإذا انقطع الاتصال يكمل من حيث توقف."
+              prepareFile={async (file) => {
+                if (!/\.(xlsx|xls|csv)$/i.test(file.name)) {
+                  throw new UploadRejectedError("Use an Excel or CSV file.");
+                }
+                return file;
+              }}
+              onLanesChange={setLanes}
+              renderLaneExtra={(lane) => {
+                const meta = courierByLane[lane.id];
+                if (!meta) return null;
+                return (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <Select
+                      value={meta.courierId}
+                      onValueChange={(val) => {
+                        if (!val) return;
+                        const opt = combinedOptions.find((item) => item.id === val);
+                        setCourierByLane((prev) => ({
+                          ...prev,
+                          [lane.id]: {
+                            courierId: val,
+                            courierName:
+                              val === "__new__" ? prev[lane.id]?.customCourierName || "شركة جديدة" : opt?.label || val,
+                            customCourierName: prev[lane.id]?.customCourierName || "",
+                          },
+                        }));
+                      }}
+                    >
+                      <SelectTrigger className="h-8 text-xs">
+                        <SelectValue placeholder="حدد شركة التوصيل..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__new__">+ تسجيل شركة توصيل جديدة من هذا الملف</SelectItem>
+                        {combinedOptions.map((opt) => (
+                          <SelectItem key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {meta.courierId === "__new__" && (
+                      <Input
+                        value={meta.customCourierName}
+                        onChange={(event) => {
+                          const name = event.target.value;
+                          setCourierByLane((prev) => ({
+                            ...prev,
+                            [lane.id]: {
+                              ...(prev[lane.id] ?? meta),
+                              customCourierName: name,
+                              courierName: name,
+                            },
+                          }));
                         }}
-                      >
-                        <SelectTrigger className="h-8 text-xs">
-                          <SelectValue placeholder="حدد شركة التوصيل..." />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="__new__">+ تسجيل شركة توصيل جديدة من هذا الملف</SelectItem>
-                          {combinedOptions.map((opt) => (
-                            <SelectItem key={opt.id} value={opt.id}>
-                              {opt.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-
-                      {item.courierId === "__new__" && (
-                        <Input
-                          value={item.customCourierName}
-                          onChange={(e) => {
-                            const name = e.target.value;
-                            setStagedFiles((prev) =>
-                              prev.map((x) =>
-                                x.id === item.id ? { ...x, customCourierName: name, courierName: name } : x,
-                              ),
-                            );
-                          }}
-                          placeholder="اكتب اسم شركة التوصيل الجديدة..."
-                          className="h-8 text-xs"
-                        />
-                      )}
-                    </div>
+                        placeholder="اكتب اسم شركة التوصيل الجديدة..."
+                        className="h-8 text-xs"
+                      />
+                    )}
                   </div>
-                ))}
-
-                <Button
-                  size="sm"
-                  className="w-full gap-1.5 font-bold"
-                  disabled={isRunning || stagedFiles.length === 0}
-                  onClick={() => void onRunExcelReconciliation(stagedFiles, includeStoreOnly)}
-                >
-                  {isRunning ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
-                  تشغيل الفرز والمطابقة الشاملة ({stagedFiles.length} ملف)
-                </Button>
-              </div>
-            )}
+                );
+              }}
+            />
+            <Button
+              size="sm"
+              className="w-full gap-1.5 font-bold"
+              disabled={isRunning || readyFiles.length === 0}
+              onClick={() => void onRunExcelReconciliation(readyFiles, includeStoreOnly)}
+            >
+              {isRunning ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
+              تشغيل الفرز والمطابقة الشاملة ({readyFiles.length} ملف)
+            </Button>
           </div>
 
           {/* Direct Live API Pull */}

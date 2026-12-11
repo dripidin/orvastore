@@ -120,7 +120,7 @@ export function StorefrontHeader({
   const t = STOREFRONT_DICTIONARY[activeLocale] || STOREFRONT_DICTIONARY.ar;
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-2xs">
+    <header className="w-full border-b border-slate-200/90 bg-white/95 shadow-2xs backdrop-blur-md">
       <div className="max-w-7xl mx-auto px-2.5 sm:px-6 h-14 sm:h-20 flex items-center justify-between gap-2 sm:gap-4">
         <Link href="/" className="flex min-w-0 items-center gap-1.5 sm:gap-3 group focus:outline-hidden">
           <div className="size-8 sm:size-12 rounded-full flex items-center justify-center overflow-hidden shrink-0 drop-shadow-sm group-hover:scale-105 transition-transform">

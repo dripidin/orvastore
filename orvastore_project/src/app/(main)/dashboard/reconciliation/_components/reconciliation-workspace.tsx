@@ -61,10 +61,8 @@ function ReconciliationWorkspaceInner() {
     setIsRunning(true);
     setFeedback(null);
     try {
-      const fd = new FormData();
-      fd.set("includeStoreOnly", String(includeStoreOnly));
-
       const metadata = stagedFiles.map((item) => ({
+        uploadId: item.uploadId,
         courierId:
           item.courierId === "__new__"
             ? item.customCourierName
@@ -73,15 +71,18 @@ function ReconciliationWorkspaceInner() {
                 .replace(/[^a-z0-9]+/g, "_") || "external"
             : item.courierId,
         courierName: item.courierId === "__new__" ? item.customCourierName.trim() || "شركة خارجية" : item.courierName,
+        fileName: item.fileName,
       }));
-      fd.set("metadata", JSON.stringify(metadata));
-      for (const item of stagedFiles) {
-        fd.append("files", item.file);
-      }
 
       const res = await orvaFetch(reconUrl, {
         method: "POST",
-        body: fd,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "excel_staged",
+          includeStoreOnly,
+          autoHeal: true,
+          files: metadata,
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {

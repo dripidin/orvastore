@@ -5,6 +5,10 @@
  * section ordering for Desktop vs Mobile, visibility toggles, and mock layout persistence.
  */
 
+import type { CSSProperties } from "react";
+
+import { type CodFormCustomizationConfig, sanitizeCodFormConfig } from "@/lib/settings/storefront-theme";
+
 export type ProductPageSectionId =
   | "title"
   | "subtitle"
@@ -160,6 +164,23 @@ export type DesktopLayoutMode = "stacked" | "split";
 
 export type ProductPageTemplateStyle = "cod_landing" | "storefront_classic";
 
+/** Per-section box overrides authored in the designer inspector. Sides are physical, not logical. */
+export interface SectionStyleOverride {
+  paddingTop?: number;
+  paddingRight?: number;
+  paddingBottom?: number;
+  paddingLeft?: number;
+  marginTop?: number;
+  marginRight?: number;
+  marginBottom?: number;
+  marginLeft?: number;
+  backgroundColor?: string;
+  textColor?: string;
+  borderRadius?: number;
+}
+
+export type SectionStyleMap = Partial<Record<ProductPageSectionId, SectionStyleOverride>>;
+
 export interface ProductPageLayoutConfig {
   layoutVersion: number;
   productId: string; // Specific product ID or "global_default"
@@ -183,10 +204,12 @@ export interface ProductPageLayoutConfig {
   showTitleTrustStrip?: boolean;
   showTitleQuickCta?: boolean;
   galleryStudioBackground?: "default" | "pure_white";
+  sectionStyles?: SectionStyleMap;
   landingBlocks?: LandingRichBlock[];
   reviews?: ProductReviewItem[];
   faqItems?: ProductFaqItem[];
   promoCountdownTextAr?: string;
+  codFormConfig?: CodFormCustomizationConfig;
   updatedAt: string;
 }
 
@@ -222,7 +245,7 @@ export const DEFAULT_MOBILE_SECTION_ORDER: ProductPageSectionId[] = [
 
 export function createDefaultLayoutConfig(productId = "global_default"): ProductPageLayoutConfig {
   return {
-    layoutVersion: 2,
+    layoutVersion: 3,
     productId,
     templateStyle: "cod_landing",
     desktopLayoutMode: "split",
@@ -324,6 +347,58 @@ function sanitizeBlockList(raw: unknown): LandingRichBlock[] {
   return cleaned;
 }
 
+const SECTION_STYLE_IDS = new Set<string>(ALL_LAYOUT_SECTIONS.map((section) => section.id));
+
+const SPACING_KEYS = [
+  "paddingTop",
+  "paddingRight",
+  "paddingBottom",
+  "paddingLeft",
+  "marginTop",
+  "marginRight",
+  "marginBottom",
+  "marginLeft",
+] as const satisfies readonly (keyof SectionStyleOverride)[];
+
+const COLOR_KEYS = ["backgroundColor", "textColor"] as const satisfies readonly (keyof SectionStyleOverride)[];
+
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
+function toBoundedNumber(raw: unknown, max: number): number | undefined {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return undefined;
+  return Math.round(Math.min(Math.max(raw, 0), max));
+}
+
+function sanitizeSectionStyles(raw: unknown): SectionStyleMap | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const cleaned: SectionStyleMap = {};
+  for (const [sectionId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!SECTION_STYLE_IDS.has(sectionId) || !value || typeof value !== "object") continue;
+    const rec = value as Record<string, unknown>;
+    const style: SectionStyleOverride = {};
+    for (const key of SPACING_KEYS) {
+      const spacing = toBoundedNumber(rec[key], 200);
+      if (spacing) style[key] = spacing;
+    }
+    const radius = toBoundedNumber(rec.borderRadius, 64);
+    if (radius !== undefined) style.borderRadius = radius;
+    for (const key of COLOR_KEYS) {
+      const color = rec[key];
+      if (typeof color === "string" && HEX_COLOR.test(color)) style[key] = color.toLowerCase();
+    }
+    if (Object.keys(style).length > 0) cleaned[sectionId as ProductPageSectionId] = style;
+  }
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+}
+
+export function getSectionStyleCss(style: SectionStyleOverride | undefined): CSSProperties | undefined {
+  if (!style) return undefined;
+  const { textColor, ...box } = style;
+  const css: CSSProperties = { ...box };
+  if (textColor) css.color = textColor;
+  return Object.keys(css).length > 0 ? css : undefined;
+}
+
 /** Upgrades legacy v1 layout configs seamlessly while preserving custom ordering & visibility. */
 export function normalizeProductPageLayout(
   raw: ProductPageLayoutConfig | null | undefined,
@@ -347,7 +422,7 @@ export function normalizeProductPageLayout(
   return {
     ...base,
     ...raw,
-    layoutVersion: Math.max(2, Number(raw.layoutVersion) || 2),
+    layoutVersion: Math.max(3, Number(raw.layoutVersion) || 3),
     templateStyle: raw.templateStyle === "storefront_classic" ? "storefront_classic" : "cod_landing",
     desktopSectionOrder: mergeOrder(raw.desktopSectionOrder, DEFAULT_DESKTOP_SECTION_ORDER),
     mobileSectionOrder: mergeOrder(raw.mobileSectionOrder, DEFAULT_MOBILE_SECTION_ORDER),
@@ -363,9 +438,11 @@ export function normalizeProductPageLayout(
     showTitleTrustStrip: raw.showTitleTrustStrip !== false,
     showTitleQuickCta: raw.showTitleQuickCta !== false,
     galleryStudioBackground: raw.galleryStudioBackground === "pure_white" ? "pure_white" : "default",
+    sectionStyles: sanitizeSectionStyles(raw.sectionStyles),
     landingBlocks: sanitizeBlockList(raw.landingBlocks),
     reviews: Array.isArray(raw.reviews) ? raw.reviews.slice(0, 20) : [],
     faqItems: Array.isArray(raw.faqItems) ? raw.faqItems.slice(0, 20) : [],
+    codFormConfig: raw.codFormConfig ? sanitizeCodFormConfig(raw.codFormConfig) : undefined,
   };
 }
 

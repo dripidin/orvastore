@@ -1,8 +1,11 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
 
 import { ArrowLeft, CheckCircle2, Sparkles } from "lucide-react";
 
+import { useOrderFormStyle } from "@/components/storefront/checkout/order-form-style";
 import type { StorefrontPack } from "@/data/storefront-packs";
 import { shouldUseUnoptimizedImage } from "@/lib/media/image-utils";
 
@@ -15,6 +18,7 @@ export interface PackCrossSellProps {
 }
 
 export function PackCrossSell({ currentPack, targetPack, className = "" }: PackCrossSellProps) {
+  const monochrome = useOrderFormStyle() === "monochrome";
   if (!targetPack) return null;
 
   return (
@@ -25,8 +29,16 @@ export function PackCrossSell({ currentPack, targetPack, className = "" }: PackC
       dir="rtl"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
-        <div className="bg-white rounded-3xl border-2 border-amber-500/80 p-6 sm:p-10 shadow-xl overflow-hidden relative">
-          <div className="absolute top-0 right-0 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
+        <div
+          className={`relative overflow-hidden rounded-3xl border-2 bg-white p-6 shadow-xl sm:p-10 ${
+            monochrome ? "border-neutral-300" : "border-amber-500/80"
+          }`}
+        >
+          <div
+            className={`pointer-events-none absolute top-0 right-0 size-80 rounded-full blur-3xl ${
+              monochrome ? "bg-neutral-200/70" : "bg-amber-500/10"
+            }`}
+          />
 
           <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             {/* Target Pack Image */}
@@ -39,15 +51,25 @@ export function PackCrossSell({ currentPack, targetPack, className = "" }: PackC
                 unoptimized={shouldUseUnoptimizedImage(targetPack.heroImage)}
                 className="object-contain p-2 hover:scale-105 transition-transform duration-300"
               />
-              <span className="absolute top-3 right-3 bg-amber-600 text-white text-xs font-bold px-3 py-1 rounded-full shadow-xs">
+              <span
+                className={`absolute top-3 right-3 rounded-full px-3 py-1 text-xs font-bold text-white shadow-xs ${
+                  monochrome ? "bg-neutral-800" : "bg-amber-600"
+                }`}
+              >
                 {targetPack.badgeAr}
               </span>
             </div>
 
             {/* Target Pack Details & CTA */}
             <div className="min-w-0 lg:col-span-7 space-y-5 text-right">
-              <div className="inline-flex items-center gap-1.5 bg-amber-100 text-amber-900 border border-amber-300 rounded-full px-3 py-1 text-xs font-bold">
-                <Sparkles className="size-3.5 text-amber-700" />
+              <div
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${
+                  monochrome
+                    ? "border-neutral-300 bg-neutral-100 text-neutral-900"
+                    : "border-amber-300 bg-amber-100 text-amber-900"
+                }`}
+              >
+                <Sparkles className={`size-3.5 ${monochrome ? "text-neutral-800" : "text-amber-700"}`} />
                 <span>ننصحك أيضاً بالاطلاع على هذا العرض</span>
               </div>
 
@@ -60,7 +82,9 @@ export function PackCrossSell({ currentPack, targetPack, className = "" }: PackC
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-semibold text-slate-700">
                 {targetPack.highlightsAr.slice(0, 4).map((highlight, index) => (
                   <div key={index} className="flex items-center gap-2">
-                    <CheckCircle2 className="size-4 text-emerald-600 shrink-0" />
+                    <CheckCircle2
+                      className={`size-4 shrink-0 ${monochrome ? "text-neutral-700" : "text-emerald-600"}`}
+                    />
                     <span className="truncate">{highlight}</span>
                   </div>
                 ))}

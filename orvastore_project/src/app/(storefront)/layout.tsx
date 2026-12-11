@@ -7,6 +7,7 @@ import { TikTokPixel } from "@/components/storefront/analytics/tiktok-pixel";
 import { StorefrontDirectionSync } from "@/components/storefront/layout/storefront-direction-sync";
 import { StorefrontFooter } from "@/components/storefront/layout/storefront-footer";
 import { StorefrontHeader } from "@/components/storefront/layout/storefront-header";
+import { StorefrontScrollChrome } from "@/components/storefront/layout/storefront-scroll-chrome";
 import { TopNoticeBar } from "@/components/storefront/layout/top-notice-bar";
 import { type MetaPixelScope, sanitizeMetaPixelId } from "@/lib/analytics/meta-pixel";
 import { listBestSellers, listPublishedProducts } from "@/lib/catalog/server";
@@ -114,7 +115,7 @@ export default async function StorefrontLayout({ children }: { children: React.R
     <div
       dir="rtl"
       lang="ar"
-      className="flex min-h-screen flex-col overflow-x-clip bg-[#F8FAFC] font-sans text-slate-900 antialiased selection:bg-amber-200 selection:text-amber-950"
+      className="flex min-h-screen flex-col bg-[#F8FAFC] font-sans text-slate-900 antialiased selection:bg-amber-200 selection:text-amber-950"
     >
       <MetaPixel
         pixelId={metaPixel.pixelId}
@@ -132,29 +133,33 @@ export default async function StorefrontLayout({ children }: { children: React.R
       <StorefrontExtensionsHead config={appsExtensions} />
       <WebMcpProvider products={navProducts} />
       <StorefrontDirectionSync language={storeLanguage} languageMode={languageMode} />
-      <TopNoticeBar
-        language={storeLanguage}
-        languageMode={languageMode}
-        customTextAr={themeTemplate === "storefront_spree" ? spreeTheme.noticeBarTextAr : undefined}
-        visible={themeTemplate === "storefront_spree" ? spreeTheme.showNoticeBar : true}
-      />
-      <StorefrontHeader
-        products={bestSellers}
-        logoUrl={storeLogoUrl}
-        brandName={brandName}
-        language={storeLanguage}
-        languageMode={languageMode}
-        themeTemplate={themeTemplate}
-        showSearch={themeTemplate === "storefront_spree" ? spreeTheme.showHeaderSearch : false}
-      />
-      <main className="w-full min-w-0 flex-1">{children}</main>
-      <StorefrontFooter
-        products={navProducts}
-        logoUrl={storeLogoUrl}
-        brandName={brandName}
-        language={storeLanguage}
-        languageMode={languageMode}
-      />
+      <StorefrontScrollChrome>
+        <TopNoticeBar
+          language={storeLanguage}
+          languageMode={languageMode}
+          customTextAr={themeTemplate === "storefront_spree" ? spreeTheme.noticeBarTextAr : undefined}
+          visible={themeTemplate === "storefront_spree" ? spreeTheme.showNoticeBar : true}
+        />
+        <StorefrontHeader
+          products={bestSellers}
+          logoUrl={storeLogoUrl}
+          brandName={brandName}
+          language={storeLanguage}
+          languageMode={languageMode}
+          themeTemplate={themeTemplate}
+          showSearch={themeTemplate === "storefront_spree" ? spreeTheme.showHeaderSearch : false}
+        />
+      </StorefrontScrollChrome>
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
+        <main className="w-full min-w-0 flex-1">{children}</main>
+        <StorefrontFooter
+          products={navProducts}
+          logoUrl={storeLogoUrl}
+          brandName={brandName}
+          language={storeLanguage}
+          languageMode={languageMode}
+        />
+      </div>
     </div>
   );
 }

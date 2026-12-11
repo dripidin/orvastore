@@ -1,17 +1,7 @@
 import dynamicImport from "next/dynamic";
 import Link from "next/link";
 
-import {
-  ArrowLeft,
-  ChevronDown,
-  Headphones,
-  HelpCircle,
-  PhoneCall,
-  RotateCcw,
-  ShieldCheck,
-  Sparkles,
-  Truck,
-} from "lucide-react";
+import { ArrowLeft, ChevronDown, Headphones, HelpCircle, PhoneCall, RotateCcw, ShieldCheck, Truck } from "lucide-react";
 import type { Metadata } from "next";
 
 import { ProductGrid } from "@/components/storefront/catalog/product-card";
@@ -123,11 +113,6 @@ export default async function StorefrontHomePage() {
         </div>
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6">
           <div className="mx-auto max-w-3xl space-y-6 text-center">
-            <div className="inline-flex items-center gap-2 rounded-full border border-amber-300 bg-amber-100/80 px-4 py-1.5 font-bold text-amber-900 text-xs shadow-2xs sm:text-sm">
-              <Sparkles className="size-4 text-amber-600" />
-              <span>متجر أورفا الرسمي لأدوات الورشة والصيانة</span>
-            </div>
-
             <h1
               id="home-hero-heading"
               className="font-black text-3xl text-slate-900 leading-tight sm:text-5xl lg:text-6xl"

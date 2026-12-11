@@ -226,7 +226,7 @@ export const STOREFRONT_PACKS: Record<"PACK1" | "PACK2" | "PACK3", StorefrontPac
     nameAr: "باك الأشغال الشاقة CROWN و Starcle Pro",
     nameFr: "Pack Soudeur Crown MMA-200 Mini",
     subtitleAr: "ماكينة لحام CROWN MMA-200 MINI مع قفازات حماية GILAN وملحقات اللحام",
-    badgeAr: "باقة 6 في 1",
+    badgeAr: "",
     badgeColor: "bg-purple-700",
     priceDzd: 15950,
     originalPriceDzd: 24500,
@@ -248,7 +248,7 @@ export const STOREFRONT_PACKS: Record<"PACK1" | "PACK2" | "PACK3", StorefrontPac
       {
         id: 1,
         name: "ماكينة لحام CROWN CT33102 MMA-200 MINI",
-        tag: "تقنية IGBT المتطورة",
+        tag: "",
         desc: "تلحملك الحديد بالباڨيتة المناسبة، مع إمكانية ضبط الأمبير حسب نوع وسماكة الحديد، باش تتحصل على لحام مليح وتقلّل من الأخطاء والثقوب في الحديد الرقيق.",
         iconName: "Flame",
         features: ["تيار لحام قوي 200A", "شاشة رقمية دقيقة", "وزن مدمج خفيف وسهل النقل"],
@@ -256,7 +256,7 @@ export const STOREFRONT_PACKS: Record<"PACK1" | "PACK2" | "PACK3", StorefrontPac
       {
         id: 2,
         name: "تحكم في قوة اللحام (Current Control)",
-        tag: "ضبط دقيق للأمبير",
+        tag: "",
         desc: "تتحكم في قوة اللحام حسب الخدمة لي راك تديرها وقطر الباڨيتة المستعملة من 1.6 ملم إلى 4.0 ملم.",
         iconName: "Sliders",
         features: ["مقبض تحكم سلس ومضبوط", "ثبات القوس الكهربائي", "حماية من التصاق القطب"],
@@ -264,7 +264,7 @@ export const STOREFRONT_PACKS: Record<"PACK1" | "PACK2" | "PACK3", StorefrontPac
       {
         id: 3,
         name: "نظام أمان VRD مدمج",
-        tag: "أمان كهربائي متقدم",
+        tag: "",
         desc: "تنقص التوتر الكهربائي في وضع الاستعداد، للمساعدة على زيادة الأمان أثناء الاستعمال وتفادي الصدمات.",
         iconName: "ShieldAlert",
         features: ["تخفيض الجهد في وضع الاستعداد", "حماية ضد الصعق في الرطوبة", "معايير أمان معتمدة"],
@@ -272,7 +272,7 @@ export const STOREFRONT_PACKS: Record<"PACK1" | "PACK2" | "PACK3", StorefrontPac
       {
         id: 4,
         name: "قفازات الحماية GILAN Anti-Cut",
-        tag: "حماية اليدين من الجروح والحرارة",
+        tag: "",
         desc: "تساعد على حماية اليدين من الجروح والخدوش، وتوفّر قبضة ثابتة أثناء التعامل مع الحديد والأدوات والحرارة.",
         iconName: "ShieldCheck",
         features: ["مقاومة فائقة للقطع والجروح", "مقاومة الشرر والحرارة", "حماية ممتدة للمعصم"],
@@ -280,7 +280,7 @@ export const STOREFRONT_PACKS: Record<"PACK1" | "PACK2" | "PACK3", StorefrontPac
       {
         id: 5,
         name: "طقم مفكات 6 قطع KKKR",
-        tag: "فولاذ عالي الصلابة",
+        tag: "",
         desc: "مفكات بمقابض مريحة لمختلف أعمال الفك والتركيب والصيانة اليومية للأبواب وهياكل الحديد.",
         iconName: "Hammer",
         features: ["3 صليبية و3 مسطحة", "رؤوس ممغنطة عالية القوة", "مقابض مقاومة للانزلاق"],
@@ -288,7 +288,7 @@ export const STOREFRONT_PACKS: Record<"PACK1" | "PACK2" | "PACK3", StorefrontPac
       {
         id: 6,
         name: "قناع لحام + فرشاة سلك + كوابل لحام",
-        tag: "ملحقات اللحام الأساسية",
+        tag: "",
         desc: "ملحقات أساسية للحام: قناع حماية الوجه والعينين، فرشاة تنظيف الخبث مع مطرقة، وكوابل نحاسية مع ملقط اللحام وملقط الكتلة.",
         iconName: "HardHat",
         features: ["قناع حماية مع زجاج داكن", "فرشاة سلك ومطرقة تنظيف الخبث", "كوابل نحاسية أصلية مع كماشات"],

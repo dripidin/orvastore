@@ -67,6 +67,12 @@ export function WeakConnectionBanner() {
     }
   }, [snapshot.quality]);
 
+  React.useEffect(() => {
+    if (snapshot.quality !== "slow" || dismissedForSlow) return;
+    const timer = window.setTimeout(() => setDismissedForSlow(true), 5000);
+    return () => window.clearTimeout(timer);
+  }, [dismissedForSlow, snapshot.quality]);
+
   if (snapshot.quality === "fast") {
     return null;
   }
@@ -82,9 +88,7 @@ export function WeakConnectionBanner() {
       {/* Slim non-blocking top indicator bar */}
       <div
         aria-hidden="true"
-        className={`fixed inset-x-0 top-0 z-[45] h-1 transition-colors ${
-          isOffline ? "bg-rose-600" : "animate-pulse bg-amber-500"
-        }`}
+        className={`fixed inset-x-0 top-0 z-[45] h-1 ${isOffline ? "bg-rose-600" : "bg-neutral-400"}`}
       />
 
       {/* Compact floating status pill */}
@@ -94,13 +98,13 @@ export function WeakConnectionBanner() {
         className={`pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.25rem)] left-1/2 z-[45] flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-full border px-3.5 py-2 shadow-lg backdrop-blur-md md:bottom-4 ${
           isOffline
             ? "border-rose-500/40 bg-rose-950/95 text-rose-50"
-            : "border-amber-500/40 bg-slate-950/95 text-amber-50"
+            : "border-neutral-300 bg-neutral-100 text-neutral-700"
         }`}
       >
         {isOffline ? (
           <WifiOff className="size-4 shrink-0 text-rose-400" aria-hidden="true" />
         ) : (
-          <Wifi className="size-4 shrink-0 text-amber-400" aria-hidden="true" />
+          <Wifi className="size-4 shrink-0 text-neutral-500" aria-hidden="true" />
         )}
 
         <span className="truncate font-medium text-xs sm:text-sm">
@@ -113,7 +117,7 @@ export function WeakConnectionBanner() {
           type="button"
           onClick={() => router.refresh()}
           className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 font-semibold text-xs transition ${
-            isOffline ? "bg-rose-500 text-white hover:bg-rose-400" : "bg-amber-500 text-slate-950 hover:bg-amber-400"
+            isOffline ? "bg-rose-500 text-white hover:bg-rose-400" : "bg-neutral-800 text-white hover:bg-neutral-700"
           }`}
         >
           <RefreshCw className="size-3" aria-hidden="true" />
@@ -125,7 +129,7 @@ export function WeakConnectionBanner() {
             type="button"
             onClick={() => setDismissedForSlow(true)}
             aria-label="إخفاء إشعار ضعف الاتصال"
-            className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-300 transition hover:bg-white/10 hover:text-white"
+            className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-neutral-500 transition hover:bg-neutral-200 hover:text-neutral-900"
           >
             <X className="size-3.5" aria-hidden="true" />
           </button>

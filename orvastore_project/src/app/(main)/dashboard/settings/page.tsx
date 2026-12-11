@@ -3,7 +3,6 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 
 import { SettingsIntegrations } from "./settings-integrations";
-import { SyncFeesCard } from "./sync-fees-card";
 
 export const metadata: Metadata = {
   title: "الإعدادات والبوابات | متجر أورفا",
@@ -21,8 +20,6 @@ export default function Page() {
           </p>
         </div>
       </header>
-
-      <SyncFeesCard />
 
       {/* Unified Settings & Integrations */}
       <div dir="rtl">

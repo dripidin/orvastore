@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Check, ExternalLink, FolderOpen, Image as ImageIcon, Loader2, Search, Upload } from "lucide-react";
+
+import { Check, ExternalLink, FolderOpen, Image as ImageIcon, Loader2, Search } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { FileDropzone } from "@/components/uploads/file-dropzone";
 import { prepareImageForUpload } from "@/lib/media/client-image-compress";
+import { UploadRejectedError } from "@/lib/uploads/upload-client";
 
 export interface PickerMediaUsage {
   kind: "product" | "product_media" | "store_logo";
@@ -61,17 +64,19 @@ export function MediaPickerDialog({
 }: MediaPickerDialogProps) {
   const [items, setItems] = React.useState<PickerMediaItem[]>([]);
   const [loading, setLoading] = React.useState(false);
-  const [uploading, setUploading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [search, setSearch] = React.useState("");
   const [folderFilter, setFolderFilter] = React.useState<"all" | "products" | "branding">(defaultFolder);
   const [selectedUrls, setSelectedUrls] = React.useState<string[]>([]);
-  const [settings, setSettings] = React.useState<{ maxUploadSizeMb: number; webpCompressionEnabled: boolean; webpQuality: number }>({
+  const [settings, setSettings] = React.useState<{
+    maxUploadSizeMb: number;
+    webpCompressionEnabled: boolean;
+    webpQuality: number;
+  }>({
     maxUploadSizeMb: 10,
     webpCompressionEnabled: true,
     webpQuality: 0.85,
   });
-  const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const loadMedia = React.useCallback(async () => {
     setLoading(true);
@@ -108,52 +113,21 @@ export function MediaPickerDialog({
       setSelectedUrls([url]);
       return;
     }
-    setSelectedUrls((prev) =>
-      prev.includes(url) ? prev.filter((item) => item !== url) : [...prev, url]
-    );
+    setSelectedUrls((prev) => (prev.includes(url) ? prev.filter((item) => item !== url) : [...prev, url]));
   };
 
-  const handleQuickUpload = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    setUploading(true);
-    setError(null);
-    try {
-      const targetFolder = folderFilter === "branding" ? "branding" : "products";
-      const form = new FormData();
-      form.set("folder", targetFolder);
-
-      const maxBytes = settings.maxUploadSizeMb * 1024 * 1024;
-      for (let i = 0; i < files.length; i++) {
-        const prepared = await prepareImageForUpload(files[i], {
-          webpEnabled: settings.webpCompressionEnabled,
-          quality: settings.webpQuality,
-        });
-        if (prepared.file.size > maxBytes) {
-          throw new Error(
-            `حجم الصورة ${prepared.file.name} (${formatBytes(prepared.file.size)}) يتجاوز الحد المسموح (${settings.maxUploadSizeMb} MB).`
-          );
-        }
-        form.append("files", prepared.file, prepared.file.name);
-      }
-
-      const res = await fetch("/api/media", {
-        method: "POST",
-        credentials: "same-origin",
-        body: form,
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error || "فشل رفع الصورة.");
-      }
-
-      const newUrls = Array.isArray(json.items) ? json.items.map((x: PickerMediaItem) => x.url) : [json.url];
-      await loadMedia();
-      setSelectedUrls((prev) => (multiple ? [...prev, ...newUrls] : [newUrls[0]]));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "فشل رفع الصورة.");
-    } finally {
-      setUploading(false);
+  const preparePickerFile = async (file: File) => {
+    const prepared = await prepareImageForUpload(file, {
+      webpEnabled: settings.webpCompressionEnabled,
+      quality: settings.webpQuality,
+    });
+    const maxBytes = settings.maxUploadSizeMb * 1024 * 1024;
+    if (prepared.file.size > maxBytes) {
+      throw new UploadRejectedError(
+        `حجم الصورة ${prepared.file.name} (${formatBytes(prepared.file.size)}) يتجاوز الحد المسموح (${settings.maxUploadSizeMb} MB).`,
+      );
     }
+    return prepared.file;
   };
 
   const filtered = React.useMemo(() => {
@@ -161,10 +135,7 @@ export function MediaPickerDialog({
     return items.filter((item) => {
       if (folderFilter !== "all" && item.folder !== folderFilter) return false;
       if (!q) return true;
-      return (
-        item.filename.toLowerCase().includes(q) ||
-        item.usages.some((u) => u.label.toLowerCase().includes(q))
-      );
+      return item.filename.toLowerCase().includes(q) || item.usages.some((u) => u.label.toLowerCase().includes(q));
     });
   }, [items, folderFilter, search]);
 
@@ -181,27 +152,6 @@ export function MediaPickerDialog({
               <DialogDescription className="text-xs">
                 اختر صوراً موجودة أو ارفع صوراً جديدة مباشرةً بمقاسات حرة (الحد الأقصى: {settings.maxUploadSizeMb} MB).
               </DialogDescription>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple={multiple}
-                accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
-                className="hidden"
-                onChange={(e) => void handleQuickUpload(e.target.files)}
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={uploading}
-                className="gap-1.5 text-xs"
-              >
-                {uploading ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
-                {uploading ? "جارٍ الرفع..." : "رفع مباشر للمكتبة"}
-              </Button>
             </div>
           </div>
         </DialogHeader>
@@ -237,7 +187,25 @@ export function MediaPickerDialog({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-5">
+          <FileDropzone
+            target="media"
+            folder={folderFilter === "branding" ? "branding" : "products"}
+            multiple={multiple}
+            density="compact"
+            accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+            maxBytes={settings.maxUploadSizeMb * 1024 * 1024}
+            idleTitle="اسحب الصور وأفلتها هنا، أو اضغط للرفع المباشر"
+            idleHint={`تُحفظ في مجلد ${folderFilter === "branding" ? "الشعارات" : "المنتجات"} · حتى ${settings.maxUploadSizeMb} MB`}
+            prepareFile={preparePickerFile}
+            onUploaded={(result) => {
+              const url = result.url;
+              if (!url) return;
+              setError(null);
+              void loadMedia();
+              setSelectedUrls((prev) => (multiple ? [...prev, url] : [url]));
+            }}
+          />
           {error && (
             <div className="mb-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
               {error}
@@ -252,7 +220,7 @@ export function MediaPickerDialog({
           ) : filtered.length === 0 ? (
             <div className="py-12 text-center text-xs text-muted-foreground">
               <ImageIcon className="mx-auto mb-2 size-8 opacity-40" />
-              لا توجد صور مطابقة حالياً. يمكنك رفع صور جديدة من الزر أعلاه.
+              لا توجد صور مطابقة حالياً. يمكنك رفع صور جديدة من المنطقة أعلاه.
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">

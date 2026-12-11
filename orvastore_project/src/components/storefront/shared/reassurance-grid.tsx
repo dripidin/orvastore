@@ -1,4 +1,15 @@
-import { PackageOpen, Truck, HandCoins, PhoneCall } from "lucide-react";
+"use client";
+
+import { HandCoins, PackageOpen, PhoneCall, Truck } from "lucide-react";
+
+import { useOrderFormStyle } from "@/components/storefront/checkout/order-form-style";
+
+const MONO_ACCENTS = [
+  "text-neutral-800 bg-neutral-100 border-neutral-300",
+  "text-neutral-700 bg-neutral-50 border-neutral-200",
+  "text-neutral-900 bg-white border-neutral-300",
+  "text-neutral-800 bg-neutral-200 border-neutral-300",
+];
 
 export const REASSURANCE_PILLARS = [
   {
@@ -32,8 +43,13 @@ export const REASSURANCE_PILLARS = [
 ];
 
 export function ReassuranceGrid({ className = "" }: { className?: string }) {
+  const monochrome = useOrderFormStyle() === "monochrome";
   return (
-    <section id="reassurance-section" aria-labelledby="reassurance-heading" className={`py-10 px-4 sm:px-6 max-w-7xl mx-auto ${className}`}>
+    <section
+      id="reassurance-section"
+      aria-labelledby="reassurance-heading"
+      className={`py-10 px-4 sm:px-6 max-w-7xl mx-auto ${className}`}
+    >
       <div className="text-center mb-8">
         <h2 id="reassurance-heading" className="text-2xl sm:text-3xl font-extrabold text-slate-900">
           لماذا يثق الحرفيون وأصحاب السيارات في متجر أورفا؟
@@ -44,15 +60,16 @@ export function ReassuranceGrid({ className = "" }: { className?: string }) {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-        {REASSURANCE_PILLARS.map((pillar) => {
+        {REASSURANCE_PILLARS.map((pillar, index) => {
           const IconComponent = pillar.icon;
+          const accent = monochrome ? MONO_ACCENTS[index] : pillar.accent;
           return (
             <div
               key={pillar.id}
               className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow flex flex-col items-center text-center group"
             >
               <div
-                className={`size-14 rounded-2xl flex items-center justify-center border mb-4 ${pillar.accent} group-hover:scale-110 transition-transform`}
+                className={`size-14 rounded-2xl flex items-center justify-center border mb-4 ${accent} group-hover:scale-110 transition-transform`}
               >
                 <IconComponent className="size-7" />
               </div>

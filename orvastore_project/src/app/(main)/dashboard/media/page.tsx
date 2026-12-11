@@ -35,7 +35,9 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
+import { FileDropzone } from "@/components/uploads/file-dropzone";
 import { prepareImageForUpload } from "@/lib/media/client-image-compress";
+import { UploadRejectedError } from "@/lib/uploads/upload-client";
 
 interface MediaUsageLocation {
   kind: "product" | "product_media" | "store_logo";
@@ -101,9 +103,7 @@ export default function MediaLibraryPage() {
 
   // Upload state
   const [uploadFolder, setUploadFolder] = React.useState<"products" | "branding">("products");
-  const [uploading, setUploading] = React.useState<boolean>(false);
   const [uploadSummary, setUploadSummary] = React.useState<string | null>(null);
-  const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   // Filters
   const [search, setSearch] = React.useState<string>("");
@@ -303,64 +303,18 @@ export default function MediaLibraryPage() {
     }
   };
 
-  const handleUploadFiles = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return;
-    setUploading(true);
-    setUploadSummary(null);
-    setError(null);
-
-    try {
-      const form = new FormData();
-      form.set("folder", uploadFolder);
-      const maxBytes = maxUploadSizeMb * 1024 * 1024;
-      let totalOriginal = 0;
-      let totalFinal = 0;
-
-      for (let i = 0; i < fileList.length; i++) {
-        const rawFile = fileList[i];
-        const prepared = await prepareImageForUpload(rawFile, {
-          webpEnabled: webpCompressionEnabled,
-          quality: webpQuality,
-        });
-        totalOriginal += prepared.originalBytes;
-        totalFinal += prepared.finalBytes;
-
-        if (prepared.file.size > maxBytes) {
-          throw new Error(
-            `حجم الملف «${prepared.file.name}» (${formatBytes(prepared.file.size)}) يتجاوز الحد الأقصى المضبوط (${maxUploadSizeMb} MB).`,
-          );
-        }
-        form.append("files", prepared.file, prepared.file.name);
-      }
-
-      const res = await fetch("/api/media", {
-        method: "POST",
-        headers: getAuthHeaders(),
-        credentials: "same-origin",
-        body: form,
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error || "فشل رفع الملفات.");
-      }
-
-      const count = Array.isArray(json.items) ? json.items.length : 1;
-      const savedPct =
-        totalOriginal > totalFinal ? Math.round(((totalOriginal - totalFinal) / totalOriginal) * 100) : 0;
-      const msg =
-        savedPct > 0
-          ? `تم رفع ${count} ملف بنجاح إلى ${uploadFolder}/ مع توفير ${savedPct}% عبر ضغط WebP (${formatBytes(totalOriginal)} → ${formatBytes(totalFinal)}).`
-          : `تم رفع ${count} ملف بنجاح إلى ${uploadFolder}/ (${formatBytes(totalFinal)}).`;
-      setUploadSummary(msg);
-      toast.add({ title: "تم رفع الوسائط", description: msg, type: "success" });
-      await loadMedia();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "فشل رفع الصور.";
-      setError(msg);
-      toast.add({ title: "تعذر الرفع", description: msg, type: "error" });
-    } finally {
-      setUploading(false);
+  const prepareMediaFile = async (file: File) => {
+    const prepared = await prepareImageForUpload(file, {
+      webpEnabled: webpCompressionEnabled,
+      quality: webpQuality,
+    });
+    const maxBytes = maxUploadSizeMb * 1024 * 1024;
+    if (prepared.file.size > maxBytes) {
+      throw new UploadRejectedError(
+        `حجم الملف «${prepared.file.name}» (${formatBytes(prepared.file.size)}) يتجاوز الحد الأقصى المضبوط (${maxUploadSizeMb} MB).`,
+      );
     }
+    return prepared.file;
   };
 
   const handleRename = async () => {
@@ -759,47 +713,28 @@ export default function MediaLibraryPage() {
               </div>
             </div>
           </CardHeader>
-          <CardContent className="space-y-3">
-            <div
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault();
-                void handleUploadFiles(e.dataTransfer.files);
-              }}
-              className="flex min-h-[210px] flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 text-center transition hover:bg-muted/30"
-            >
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
-                className="hidden"
-                onChange={(e) => void handleUploadFiles(e.target.files)}
-              />
-              <div className="mb-3 flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-                {uploading ? <Loader2 className="size-6 animate-spin" /> : <Upload className="size-6" />}
-              </div>
-              <p className="text-sm font-semibold">
-                {uploading
-                  ? "جارٍ معالجة ورفع الصور إلى media.orva-store.com..."
-                  : "اسحب الصور وأفلتها هنا، أو اضغط للاختيار"}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {webpCompressionEnabled
+          <CardContent className="flex flex-col gap-3">
+            <FileDropzone
+              target="media"
+              folder={uploadFolder}
+              multiple
+              accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+              maxBytes={maxUploadSizeMb * 1024 * 1024}
+              idleTitle="اسحب الصور وأفلتها هنا، أو اضغط للاختيار"
+              idleHint={
+                webpCompressionEnabled
                   ? `ضغط WebP التلقائي مفعّل (${Math.round(webpQuality * 100)}%) بدون تقييد للأبعاد`
-                  : "الرفع بالصيغة والأبعاد الأصلية بدون ضغط"}
-              </p>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="mt-4"
-                disabled={uploading}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                اختيار ملفات من الجهاز
-              </Button>
-            </div>
+                  : "الرفع بالصيغة والأبعاد الأصلية بدون ضغط"
+              }
+              prepareFile={prepareMediaFile}
+              onUploaded={(result) => {
+                const msg = `تم رفع ${result.fileName} إلى ${uploadFolder}/.`;
+                setUploadSummary(msg);
+                setError(null);
+                toast.add({ title: "تم رفع الوسائط", description: msg, type: "success" });
+                void loadMedia();
+              }}
+            />
 
             {uploadSummary && (
               <Alert className="border-emerald-500/40 bg-emerald-500/10 py-2.5 text-xs">
@@ -899,46 +834,51 @@ export default function MediaLibraryPage() {
               {filteredItems.map((item) => (
                 <article
                   key={`${item.folder}/${item.filename}`}
-                  onClick={() => openInspector(item)}
-                  className="group cursor-pointer overflow-hidden rounded-xl border bg-card transition hover:border-primary/50 hover:shadow-md"
+                  className="group overflow-hidden rounded-xl border bg-card transition hover:border-primary/50 hover:shadow-md"
                 >
-                  <div className="relative aspect-square w-full overflow-hidden bg-muted/40">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={item.url}
-                      alt={item.filename}
-                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                    />
-                    <Badge className="absolute top-2 right-2 bg-background/90 text-[10px] text-foreground backdrop-blur">
-                      {item.folder}
-                    </Badge>
-                    <Badge
-                      variant={item.usageCount > 0 ? "default" : "secondary"}
-                      className={`absolute bottom-2 left-2 text-[10px] ${
-                        item.usageCount > 0 ? "bg-emerald-600 text-white" : "bg-background/90 text-muted-foreground"
-                      }`}
-                    >
-                      {item.usageCount > 0 ? `مستخدم (${item.usageCount})` : "غير مستخدم"}
-                    </Badge>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openInspector(item)}
+                    className="block w-full cursor-pointer text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  >
+                    <div className="relative aspect-square w-full overflow-hidden bg-muted/40">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={item.url}
+                        alt={item.filename}
+                        className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                      />
+                      <Badge className="absolute top-2 right-2 bg-background/90 text-[10px] text-foreground backdrop-blur">
+                        {item.folder}
+                      </Badge>
+                      <Badge
+                        variant={item.usageCount > 0 ? "default" : "secondary"}
+                        className={`absolute bottom-2 left-2 text-[10px] ${
+                          item.usageCount > 0 ? "bg-emerald-600 text-white" : "bg-background/90 text-muted-foreground"
+                        }`}
+                      >
+                        {item.usageCount > 0 ? `مستخدم (${item.usageCount})` : "غير مستخدم"}
+                      </Badge>
+                    </div>
 
-                  <div className="space-y-1.5 p-3">
-                    <div
-                      className="truncate font-mono text-xs font-bold text-foreground"
-                      dir="ltr"
-                      title={item.filename}
-                    >
-                      {item.filename}
+                    <div className="space-y-1.5 p-3">
+                      <div
+                        className="truncate font-mono text-xs font-bold text-foreground"
+                        dir="ltr"
+                        title={item.filename}
+                      >
+                        {item.filename}
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                        <span>{formatBytes(item.sizeBytes)}</span>
+                        <span dir="ltr">
+                          {item.width && item.height
+                            ? `${item.width} × ${item.height} px`
+                            : item.mimeType.replace("image/", "").toUpperCase()}
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                      <span>{formatBytes(item.sizeBytes)}</span>
-                      <span dir="ltr">
-                        {item.width && item.height
-                          ? `${item.width} × ${item.height} px`
-                          : item.mimeType.replace("image/", "").toUpperCase()}
-                      </span>
-                    </div>
-                  </div>
+                  </button>
                 </article>
               ))}
             </div>

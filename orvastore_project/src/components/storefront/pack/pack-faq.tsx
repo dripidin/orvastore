@@ -1,6 +1,11 @@
+"use client";
+
 import { ChevronDown, HelpCircle } from "lucide-react";
 
+import { useOrderFormStyle } from "@/components/storefront/checkout/order-form-style";
+
 export function PackFaq({ className = "" }: { className?: string }) {
+  const monochrome = useOrderFormStyle() === "monochrome";
   const faqs = [
     {
       q: "هل يمكنني فتح الطرد وفحصه قبل أن أدفع؟",
@@ -29,14 +34,15 @@ export function PackFaq({ className = "" }: { className?: string }) {
   ];
 
   return (
-    <section id="pack-faq-section" aria-labelledby="pack-faq-heading" className={`py-12 border-t border-slate-200 ${className}`} dir="rtl">
+    <section
+      id="pack-faq-section"
+      aria-labelledby="pack-faq-heading"
+      className={`py-12 border-t border-slate-200 ${className}`}
+      dir="rtl"
+    >
       <div className="max-w-4xl mx-auto px-4 sm:px-6">
         <div className="bg-white rounded-3xl p-6 sm:p-10 border-2 border-slate-200 shadow-xs space-y-6">
           <div className="text-center space-y-2">
-            <div className="inline-flex items-center gap-1.5 bg-amber-100 text-amber-900 border border-amber-300 rounded-full px-3 py-1 text-xs font-bold">
-              <HelpCircle className="size-3.5 text-amber-700" />
-              <span>إجابات لجميع استفساراتكم الشائعة</span>
-            </div>
             <h2 id="pack-faq-heading" className="text-2xl sm:text-3xl font-black text-slate-900">
               الأسئلة الشائعة حول الطلب، المعاينة والتوصيل
             </h2>
@@ -46,10 +52,22 @@ export function PackFaq({ className = "" }: { className?: string }) {
           <div className="space-y-4 divide-y divide-slate-100 pt-2 text-right">
             {faqs.map((faq, index) => (
               <details key={index} className="group pt-4 [&_summary::-webkit-details-marker]:hidden" open={index === 0}>
-                <summary className="flex cursor-pointer items-center justify-between gap-1.5 rounded-lg text-slate-900 font-bold text-sm sm:text-base hover:text-amber-600 transition">
+                <summary
+                  className={`flex cursor-pointer items-center justify-between gap-1.5 rounded-lg font-bold text-slate-900 text-sm transition sm:text-base ${
+                    monochrome ? "hover:text-neutral-900" : "hover:text-amber-600"
+                  }`}
+                >
                   <h3 className="text-sm sm:text-base font-bold">{faq.q}</h3>
-                  <div className="size-6 shrink-0 rounded-full bg-slate-100 group-open:bg-amber-100 flex items-center justify-center transition">
-                    <ChevronDown className="size-4 text-slate-600 group-open:rotate-180 group-open:text-amber-700 transition-transform duration-200" />
+                  <div
+                    className={`flex size-6 shrink-0 items-center justify-center rounded-full bg-slate-100 transition ${
+                      monochrome ? "group-open:bg-neutral-200" : "group-open:bg-amber-100"
+                    }`}
+                  >
+                    <ChevronDown
+                      className={`size-4 text-slate-600 transition-transform duration-200 group-open:rotate-180 ${
+                        monochrome ? "group-open:text-neutral-900" : "group-open:text-amber-700"
+                      }`}
+                    />
                   </div>
                 </summary>
                 <p className="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed pr-2">{faq.a}</p>

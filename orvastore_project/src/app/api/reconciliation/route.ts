@@ -24,10 +24,19 @@ import {
   runMultiCourierReconciliation,
 } from "@/lib/reconciliation/reconciliation-engine";
 import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
+import { readCompletedBlob } from "@/lib/uploads/chunk-store";
 
 export const dynamic = "force-dynamic";
 
 const MAX_UPLOAD_FILES = 20;
+
+/** Return the first defined string containing non-whitespace characters. */
+function pickNonEmptyString(...values: Array<string | undefined>): string | undefined {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim().length > 0) return value.trim();
+  }
+  return undefined;
+}
 
 export async function runReconciliationGet() {
   const couriers = await listCourierConfigsPublic();
@@ -170,8 +179,77 @@ export async function runReconciliationPost(request: NextRequest) {
       });
     }
 
-    // Mode 2: Live API Token Pull (`{ mode: "api_sync", courierIds: [...], startDate, endDate }`)
+    // Mode 2: staged Excel uploads that already resumed through /api/uploads, or a live API pull.
     const body = await request.json().catch(() => ({}));
+    if (body.mode === "excel_staged") {
+      const files = Array.isArray(body.files) ? body.files : [];
+      if (files.length === 0) {
+        return NextResponse.json(
+          { success: false, error: "يرجى إرفاق ملف Excel أو CSV واحد على الأقل" },
+          { status: 400 },
+        );
+      }
+      if (files.length > MAX_UPLOAD_FILES) {
+        return NextResponse.json(
+          { success: false, error: `الحد الأقصى لعدد الملفات في الدفعة الواحدة هو ${MAX_UPLOAD_FILES} ملفاً.` },
+          { status: 400 },
+        );
+      }
+      const includeStoreOnly = body.includeStoreOnly !== false;
+      const batches: CourierBatchInput[] = [];
+      for (let i = 0; i < files.length; i++) {
+        const entry = files[i] as { uploadId?: string; courierId?: string; courierName?: string; fileName?: string };
+        const loaded = await readCompletedBlob(String(entry.uploadId ?? ""));
+        if (!loaded) {
+          return NextResponse.json(
+            { success: false, error: "أحد الملفات لم يكتمل رفعه بعد. أعد المحاولة من بطاقة الملف." },
+            { status: 400 },
+          );
+        }
+        if (loaded.bytes.length > MAX_RECONCILIATION_FILE_BYTES) {
+          return NextResponse.json(
+            { success: false, error: `حجم الملف "${loaded.meta.fileName}" يتجاوز الحد الأقصى المسموح.` },
+            { status: 413 },
+          );
+        }
+        const courierName = pickNonEmptyString(entry.courierName, entry.courierId) ?? `External Courier ${i + 1}`;
+        const courierId =
+          (pickNonEmptyString(entry.courierId) ?? courierName)
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "_")
+            .replace(/^_+|_+$/g, "") || `ext_${i + 1}`;
+        const parsedFile = parseCourierExcelBuffer({
+          buffer: loaded.bytes,
+          fileName: pickNonEmptyString(loaded.meta.fileName, entry.fileName) ?? "upload.xlsx",
+          courierId,
+          courierName,
+        });
+        batches.push({
+          courierId,
+          courierName,
+          sourceType: "excel",
+          fileName: parsedFile.fileName,
+          fileHash: parsedFile.fileHash,
+          fileSizeBytes: parsedFile.fileSizeBytes,
+          dateRangeStart: parsedFile.dateRangeStart,
+          dateRangeEnd: parsedFile.dateRangeEnd,
+          rows: parsedFile.rows,
+        });
+      }
+      const rawResult = await runMultiCourierReconciliation({ batches, includeStoreOnly });
+      const healSummary =
+        body.autoHeal === false
+          ? { summary: rawResult, healedCount: 0, priceHealedCount: 0, statusHealedCount: 0 }
+          : await applyAuthoritativeCourierAutoHeal(rawResult);
+      return NextResponse.json({
+        success: true,
+        result: healSummary.summary,
+        healedCount: healSummary.healedCount,
+        priceHealedCount: healSummary.priceHealedCount,
+        statusHealedCount: healSummary.statusHealedCount,
+      });
+    }
+
     const courierIds: string[] = Array.isArray(body.courierIds)
       ? body.courierIds.map((c: unknown) => String(c).trim().toLowerCase()).filter(Boolean)
       : body.courierId

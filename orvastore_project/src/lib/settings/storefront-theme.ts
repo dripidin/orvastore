@@ -10,9 +10,19 @@ export type StoreThemeTemplateId = "orva_classic" | "storefront_spree";
 
 export type StoreAccentPreset = "amber" | "obsidian" | "emerald" | "royal";
 
+/** Contrast for the order form container. Used only when the form style is MONOCHROM. */
+export type FormContrastPreset = "black" | "charcoal" | "store";
+
+/**
+ * Product page and order form look.
+ * "default" is the colored page from before the monochrome pass.
+ * "monochrome" grays the page and uses the form as the contrast area.
+ * A missing value stays on "default" for existing stores.
+ */
+export type OrderFormStyle = "default" | "monochrome";
+
 export interface StorefrontSpreeThemeConfig {
   accentPreset: StoreAccentPreset;
-  heroBadgeAr: string;
   heroHeadingAr: string;
   heroSubheadingAr: string;
   heroPrimaryCtaAr: string;
@@ -49,11 +59,28 @@ export interface CodFormCustomizationConfig {
   requireDeliveryAddress: boolean;
   compactMode: boolean;
   defaultDeliveryType: "DOMICILE" | "STOP_DESK";
+  /** Product-page blocks. Missing values stay visible for existing stores. */
+  showPriceBefore: boolean;
+  showPriceNow: boolean;
+  showHeadline: boolean;
+  showOfferTimer: boolean;
+  showOrderForm: boolean;
+  /** Home delivery vs office pickup. Off keeps the saved default fulfillment. */
+  showDeliveryChoice: boolean;
+  /** Optional street / neighborhood field. Off hides it and never requires it. */
+  showCustomerAddress: boolean;
+  /** "No pickup office in this commune" notice. Off never shows that banner. */
+  showPickupOfficeWarning: boolean;
+  /** Background and border of the order form only. Ignored unless formStyle is monochrome. */
+  formContrast: FormContrastPreset;
+  /** Colored page by default. MONOCHROM is an explicit choice. */
+  formStyle: OrderFormStyle;
+  /** Absolute end time (ISO). Null means the timer block stays off. */
+  offerTimerEndsAt: string | null;
 }
 
 export const DEFAULT_SPREE_THEME_CONFIG: StorefrontSpreeThemeConfig = {
   accentPreset: "amber",
-  heroBadgeAr: "مجموعة ORVA المختارة — جودة أصلية وتوصيل لـ 69 ولاية",
   heroHeadingAr: "تصميم عصري وتجربة تسوق أسرع لكل طلبياتك",
   heroSubheadingAr: "اكتشف الباقات والمنتجات الأصلية مع المعاينة قبل الدفع وشحن سريع نحو باب المنزل أو المكتب.",
   heroPrimaryCtaAr: "تسوّق الآن",
@@ -90,9 +117,22 @@ export const DEFAULT_COD_FORM_CONFIG: CodFormCustomizationConfig = {
   requireDeliveryAddress: false,
   compactMode: false,
   defaultDeliveryType: "DOMICILE",
+  showPriceBefore: true,
+  showPriceNow: true,
+  showHeadline: true,
+  showOfferTimer: true,
+  showOrderForm: true,
+  showDeliveryChoice: true,
+  showCustomerAddress: true,
+  showPickupOfficeWarning: true,
+  formContrast: "black",
+  formStyle: "default",
+  offerTimerEndsAt: null,
 };
 
 const VALID_ACCENTS = new Set<StoreAccentPreset>(["amber", "obsidian", "emerald", "royal"]);
+const VALID_FORM_CONTRAST = new Set<FormContrastPreset>(["black", "charcoal", "store"]);
+const VALID_FORM_STYLES = new Set<OrderFormStyle>(["default", "monochrome"]);
 
 function cleanText(raw: unknown, fallback: string, maxLen: number): string {
   if (typeof raw !== "string") return fallback;
@@ -127,7 +167,6 @@ export function sanitizeSpreeThemeConfig(
 
   return {
     accentPreset,
-    heroBadgeAr: cleanText(obj.heroBadgeAr, base.heroBadgeAr, 120),
     heroHeadingAr: cleanText(obj.heroHeadingAr, base.heroHeadingAr, 140),
     heroSubheadingAr: cleanText(obj.heroSubheadingAr, base.heroSubheadingAr, 240),
     heroPrimaryCtaAr: cleanText(obj.heroPrimaryCtaAr, base.heroPrimaryCtaAr, 48),
@@ -153,8 +192,8 @@ export function sanitizeSpreeThemeConfig(
 }
 
 export function sanitizeCodFormConfig(raw: unknown, current?: CodFormCustomizationConfig): CodFormCustomizationConfig {
-  const base = current ?? DEFAULT_COD_FORM_CONFIG;
-  if (!raw || typeof raw !== "object") return { ...base };
+  const base = { ...DEFAULT_COD_FORM_CONFIG, ...(current ?? {}) };
+  if (!raw || typeof raw !== "object") return { ...base, offerTimerEndsAt: base.offerTimerEndsAt ?? null };
   const obj = raw as Record<string, unknown>;
 
   const accentRaw = typeof obj.accentColor === "string" ? obj.accentColor.trim() : base.accentColor;
@@ -174,6 +213,29 @@ export function sanitizeCodFormConfig(raw: unknown, current?: CodFormCustomizati
   let defaultDeliveryType: "DOMICILE" | "STOP_DESK" = base.defaultDeliveryType;
   if (obj.defaultDeliveryType === "STOP_DESK") defaultDeliveryType = "STOP_DESK";
   else if (obj.defaultDeliveryType === "DOMICILE") defaultDeliveryType = "DOMICILE";
+
+  const contrastRaw = typeof obj.formContrast === "string" ? obj.formContrast.trim() : base.formContrast;
+  const formContrast: FormContrastPreset = VALID_FORM_CONTRAST.has(contrastRaw as FormContrastPreset)
+    ? (contrastRaw as FormContrastPreset)
+    : (base.formContrast ?? "black");
+
+  const styleRaw = typeof obj.formStyle === "string" ? obj.formStyle.trim() : base.formStyle;
+  const formStyle: OrderFormStyle = VALID_FORM_STYLES.has(styleRaw as OrderFormStyle)
+    ? (styleRaw as OrderFormStyle)
+    : "default";
+
+  let offerTimerEndsAt: string | null = base.offerTimerEndsAt ?? null;
+  if (obj.offerTimerEndsAt === null || obj.offerTimerEndsAt === "") {
+    offerTimerEndsAt = null;
+  } else if (typeof obj.offerTimerEndsAt === "string") {
+    const parsed = Date.parse(obj.offerTimerEndsAt);
+    offerTimerEndsAt = Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
+  }
+
+  const flag = (key: keyof CodFormCustomizationConfig, fallback: boolean): boolean => {
+    if (obj[key] === undefined) return fallback;
+    return Boolean(obj[key]);
+  };
 
   return {
     cardStyle,
@@ -198,5 +260,16 @@ export function sanitizeCodFormConfig(raw: unknown, current?: CodFormCustomizati
       obj.requireDeliveryAddress !== undefined ? Boolean(obj.requireDeliveryAddress) : base.requireDeliveryAddress,
     compactMode: obj.compactMode !== undefined ? Boolean(obj.compactMode) : base.compactMode,
     defaultDeliveryType,
+    showPriceBefore: flag("showPriceBefore", base.showPriceBefore !== false),
+    showPriceNow: flag("showPriceNow", base.showPriceNow !== false),
+    showHeadline: flag("showHeadline", base.showHeadline !== false),
+    showOfferTimer: flag("showOfferTimer", base.showOfferTimer !== false),
+    showOrderForm: flag("showOrderForm", base.showOrderForm !== false),
+    showDeliveryChoice: flag("showDeliveryChoice", base.showDeliveryChoice !== false),
+    showCustomerAddress: flag("showCustomerAddress", base.showCustomerAddress !== false),
+    showPickupOfficeWarning: flag("showPickupOfficeWarning", base.showPickupOfficeWarning !== false),
+    formContrast,
+    formStyle,
+    offerTimerEndsAt,
   };
 }

@@ -30,7 +30,6 @@ import {
   Tag,
   Trash2,
   Truck,
-  Upload,
   Webhook,
   Zap,
 } from "lucide-react";
@@ -45,6 +44,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FileDropzone } from "@/components/uploads/file-dropzone";
 import { DEFAULT_IMAGE_STUDIO_CONFIG, type ImageStudioProviderConfig } from "@/lib/ai/image-studio-config";
 import { DEFAULT_UPSELL_SETTINGS, type UpsellSettingsConfig } from "@/lib/conversion/upsell-config";
 import { DEFAULT_WHATSAPP_SETTINGS, type WhatsAppSettingsConfig } from "@/lib/conversion/whatsapp-config";
@@ -53,8 +53,6 @@ import { prepareImageForUpload } from "@/lib/media/client-image-compress";
 import { getAppRepositoryMode, orvaFetch } from "@/lib/orva-api";
 import type { IntegrationStatus } from "@/lib/settings/integrations-registry";
 import {
-  type CodFormCustomizationConfig,
-  DEFAULT_COD_FORM_CONFIG,
   DEFAULT_SPREE_THEME_CONFIG,
   type StorefrontSpreeThemeConfig,
   type StoreThemeTemplateId,
@@ -135,7 +133,6 @@ interface PublicSettingsPayload {
     languageMode?: "fixed" | "device";
     themeTemplate?: StoreThemeTemplateId;
     spreeTheme?: StorefrontSpreeThemeConfig;
-    codFormConfig?: CodFormCustomizationConfig;
     updatedAt?: string | null;
   };
   media?: {
@@ -355,14 +352,13 @@ export function SettingsIntegrations() {
   const [storeLanguage, setStoreLanguage] = React.useState<"ar" | "fr" | "en">("ar");
   const [languageMode, setLanguageMode] = React.useState<"fixed" | "device">("fixed");
   const [storeLogoSaving, setStoreLogoSaving] = React.useState<boolean>(false);
+  const [logoUploading, setLogoUploading] = React.useState(false);
   const [logoFeedback, setLogoFeedback] = React.useState<ActionFeedback | null>(null);
   const [logoPickerOpen, setLogoPickerOpen] = React.useState<boolean>(false);
-  const logoFileInputRef = React.useRef<HTMLInputElement>(null);
 
-  // Storefront Theme & COD Form Customizer State
+  // Storefront Theme Customizer State
   const [themeTemplate, setThemeTemplate] = React.useState<StoreThemeTemplateId>("orva_classic");
   const [spreeTheme, setSpreeTheme] = React.useState<StorefrontSpreeThemeConfig>(DEFAULT_SPREE_THEME_CONFIG);
-  const [codFormConfig, setCodFormConfig] = React.useState<CodFormCustomizationConfig>(DEFAULT_COD_FORM_CONFIG);
   const [themeSaving, setThemeSaving] = React.useState<boolean>(false);
   const [themeFeedback, setThemeFeedback] = React.useState<{ type: "success" | "error"; message: string } | null>(null);
 
@@ -462,7 +458,6 @@ export function SettingsIntegrations() {
     if (settings.store?.languageMode) setLanguageMode(settings.store.languageMode);
     if (settings.store?.themeTemplate) setThemeTemplate(settings.store.themeTemplate);
     if (settings.store?.spreeTheme) setSpreeTheme(settings.store.spreeTheme);
-    if (settings.store?.codFormConfig) setCodFormConfig(settings.store.codFormConfig);
     if (settings.whatsapp) setWhatsappConfig(settings.whatsapp);
     if (settings.upsell) setUpsellConfig(settings.upsell);
     if (settings.appsExtensions) setAppsConfig(settings.appsExtensions);
@@ -568,18 +563,17 @@ export function SettingsIntegrations() {
   const handleSaveThemeConfig = async (next: {
     themeTemplate: StoreThemeTemplateId;
     spreeTheme: StorefrontSpreeThemeConfig;
-    codFormConfig: CodFormCustomizationConfig;
   }) => {
     setThemeSaving(true);
     setThemeFeedback(null);
     try {
       await callSettingsApi({ action: "save", store: next });
-      setThemeFeedback({ type: "success", message: "تم حفظ قالب المتجر وتخصيص نموذج الطلب بنجاح." });
+      setThemeFeedback({ type: "success", message: "تم حفظ قالب المتجر بنجاح." });
       await fetchSettings();
     } catch (err: unknown) {
       setThemeFeedback({
         type: "error",
-        message: err instanceof Error ? err.message : "تعذر حفظ إعدادات القالب والنموذج.",
+        message: err instanceof Error ? err.message : "تعذر حفظ إعدادات القالب.",
       });
     } finally {
       setThemeSaving(false);
@@ -731,48 +725,13 @@ export function SettingsIntegrations() {
     }
   };
 
-  const handleUploadLogoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setStoreLogoSaving(true);
-    setLogoFeedback(null);
-    try {
-      const mediaCfg = serverSettings?.media;
-      const prepared = await prepareImageForUpload(file, {
-        webpEnabled: mediaCfg?.webpCompressionEnabled ?? true,
-        quality: mediaCfg?.webpQuality ?? 0.85,
-      });
-      const form = new FormData();
-      form.set("action", "upload_logo");
-      form.set("file", prepared.file, prepared.file.name);
-
-      const headers: Record<string, string> = {
-        "X-Requested-With": "XMLHttpRequest",
-      };
-
-      const res = await orvaFetch("/api/admin-settings/", {
-        method: "POST",
-        headers,
-        body: form,
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || data?.success === false) {
-        throw new Error(data?.message || data?.error || "فشل رفع الشعار.");
-      }
-      if (data?.logoUrl) {
-        setStoreLogoUrl(data.logoUrl);
-      }
-      setLogoFeedback({
-        type: "success",
-        message: "تم رفع الشعار إلى media.orva-store.com/branding/ وتطبيقه بنجاح.",
-      });
-      await fetchSettings();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "فشل رفع الشعار.";
-      setLogoFeedback({ type: "error", message: msg });
-    } finally {
-      setStoreLogoSaving(false);
-    }
+  const prepareLogoFile = async (file: File) => {
+    const mediaCfg = serverSettings?.media;
+    const prepared = await prepareImageForUpload(file, {
+      webpEnabled: mediaCfg?.webpCompressionEnabled ?? true,
+      quality: mediaCfg?.webpQuality ?? 0.85,
+    });
+    return prepared.file;
   };
 
   // ── RedEx Handlers ──────────────────────────────────────────────────────────
@@ -1437,129 +1396,133 @@ export function SettingsIntegrations() {
 
       {/* ── 1. عام المتجر ──────────────────────────────────────────────────── */}
       {activeHub === "general" ? (
-        <div className="space-y-4">
+        <div className="flex flex-col gap-4">
           <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 font-bold text-base">
+            <CardHeader className="items-center text-center">
+              <CardTitle className="flex items-center justify-center gap-2 font-bold text-base">
                 <Globe className="size-4 text-primary" />
                 هوية المتجر والإعدادات العامة
               </CardTitle>
-              <CardDescription className="text-xs">
-                الاسم التجاري، الشعار، لغة الواجهة، العملة، والمنطقة الزمنية.
-              </CardDescription>
+              <CardDescription className="text-xs">الاسم التجاري، الشعار، ولغة الواجهة.</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-5 text-xs">
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <div className="space-y-2 rounded-xl border bg-card p-3.5">
-                  <Label htmlFor="store-brand-name" className="font-semibold text-muted-foreground">
-                    اسم المتجر
-                  </Label>
-                  <Input
-                    id="store-brand-name"
-                    value={brandName}
-                    onChange={(e) => setBrandName(e.target.value)}
-                    className="h-8 font-bold text-sm"
-                  />
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <select
-                      value={storeLanguage}
-                      onChange={(e) => setStoreLanguage(e.target.value as "ar" | "fr" | "en")}
-                      className="h-8 rounded-md border bg-background px-2 text-xs"
-                    >
-                      <option value="ar">العربية</option>
-                      <option value="fr">Français</option>
-                      <option value="en">English</option>
-                    </select>
-                    <select
-                      value={languageMode}
-                      onChange={(e) => setLanguageMode(e.target.value as "fixed" | "device")}
-                      className="h-8 rounded-md border bg-background px-2 text-xs"
-                    >
-                      <option value="fixed">الإبقاء على لغة المتجر</option>
-                      <option value="device">حسب لغة جهاز الزبون</option>
-                    </select>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="h-8 text-xs"
-                    onClick={() =>
-                      void callSettingsApi({
-                        action: "save",
-                        store: { brandName: brandName.trim() || "ORVA Store", language: storeLanguage, languageMode },
-                      }).then(() => fetchSettings())
-                    }
+            <CardContent className="mx-auto flex w-full max-w-3xl flex-col gap-5 text-xs">
+              <div className="mx-auto flex w-full max-w-xl flex-col items-center gap-3 rounded-xl border bg-card p-4 text-center">
+                <Label htmlFor="store-brand-name" className="font-semibold text-muted-foreground">
+                  اسم المتجر
+                </Label>
+                <Input
+                  id="store-brand-name"
+                  value={brandName}
+                  onChange={(e) => setBrandName(e.target.value)}
+                  className="h-8 font-bold text-sm"
+                />
+                <div className="grid w-full gap-2 sm:grid-cols-2">
+                  <select
+                    aria-label="لغة المتجر"
+                    value={storeLanguage}
+                    onChange={(e) => setStoreLanguage(e.target.value as "ar" | "fr" | "en")}
+                    className="h-8 rounded-md border bg-background px-2 text-xs"
                   >
-                    حفظ الاسم واللغة
-                  </Button>
+                    <option value="ar">العربية</option>
+                    <option value="fr">Français</option>
+                    <option value="en">English</option>
+                  </select>
+                  <select
+                    aria-label="وضع لغة المتجر"
+                    value={languageMode}
+                    onChange={(e) => setLanguageMode(e.target.value as "fixed" | "device")}
+                    className="h-8 rounded-md border bg-background px-2 text-xs"
+                  >
+                    <option value="fixed">الإبقاء على لغة المتجر</option>
+                    <option value="device">حسب لغة جهاز الزبون</option>
+                  </select>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8 text-xs"
+                  onClick={() =>
+                    void callSettingsApi({
+                      action: "save",
+                      store: { brandName: brandName.trim() || "ORVA Store", language: storeLanguage, languageMode },
+                    }).then(() => fetchSettings())
+                  }
+                >
+                  حفظ الاسم واللغة
+                </Button>
+              </div>
+
+              <div className="mx-auto flex w-full max-w-xl flex-col items-center gap-3 rounded-xl border bg-card p-4 text-center">
+                <div className="flex items-center justify-center gap-2 font-semibold text-foreground">
+                  <ImageIcon className="size-4 text-primary" />
+                  <span>شعار المتجر</span>
+                  {storeLogoSaving && <Loader2 className="size-3.5 animate-spin text-primary" />}
                 </div>
 
-                <div className="space-y-2 rounded-xl border bg-card p-3.5 md:col-span-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 font-semibold text-foreground">
-                      <ImageIcon className="size-4 text-primary" />
-                      <span>شعار المتجر</span>
-                    </div>
-                    {storeLogoSaving && <Loader2 className="size-3.5 animate-spin text-primary" />}
+                {logoFeedback && (
+                  <Alert variant={logoFeedback.type === "error" ? "destructive" : "default"} className="py-2 text-xs">
+                    <AlertDescription>{logoFeedback.message}</AlertDescription>
+                  </Alert>
+                )}
+
+                <div className="flex w-full flex-col items-center gap-3 pt-1">
+                  <div className="flex h-16 w-36 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-background p-2 shadow-xs">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={storeLogoUrl} alt="شعار المتجر" className="h-full w-full object-contain" />
                   </div>
-
-                  {logoFeedback && (
-                    <Alert variant={logoFeedback.type === "error" ? "destructive" : "default"} className="py-2 text-xs">
-                      <AlertDescription>{logoFeedback.message}</AlertDescription>
-                    </Alert>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-4 pt-1">
-                    <div className="flex h-12 w-28 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-background p-1.5 shadow-xs">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={storeLogoUrl} alt="شعار المتجر" className="h-full w-full object-contain" />
+                  <div className="flex w-full flex-col items-center gap-2">
+                    <div className="flex w-full items-center gap-2">
+                      <Input
+                        type="text"
+                        value={storeLogoUrl}
+                        onChange={(e) => setStoreLogoUrl(e.target.value)}
+                        placeholder="مسار الشعار: /images/orva-logo.png أو رابط كامل"
+                        className="h-8 font-mono text-xs"
+                        dir="ltr"
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleSaveLogo()}
+                        disabled={storeLogoSaving || logoUploading}
+                        className="h-8 shrink-0 text-xs"
+                      >
+                        حفظ
+                      </Button>
                     </div>
-                    <div className="flex min-w-[200px] flex-1 flex-col gap-2">
-                      <div className="flex items-center gap-2">
-                        <Input
-                          type="text"
-                          value={storeLogoUrl}
-                          onChange={(e) => setStoreLogoUrl(e.target.value)}
-                          placeholder="مسار الشعار: /images/orva-logo.png أو رابط كامل"
-                          className="h-8 font-mono text-xs"
-                          dir="ltr"
-                        />
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handleSaveLogo()}
-                          disabled={storeLogoSaving}
-                          className="h-8 shrink-0 text-xs"
-                        >
-                          حفظ
-                        </Button>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          ref={logoFileInputRef}
-                          type="file"
+                    <div className="flex w-full flex-col items-center gap-2">
+                      <div className="w-full">
+                        <FileDropzone
+                          target="logo"
+                          folder="branding"
+                          multiple={false}
+                          density="compact"
                           accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
-                          className="hidden"
-                          onChange={handleUploadLogoFile}
+                          idleTitle="اسحب الشعار وأفلته هنا، أو اضغط للاختيار"
+                          idleHint="PNG, JPG, WebP — يُحفظ في media.orva-store.com/branding/"
+                          prepareFile={prepareLogoFile}
+                          onBusyChange={setLogoUploading}
+                          onUploaded={(result) => {
+                            if (result.url) setStoreLogoUrl(result.url);
+                            setLogoFeedback({
+                              type: "success",
+                              message: "تم رفع الشعار إلى media.orva-store.com/branding/ وتطبيقه بنجاح.",
+                            });
+                            void fetchSettings();
+                          }}
+                          onRemoved={() => {
+                            setLogoFeedback(null);
+                          }}
                         />
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => logoFileInputRef.current?.click()}
-                          disabled={storeLogoSaving}
-                          className="h-7 gap-1.5 text-xs"
-                        >
-                          <Upload className="size-3" />
-                          <span>رفع شعار (PNG, JPG, WebP)</span>
-                        </Button>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
                           onClick={() => setLogoPickerOpen(true)}
-                          disabled={storeLogoSaving}
+                          disabled={storeLogoSaving || logoUploading}
                           className="h-7 gap-1.5 text-xs"
                         >
                           <ImageIcon className="size-3" />
@@ -1569,40 +1532,17 @@ export function SettingsIntegrations() {
                           مكتبة الوسائط ←
                         </a>
                       </div>
-                      <MediaPickerDialog
-                        open={logoPickerOpen}
-                        onOpenChange={setLogoPickerOpen}
-                        multiple={false}
-                        defaultFolder="branding"
-                        onSelect={(urls) => {
-                          if (urls[0]) void handleSaveLogo(urls[0]);
-                        }}
-                      />
                     </div>
+                    <MediaPickerDialog
+                      open={logoPickerOpen}
+                      onOpenChange={setLogoPickerOpen}
+                      multiple={false}
+                      defaultFolder="branding"
+                      onSelect={(urls) => {
+                        if (urls[0]) void handleSaveLogo(urls[0]);
+                      }}
+                    />
                   </div>
-                </div>
-
-                <div className="space-y-1 rounded-xl border bg-muted/20 p-3.5">
-                  <div className="font-semibold text-muted-foreground">لغة المتجر</div>
-                  <div className="font-extrabold text-foreground text-sm">
-                    {storeLanguage === "fr" ? "الفرنسية" : storeLanguage === "en" ? "الإنجليزية" : "العربية"} —{" "}
-                    {languageMode === "device" ? "حسب الجهاز" : "افتراضي ثابت"}
-                  </div>
-                  <div className="text-xs text-muted-foreground">اللغة الأساسية للمتجر ولوحة التحكم.</div>
-                </div>
-
-                <div className="space-y-1 rounded-xl border bg-muted/20 p-3.5">
-                  <div className="font-semibold text-muted-foreground">العملة الافتراضية</div>
-                  <div className="font-extrabold text-foreground text-sm">دينار جزائري (د.ج)</div>
-                  <div className="text-xs text-muted-foreground">تنسيق مالي موحد في الفواتير والواجهة.</div>
-                </div>
-
-                <div className="space-y-1 rounded-xl border bg-muted/20 p-3.5 md:col-span-2">
-                  <div className="font-semibold text-muted-foreground">المنطقة الزمنية</div>
-                  <div className="font-extrabold font-mono text-foreground text-sm" dir="ltr">
-                    Africa/Algiers (UTC+1)
-                  </div>
-                  <div className="text-xs text-muted-foreground">توقيت الجزائر الرسمي المعتمد في جميع التقارير.</div>
                 </div>
               </div>
             </CardContent>
@@ -1616,7 +1556,6 @@ export function SettingsIntegrations() {
           <ThemeFormCustomizerCard
             themeTemplate={themeTemplate}
             spreeTheme={spreeTheme}
-            codFormConfig={codFormConfig}
             saving={themeSaving}
             feedback={themeFeedback}
             onSave={handleSaveThemeConfig}

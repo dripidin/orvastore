@@ -203,7 +203,7 @@ export function generateProductPageHtml(options: GeneratorOptions): string {
 
             <!-- Wilaya Field (69 Wilayas) -->
             <div class="form-group" style="margin-bottom:12px;">
-                <label class="form-label" for="wilayaSelect" style="display:block; font-size:13px; font-weight:600; margin-bottom:4px; color:#eae6e1;">الولاية (69 ولاية) <span class="req" style="color:#e63946;">*</span></label>
+                <label class="form-label" for="wilayaSelect" style="display:block; font-size:13px; font-weight:600; margin-bottom:4px; color:#eae6e1;">الولاية <span class="req" style="color:#e63946;">*</span></label>
                 <select id="wilayaSelect" class="form-select" required style="width:100%; padding:10px 12px; border-radius:6px; border:1px solid #332f2c; background:#1c1917; color:#fff; box-sizing:border-box;">
                     <option value="" disabled selected>-- اختر ولايتك من القائمة (69 ولاية) --</option>
                 </select>
