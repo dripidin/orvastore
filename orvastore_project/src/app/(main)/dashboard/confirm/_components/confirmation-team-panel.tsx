@@ -96,9 +96,11 @@ export function ConfirmationTeamPanel() {
   const [name, setName] = React.useState("");
   const [username, setUsername] = React.useState("");
   const [password, setPassword] = React.useState("");
+  const [createPayoutRate, setCreatePayoutRate] = React.useState("");
   const [payoutRate, setPayoutRate] = React.useState("100");
   const [error, setError] = React.useState("");
   const [loading, setLoading] = React.useState(false);
+  const [resettingPassword, setResettingPassword] = React.useState<string | null>(null);
 
   const load = React.useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -122,7 +124,10 @@ export function ConfirmationTeamPanel() {
         }
         setMemberPayoutDrafts(nextDrafts);
       }
-      if (data.payoutRateDzd != null) setPayoutRate(String(data.payoutRateDzd));
+      if (data.payoutRateDzd != null) {
+        setPayoutRate(String(data.payoutRateDzd));
+        setCreatePayoutRate((prev) => (prev ? prev : String(data.payoutRateDzd)));
+      }
       setSelectedMemberId((prev) => {
         if (prev && nextMembers.some((m) => m.id === prev)) return prev;
         const unreadEntries = Object.entries(getTeamChatUnreadSnapshot().byMember).sort((a, b) => b[1] - a[1]);
@@ -222,6 +227,36 @@ export function ConfirmationTeamPanel() {
     [load],
   );
 
+  const handleResetPassword = React.useCallback(
+    async (memberId: string) => {
+      setResettingPassword(memberId);
+      setError("");
+      try {
+        const res = await orvaFetch(TEAM_API, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ actor: "admin", action: "reset_password", id: memberId }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data.error || "تعذر إعادة توليد كلمة المرور");
+          return;
+        }
+        if (data.newPassword) {
+          navigator.clipboard?.writeText(data.newPassword).catch(() => undefined);
+          setError("");
+          alert(`تم إعادة توليد كلمة المرور: ${data.newPassword}\nتم نسخها إلى الحافظة.`);
+        }
+        await load(true);
+      } catch {
+        setError("تعذر إعادة توليد كلمة المرور");
+      } finally {
+        setResettingPassword(null);
+      }
+    },
+    [load],
+  );
+
   const handleSendAdminMessage = React.useCallback(
     async (memberId: string, body: string) => {
       setError("");
@@ -262,11 +297,8 @@ export function ConfirmationTeamPanel() {
         <div className="min-w-0 space-y-1">
           <h1 className="flex items-center gap-2 font-bold text-xl sm:text-2xl">
             <ShieldCheck className="size-6 shrink-0 text-emerald-600" />
-            <span>فريق تأكيد الطلبيات (Confirmation Team)</span>
+            <span>فريق تأكيد الطلبيات</span>
           </h1>
-          <p className="text-muted-foreground text-xs sm:text-sm">
-            إدارة حسابات المؤكّدين ومؤشرات الأداء السرية للأدمن والتواصل الفوري مع المكتب المعزول.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -379,7 +411,7 @@ export function ConfirmationTeamPanel() {
         onValueChange={(v) => setActiveTab(v as "team" | "reports" | "chat")}
         className="space-y-4"
       >
-        <TabsList className="h-10 w-full max-w-full justify-start gap-2 overflow-x-auto sm:w-fit">
+        <TabsList className="h-10 w-full max-w-full justify-start gap-2 overflow-x-auto sm:w-fit [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
           <TabsTrigger value="team" className="shrink-0 gap-1.5 px-4 font-semibold text-xs">
             <Users className="size-3.5" />
             <span>الفريق والمؤشرات</span>
@@ -425,7 +457,7 @@ export function ConfirmationTeamPanel() {
             </CardHeader>
             <CardContent>
               <form
-                className="grid items-end gap-3 sm:grid-cols-4"
+                className="grid items-end gap-3 sm:grid-cols-5"
                 onSubmit={async (event) => {
                   event.preventDefault();
                   setError("");
@@ -433,7 +465,14 @@ export function ConfirmationTeamPanel() {
                     const response = await orvaFetch(TEAM_API, {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ actor: "admin", action: "create", name, username, password }),
+                      body: JSON.stringify({
+                        actor: "admin",
+                        action: "create",
+                        name,
+                        username,
+                        password,
+                        payoutRateDzd: createPayoutRate ? Number(createPayoutRate) : Number(payoutRate),
+                      }),
                     });
                     const data = await response.json();
                     if (!response.ok) {
@@ -443,6 +482,7 @@ export function ConfirmationTeamPanel() {
                     setName("");
                     setUsername("");
                     setPassword("");
+                    setCreatePayoutRate("");
                     if (data.member?.id) {
                       setSelectedMemberId(data.member.id);
                     }
@@ -491,6 +531,20 @@ export function ConfirmationTeamPanel() {
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
                     type="password"
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="confirm-agent-payout" className="text-xs">
+                    سعر المسلّمة (د.ج)
+                  </Label>
+                  <Input
+                    id="confirm-agent-payout"
+                    type="number"
+                    min={0}
+                    value={createPayoutRate}
+                    onChange={(e) => setCreatePayoutRate(e.target.value)}
+                    placeholder={payoutRate}
                     className="h-9 text-xs"
                   />
                 </div>
@@ -657,6 +711,17 @@ export function ConfirmationTeamPanel() {
                                 >
                                   <BarChart3 className="size-3" />
                                   <span>تقرير</span>
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="xs"
+                                  onClick={() => void handleResetPassword(row.memberId)}
+                                  disabled={resettingPassword === row.memberId}
+                                  className="h-7 gap-1 text-[11px] text-amber-600"
+                                  title="إعادة توليد كلمة المرور"
+                                >
+                                  <RefreshCw className={`size-3 ${resettingPassword === row.memberId ? "animate-spin" : ""}`} />
                                 </Button>
                               </div>
                             </td>

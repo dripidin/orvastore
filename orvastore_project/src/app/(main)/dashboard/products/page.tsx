@@ -13,7 +13,6 @@ import {
   DollarSign,
   Edit,
   Film,
-  FolderTree,
   History,
   Image as ImageIcon,
   Layers,
@@ -28,7 +27,6 @@ import {
   RefreshCw,
   Star,
   Trash2,
-  TrendingUp,
   Truck,
 } from "lucide-react";
 
@@ -51,6 +49,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { FileDropzone } from "@/components/uploads/file-dropzone";
 import type { VideoGrowthBriefResult } from "@/lib/ai/growth-brief-generator";
 import type { CategoryRecord } from "@/lib/categories/types";
 import {
@@ -80,6 +79,7 @@ import type {
   ProductStatus,
 } from "@/lib/repository/product-types";
 import { computeEstimatedOrderProfit, computeUnitMargin, matchOrderToProduct } from "@/lib/repository/product-types";
+import { UploadRejectedError } from "@/lib/uploads/upload-client";
 import { useOrvaOrders } from "@/lib/use-orva-orders";
 
 import { ProductCommerceOptionsCard } from "./_components/product-commerce-options-card";
@@ -107,6 +107,7 @@ export default function ProductsManagementPage() {
   const [feedbackMessage, setFeedbackMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(
     null,
   );
+  const [feedbackProgress, setFeedbackProgress] = useState(100);
 
   // ── State: Form ───────────────────────────────────────────────────────────
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -232,6 +233,30 @@ export default function ProductsManagementPage() {
   };
 
   useEffect(() => {
+    if (!feedbackMessage) {
+      setFeedbackProgress(100);
+      return;
+    }
+    if (feedbackMessage.type === "error") return;
+    setFeedbackProgress(100);
+    const duration = 7000;
+    const interval = 50;
+    const step = (interval / duration) * 100;
+    const timer = window.setInterval(() => {
+      setFeedbackProgress((prev) => {
+        const next = prev - step;
+        if (next <= 0) {
+          window.clearInterval(timer);
+          setFeedbackMessage(null);
+          return 0;
+        }
+        return next;
+      });
+    }, interval);
+    return () => window.clearInterval(timer);
+  }, [feedbackMessage]);
+
+  useEffect(() => {
     loadData();
     const handleUpdate = () => loadData();
     window.addEventListener("orva:products-updated", handleUpdate);
@@ -333,59 +358,21 @@ export default function ProductsManagementPage() {
     }, 50);
   };
 
-  const handleImageFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    setIsUploadingImage(true);
-    const uploadedUrls: string[] = [];
+  const prepareProductImage = async (file: File) => {
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      throw new UploadRejectedError(`الملف ${file.name} غير مدعوم. الصيغ المقبولة: JPG, PNG, WebP, GIF, AVIF فقط.`);
+    }
+    const prepared = await prepareImageForUpload(file, {
+      webpEnabled: mediaSettings.webpCompressionEnabled,
+      quality: mediaSettings.webpQuality,
+    });
     const maxBytes = mediaSettings.maxUploadSizeMb * 1024 * 1024;
-    let totalSavedBytes = 0;
-
-    for (let i = 0; i < files.length; i++) {
-      const rawFile = files[i];
-      if (!ALLOWED_IMAGE_TYPES.includes(rawFile.type)) {
-        setFeedbackMessage({
-          type: "error",
-          text: `الملف ${rawFile.name} غير مدعوم. الصيغ المقبولة: JPG, PNG, WebP, GIF, AVIF فقط.`,
-        });
-        continue;
-      }
-
-      try {
-        const prepared = await prepareImageForUpload(rawFile, {
-          webpEnabled: mediaSettings.webpCompressionEnabled,
-          quality: mediaSettings.webpQuality,
-        });
-
-        if (prepared.file.size > maxBytes) {
-          setFeedbackMessage({
-            type: "error",
-            text: `حجم الصورة ${prepared.file.name} (${(prepared.file.size / (1024 * 1024)).toFixed(2)} MB) يتجاوز الحد المضبوط (${mediaSettings.maxUploadSizeMb} MB).`,
-          });
-          continue;
-        }
-
-        const publicUrl = await repo.uploadImageFile(prepared.file, prepared.file.name);
-        uploadedUrls.push(publicUrl);
-        totalSavedBytes += Math.max(0, prepared.originalBytes - prepared.finalBytes);
-      } catch (err) {
-        setFeedbackMessage({
-          type: "error",
-          text: err instanceof Error ? err.message : `فشل رفع الصورة ${rawFile.name}`,
-        });
-      }
+    if (prepared.file.size > maxBytes) {
+      throw new UploadRejectedError(
+        `حجم الصورة ${prepared.file.name} (${(prepared.file.size / (1024 * 1024)).toFixed(2)} MB) يتجاوز الحد المضبوط (${mediaSettings.maxUploadSizeMb} MB).`,
+      );
     }
-
-    if (uploadedUrls.length > 0) {
-      setFormImages((prev) => [...prev, ...uploadedUrls]);
-      setFeedbackMessage({
-        type: "success",
-        text:
-          totalSavedBytes > 0
-            ? `تم رفع ${uploadedUrls.length} صورة إلى Hostinger (media.orva-store.com) مع توفير ${(totalSavedBytes / 1024).toFixed(0)} KB عبر WebP.`
-            : `تم رفع ${uploadedUrls.length} صورة بنجاح إلى Hostinger (media.orva-store.com).`,
-      });
-    }
-    setIsUploadingImage(false);
+    return prepared.file;
   };
 
   const handleAddImageUrl = () => {
@@ -856,38 +843,54 @@ export default function ProductsManagementPage() {
       </header>
 
       {feedbackMessage && (
-        <Alert
-          variant={feedbackMessage.type === "error" ? "destructive" : "default"}
-          className={
-            feedbackMessage.type === "success"
-              ? "border-emerald-500 text-emerald-700 bg-emerald-50/50 dark:bg-emerald-950/20"
-              : ""
-          }
-        >
-          {feedbackMessage.type === "success" ? (
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-          ) : (
-            <AlertTriangle className="h-4 w-4" />
+        <div className="relative overflow-hidden rounded-lg">
+          <Alert
+            variant={feedbackMessage.type === "error" ? "destructive" : "default"}
+            className={
+              feedbackMessage.type === "success"
+                ? "border-emerald-500 text-emerald-700 bg-emerald-50/50 dark:bg-emerald-950/20"
+                : ""
+            }
+          >
+            {feedbackMessage.type === "success" ? (
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+            ) : (
+              <AlertTriangle className="h-4 w-4" />
+            )}
+            <AlertTitle>
+              {feedbackMessage.type === "success"
+                ? "نجحت العملية"
+                : feedbackMessage.type === "error"
+                  ? "تنبيه"
+                  : "معلومة"}
+            </AlertTitle>
+            <AlertDescription className="flex items-center justify-between">
+              <span>{feedbackMessage.text}</span>
+              {feedbackMessage.type === "error" && (
+                <Button variant="ghost" size="sm" onClick={() => setFeedbackMessage(null)}>
+                  إغلاق
+                </Button>
+              )}
+            </AlertDescription>
+          </Alert>
+          {feedbackMessage.type !== "error" && (
+            <div className="absolute bottom-0 inset-x-0 h-0.5 bg-muted/30">
+              <div
+                className="h-full bg-emerald-500 transition-all duration-100 ease-linear"
+                style={{ width: `${feedbackProgress}%` }}
+              />
+            </div>
           )}
-          <AlertTitle>
-            {feedbackMessage.type === "success"
-              ? "نجحت العملية"
-              : feedbackMessage.type === "error"
-                ? "تنبيه"
-                : "معلومة"}
-          </AlertTitle>
-          <AlertDescription className="flex items-center justify-between">
-            <span>{feedbackMessage.text}</span>
-            <Button variant="ghost" size="sm" onClick={() => setFeedbackMessage(null)}>
-              إغلاق
-            </Button>
-          </AlertDescription>
-        </Alert>
+        </div>
       )}
 
       {/* ── Section: Hot Zone WMS Valuation KPI Strip ──────────────────────── */}
       {isLoading && products.length === 0 ? (
-        <div data-testid="orva-skeleton" aria-busy="true" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div
+          data-testid="orva-skeleton"
+          aria-busy="true"
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        >
           {(["prod-kpi-1", "prod-kpi-2", "prod-kpi-3", "prod-kpi-4"] as const).map((key) => (
             <div key={key} className="space-y-2 rounded-xl border bg-card p-4">
               <Skeleton className="h-3.5 w-24" />
@@ -905,34 +908,6 @@ export default function ProductsManagementPage() {
           archivedCount={inventoryKpis.archivedCount}
         />
       )}
-
-      {/* Quick shortcut to dedicated Categories & AI Studio page */}
-      <Card className="border shadow-2xs bg-muted/20">
-        <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3">
-          <div className="flex items-center gap-3">
-            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-              <FolderTree className="size-4" />
-            </span>
-            <div>
-              <div className="text-sm font-bold">إدارة التصنيفات ومخطط الذكاء الاصطناعي</div>
-              <div className="text-xs text-muted-foreground">
-                أصبح للتصنيفات صفحة مخصصة متكاملة ({categories.length} تصنيف) لاختيار الأيقونات والربط الجماعي وتنظيم
-                المتجر عبر الذكاء الاصطناعي.
-              </div>
-            </div>
-          </div>
-          <Button
-            nativeButton={false}
-            render={<Link href="/dashboard/categories" />}
-            variant="outline"
-            size="sm"
-            className="gap-1.5 text-xs"
-          >
-            <FolderTree className="size-3.5 text-primary" />
-            فتح صفحة التصنيفات
-          </Button>
-        </CardContent>
-      </Card>
 
       {/* ── Section 1: Product Form ──────────────────────────────────────────── */}
       <Card ref={formSectionRef} className="border shadow-sm">
@@ -978,41 +953,30 @@ export default function ProductsManagementPage() {
                   </p>
                 </div>
 
-                {/* Drag & Drop Area */}
-                <div
-                  className="border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition hover:bg-muted/30 focus-within:ring-2 focus-within:ring-primary"
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    handleImageFiles(e.dataTransfer.files);
+                <FileDropzone
+                  target="product"
+                  folder="products"
+                  multiple
+                  accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+                  maxBytes={mediaSettings.maxUploadSizeMb * 1024 * 1024}
+                  idleTitle="اسحب الصور وأفلتها هنا، أو اضغط للاختيار"
+                  idleHint="رفع مباشر إلى Hostinger (باندويث غير محدود · 0 استهلاك من Supabase)"
+                  prepareFile={prepareProductImage}
+                  onBusyChange={setIsUploadingImage}
+                  onUploaded={(result) => {
+                    const url = result.url;
+                    if (!url) return;
+                    setFormImages((prev) => (prev.includes(url) ? prev : [...prev, url]));
+                    setFeedbackMessage({
+                      type: "success",
+                      text: "تم رفع الصورة إلى Hostinger (media.orva-store.com).",
+                    });
                   }}
-                >
-                  <input
-                    type="file"
-                    id="imageUploadInput"
-                    multiple
-                    accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
-                    className="hidden"
-                    onChange={(e) => handleImageFiles(e.target.files)}
-                  />
-                  <label htmlFor="imageUploadInput" className="cursor-pointer space-y-2 block">
-                    <div className="mx-auto size-12 rounded-full bg-primary/10 flex items-center justify-center text-primary">
-                      {isUploadingImage ? (
-                        <RefreshCw className="h-6 w-6 animate-spin" />
-                      ) : (
-                        <ImageIcon className="h-6 w-6" />
-                      )}
-                    </div>
-                    <div className="text-sm font-medium">
-                      {isUploadingImage
-                        ? "جارٍ الرفع إلى media.orva-store.com..."
-                        : "اسحب الصور وأفلتها هنا، أو اضغط للاختيار"}
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      رفع مباشر إلى Hostinger (باندويث غير محدود · 0 استهلاك من Supabase)
-                    </div>
-                  </label>
-                </div>
+                  onRemoved={(result) => {
+                    if (!result.url) return;
+                    setFormImages((prev) => prev.filter((url) => url !== result.url));
+                  }}
+                />
 
                 {/* Library Picker + Direct URL Paste */}
                 <div className="space-y-2 rounded-xl border bg-muted/20 p-3">

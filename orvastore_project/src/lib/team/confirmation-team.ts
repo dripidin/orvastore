@@ -514,6 +514,34 @@ export async function setConfirmationMemberActive(
   return { id: member.id, active: true };
 }
 
+export async function resetConfirmationMemberPassword(
+  id: string,
+): Promise<{ id: string; newPassword: string }> {
+  const cleanId = String(id || "").trim();
+  if (!cleanId) throw new TeamValidationError("معرّف العضو مطلوب.", 400);
+
+  const newPassword = crypto.randomBytes(4).toString("hex").slice(0, 8);
+  const passwordHash = hashPassword(newPassword);
+  const cutoff = Date.now();
+
+  if (await ensureMysqlReady()) {
+    const res = await executeSql(
+      "UPDATE confirmation_members SET password_hash = ?, tokens_valid_after = ? WHERE id = ?",
+      [passwordHash, cutoff, cleanId],
+    );
+    if (res.affectedRows === 0) throw new TeamValidationError("العضو غير موجود.", 404);
+    revokeAllSessionsForMember(cleanId, cutoff);
+    return { id: cleanId, newPassword };
+  }
+
+  const member = memState.members.find((item) => item.id === cleanId);
+  if (!member) throw new TeamValidationError("العضو غير موجود.", 404);
+  member.passwordHash = passwordHash;
+  member.tokensValidAfter = cutoff;
+  revokeAllSessionsForMember(cleanId, cutoff);
+  return { id: member.id, newPassword };
+}
+
 export async function authenticateConfirmationMember(
   username: string,
   password: string,

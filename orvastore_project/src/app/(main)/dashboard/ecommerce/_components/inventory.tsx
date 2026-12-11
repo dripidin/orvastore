@@ -150,11 +150,11 @@ export function Inventory() {
                         <tspan
                           className="fill-foreground font-medium text-2xl tabular-nums"
                           x={viewBox.cx}
-                          y={(viewBox.cy || 0) - 24}
+                          y={(viewBox.cy || 0) + 10}
                         >
                           {isLoading ? "…" : `${availablePercent}%`}
                         </tspan>
-                        <tspan className="fill-muted-foreground text-xs" x={viewBox.cx} y={(viewBox.cy || 0) - 6}>
+                        <tspan className="fill-muted-foreground text-xs" x={viewBox.cx} y={(viewBox.cy || 0) + 26}>
                           جاهز للبيع
                         </tspan>
                       </text>

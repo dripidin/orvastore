@@ -29,6 +29,7 @@ import {
   listTeamAudit,
   listTeamMessages,
   recordConfirmationOutcome,
+  resetConfirmationMemberPassword,
   revealOrderPhone,
   setConfirmationMemberActive,
   setConfirmationPayoutRate,
@@ -218,7 +219,8 @@ export async function POST(request: NextRequest) {
       action === "create" ||
       action === "active" ||
       action === "update_member_settings" ||
-      action === "set_order_discount_cap"
+      action === "set_order_discount_cap" ||
+      action === "reset_password"
     ) {
       if (!admin) {
         return jsonNoStore({ success: false, error: "انتهت جلسة الإدارة — يرجى تسجيل الدخول بحساب الأدمن أولاً." }, 403);
@@ -262,6 +264,10 @@ export async function POST(request: NextRequest) {
           Number(body.maxPercent ?? body.maxDiscountPercent),
         );
         return jsonNoStore({ success: true, ...cap });
+      }
+      if (action === "reset_password") {
+        const result = await resetConfirmationMemberPassword(String(body.id || ""));
+        return jsonNoStore({ success: true, ...result });
       }
       const updated = await setConfirmationMemberActive(String(body.id || ""), Boolean(body.active));
       return jsonNoStore({ success: true, member: updated });
