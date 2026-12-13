@@ -7,6 +7,7 @@
 
 import {
   COMMON_NODE_MERCHANT_DEFAULTS,
+  createAlignmentFields,
   createBadgeFields,
   createBorderStyleFields,
   createConditionFields,
@@ -25,7 +26,6 @@ export const textBlockDefinition: ComponentDefinition = {
     ...COMMON_NODE_MERCHANT_DEFAULTS,
     content: "أضف وصفاً أو فقرة نصية مخصصة لمنتجك هنا.",
     fontSize: 16,
-    align: "start",
     "style.textColor": "#0f172a",
     "style.backgroundColor": "transparent",
   },
@@ -36,7 +36,7 @@ export const textBlockDefinition: ComponentDefinition = {
       settings: {
         content: "فقرة توضيحية بخط واضح بدون حدود خارجية.",
         fontSize: 15,
-        align: "start",
+        "style.align": "auto",
         "style.borderEnabled": false,
       },
     },
@@ -46,7 +46,7 @@ export const textBlockDefinition: ComponentDefinition = {
       settings: {
         content: "ضمان شامل واستبدال فوري في حال وجود أي خلل.",
         fontSize: 15,
-        align: "start",
+        "style.align": "auto",
         "style.backgroundColor": "#f8fafc",
         "style.borderEnabled": true,
         "style.borderWidth": 1,
@@ -78,18 +78,7 @@ export const textBlockDefinition: ComponentDefinition = {
       unit: "px",
       responsive: true,
     },
-    {
-      key: "align",
-      label: "المحاذاة",
-      type: "select",
-      default: "start",
-      responsive: true,
-      options: [
-        { value: "start", label: "بداية السطر" },
-        { value: "center", label: "وسط" },
-        { value: "end", label: "نهاية السطر" },
-      ],
-    },
+    ...createAlignmentFields(),
     {
       key: "style.textColor",
       label: "لون النص",

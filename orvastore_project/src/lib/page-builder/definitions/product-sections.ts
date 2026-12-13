@@ -8,6 +8,7 @@
 import {
   COMMON_NODE_MERCHANT_DEFAULTS,
   COMMON_SECTION_DIVIDER_DEFAULTS,
+  createAlignmentFields,
   createBadgeFields,
   createBorderStyleFields,
   createConditionFields,
@@ -229,6 +230,7 @@ export const productSectionDefinitions: ComponentDefinition[] = PRODUCT_SECTION_
   },
   schema: [
     ...(spec.extraFields ?? []),
+    ...createAlignmentFields(),
     {
       key: "style.backgroundColor",
       label: "لون الخلفية",

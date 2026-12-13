@@ -5,6 +5,9 @@ import React, { useEffect, useId, useState } from "react";
 import Image from "next/image";
 
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   ArrowDown,
   ArrowUp,
   Building2,
@@ -44,9 +47,12 @@ import {
   computeNodeStyleCss,
   computePriceSummary,
   evaluateDisplayCondition,
+  type NodeAlignment,
   type PageSchema,
+  resolveNodeAlignment,
   resolveNodeBadge,
   resolveNodeWithBindings,
+  resolveRtlFlexJustify,
   resolveSectionDividers,
   resolveTransitionClassName,
   type SectionNode,
@@ -120,6 +126,43 @@ function NodeBadgeChip({ settings }: { settings: Record<string, unknown> }) {
   return (
     <span className="mb-2 inline-flex items-center px-2.5 py-0.5 font-bold text-[11px]" style={badge.style}>
       {badge.text}
+    </span>
+  );
+}
+
+const QUICK_ALIGN_BUTTONS: readonly { value: NodeAlignment; label: string; icon: React.ReactNode }[] = [
+  { value: "right", label: "محاذاة لليمين", icon: <AlignRight className="size-2.5" aria-hidden="true" /> },
+  { value: "center", label: "محاذاة للوسط", icon: <AlignCenter className="size-2.5" aria-hidden="true" /> },
+  { value: "left", label: "محاذاة لليسار", icon: <AlignLeft className="size-2.5" aria-hidden="true" /> },
+];
+
+function AlignmentQuickGroup({
+  currentAlign,
+  onSelectAlign,
+}: {
+  currentAlign: NodeAlignment | null;
+  onSelectAlign: (next: "auto" | NodeAlignment) => void;
+}) {
+  return (
+    <span className="inline-flex items-center gap-0.5 border-white/25 border-s ps-1">
+      {QUICK_ALIGN_BUTTONS.map((btn) => {
+        const active = currentAlign === btn.value;
+        return (
+          <button
+            key={btn.value}
+            type="button"
+            aria-pressed={active}
+            title={active ? `${btn.label} (اضغط للعودة للتلقائي)` : btn.label}
+            onClick={() => onSelectAlign(active ? "auto" : btn.value)}
+            className={cn(
+              "rounded p-0.5 transition-colors",
+              active ? "bg-white text-blue-700 shadow-2xs" : "hover:bg-white/20",
+            )}
+          >
+            {btn.icon}
+          </button>
+        );
+      })}
     </span>
   );
 }
@@ -236,11 +279,13 @@ const MemoBlockView = React.memo(function BlockView({
   const styleCss = computeNodeStyleCss(effective);
   const transitionClass = resolveTransitionClassName(effective);
   const conditionResult = evaluateDisplayCondition(effective, viewport, dataCtx);
+  const align = resolveNodeAlignment(effective);
+  const flexJustify = resolveRtlFlexJustify(align);
   const isSelected = selectedId === block.id;
   const isHovered = hoveredId === block.id;
 
   let ringClass = "";
-  if (isSelected) ringClass = "ring-2 ring-blue-600";
+  if (isSelected) ringClass = "ring-2 ring-blue-600 z-10";
   else if (isHovered) ringClass = "ring-1 ring-blue-400";
 
   const renderBlockBody = () => {
@@ -270,9 +315,9 @@ const MemoBlockView = React.memo(function BlockView({
 
     if (block.type === "free_shipping_notice") {
       return (
-        <div className="flex items-start gap-2.5">
+        <div className="flex items-start gap-2.5" style={flexJustify ? { justifyContent: flexJustify } : undefined}>
           <span className="mt-0.5">{renderShippingIcon(effective.icon)}</span>
-          <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="min-w-0 space-y-0.5">
             <div className="font-bold text-xs">
               <EditableText
                 nodeId={block.id}
@@ -294,7 +339,10 @@ const MemoBlockView = React.memo(function BlockView({
     if (block.type === "price_display") {
       const summary = computePriceSummary(effective, dataCtx);
       return (
-        <div className="flex flex-wrap items-baseline gap-2.5">
+        <div
+          className="flex flex-wrap items-baseline gap-2.5"
+          style={flexJustify ? { justifyContent: flexJustify } : undefined}
+        >
           <span
             className="font-black tabular-nums leading-none"
             style={{
@@ -322,7 +370,6 @@ const MemoBlockView = React.memo(function BlockView({
       <div
         style={{
           fontSize: typeof effective.fontSize === "number" ? `${effective.fontSize}px` : undefined,
-          textAlign: typeof effective.align === "string" ? (effective.align as "start" | "center" | "end") : undefined,
         }}
       >
         <EditableText
@@ -361,6 +408,21 @@ const MemoBlockView = React.memo(function BlockView({
         ringClass,
       )}
     >
+      {isSelected && (
+        <div
+          role="toolbar"
+          aria-label={block.type}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+          className="absolute start-2 -top-3 z-20 flex items-center gap-1 rounded-md bg-blue-600 px-1.5 py-0.5 font-bold text-[10px] text-white shadow"
+        >
+          <span>{block.type}</span>
+          <AlignmentQuickGroup
+            currentAlign={align}
+            onSelectAlign={(next) => onInlineEdit(block.id, "style.align", next)}
+          />
+        </div>
+      )}
       {!conditionResult.visible && (
         <div className="mb-1.5 inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 font-medium text-[9px] text-amber-800">
           <EyeOff className="size-2.5" aria-hidden="true" />
@@ -469,6 +531,8 @@ const MemoSectionView = React.memo(function SectionView({
   const styleCss = computeNodeStyleCss(effective);
   const transitionClass = resolveTransitionClassName(effective);
   const conditionResult = evaluateDisplayCondition(effective, viewport, dataCtx);
+  const align = resolveNodeAlignment(effective);
+  const flexJustify = resolveRtlFlexJustify(align);
   const dividers = resolveSectionDividers(effective);
   const isSelected = selectedId === section.id;
   const isHovered = hoveredId === section.id;
@@ -499,8 +563,7 @@ const MemoSectionView = React.memo(function SectionView({
           <div
             className="space-y-2 py-4"
             style={{
-              textAlign:
-                typeof effective.align === "string" ? (effective.align as "start" | "center" | "end") : "center",
+              textAlign: align ?? "center",
             }}
           >
             <h2 className="font-extrabold text-xl" style={{ fontFamily: "var(--theme-font-heading)" }}>
@@ -613,7 +676,7 @@ const MemoSectionView = React.memo(function SectionView({
 
       case "footer":
         return (
-          <div className="border-t pt-3 text-center text-[11px] opacity-75">
+          <div className={cn("border-t pt-3 text-[11px] opacity-75", !align && "text-center")}>
             <EditableText
               nodeId={section.id}
               fieldKey="copyrightText"
@@ -762,7 +825,7 @@ const MemoSectionView = React.memo(function SectionView({
 
         return (
           <div
-            className="space-y-2.5 border p-3.5 text-right"
+            className={cn("space-y-2.5 border p-3.5", !align && "text-right")}
             style={{
               borderRadius: isClassicStore ? "var(--theme-radius-md, 12px)" : "var(--theme-radius-lg, 16px)",
               backgroundColor: "var(--theme-color-surface, #ffffff)",
@@ -770,7 +833,10 @@ const MemoSectionView = React.memo(function SectionView({
             }}
           >
             {(showBadge || showRating) && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div
+                className="flex flex-wrap items-center justify-between gap-2"
+                style={flexJustify ? { justifyContent: flexJustify } : undefined}
+              >
                 {showBadge && (
                   <span
                     className="inline-flex items-center px-2.5 py-0.5 font-bold text-[10px]"
@@ -816,6 +882,7 @@ const MemoSectionView = React.memo(function SectionView({
                   borderRadius: "var(--theme-radius-md, 12px)",
                   borderColor: "var(--theme-color-border, #e2e8f0)",
                   backgroundColor: "var(--theme-color-background, #ffffff)",
+                  ...(flexJustify ? { justifyContent: flexJustify } : {}),
                 }}
               >
                 <div className="flex flex-wrap items-baseline gap-2">
@@ -1237,7 +1304,10 @@ const MemoSectionView = React.memo(function SectionView({
         const activeProduct = dataCtx.product ?? product;
         return (
           <div className="space-y-1.5 text-xs">
-            <div className="flex items-center gap-1.5 font-bold">
+            <div
+              className="flex items-center gap-1.5 font-bold"
+              style={flexJustify ? { justifyContent: flexJustify } : undefined}
+            >
               <Package className="size-3.5" style={{ color: "var(--theme-color-primary)" }} />
               <EditableText
                 nodeId={section.id}
@@ -1264,7 +1334,11 @@ const MemoSectionView = React.memo(function SectionView({
             <div className="font-bold">أهم المميزات والقطع المرفقة</div>
             <ul className="space-y-1 text-[11px] opacity-85">
               {items.map((itemText) => (
-                <li key={itemText} className="flex items-center gap-1.5">
+                <li
+                  key={itemText}
+                  className="flex items-center gap-1.5"
+                  style={flexJustify ? { justifyContent: flexJustify } : undefined}
+                >
                   <span style={{ color: "var(--theme-color-primary)" }}>✓</span>
                   <span>{itemText}</span>
                 </li>
@@ -1489,6 +1563,10 @@ const MemoSectionView = React.memo(function SectionView({
           className="absolute start-2 -top-3 z-20 flex items-center gap-1 rounded-md bg-blue-600 px-1.5 py-0.5 font-bold text-[10px] text-white shadow"
         >
           <span>{section.label}</span>
+          <AlignmentQuickGroup
+            currentAlign={align}
+            onSelectAlign={(next) => onInlineEdit(section.id, "style.align", next)}
+          />
           <button
             type="button"
             disabled={isFirst}

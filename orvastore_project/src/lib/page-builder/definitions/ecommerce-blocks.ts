@@ -9,6 +9,7 @@
 import { type DataContextValue, MOCK_PREVIEW_PRODUCT } from "../bindings";
 import {
   COMMON_NODE_MERCHANT_DEFAULTS,
+  createAlignmentFields,
   createBadgeFields,
   createBorderStyleFields,
   createConditionFields,
@@ -150,6 +151,7 @@ export const freeShippingNoticeBlockDefinition: ComponentDefinition = {
         { value: "Check", label: "علامة صح" },
       ],
     },
+    ...createAlignmentFields(),
     {
       key: "style.textColor",
       label: "لون النص والأيقونة",
@@ -258,6 +260,7 @@ export const priceDisplayBlockDefinition: ComponentDefinition = {
       type: "color",
       default: "#94a3b8",
     },
+    ...createAlignmentFields(),
     {
       key: "style.backgroundColor",
       label: "لون الخلفية",

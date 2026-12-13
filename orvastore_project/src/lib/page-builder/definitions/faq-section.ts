@@ -8,6 +8,7 @@
 import {
   COMMON_NODE_MERCHANT_DEFAULTS,
   COMMON_SECTION_DIVIDER_DEFAULTS,
+  createAlignmentFields,
   createBadgeFields,
   createBorderStyleFields,
   createConditionFields,
@@ -43,6 +44,7 @@ export const faqItemBlockDefinition: ComponentDefinition = {
       default: "",
       bindable: true,
     },
+    ...createAlignmentFields(),
     ...createBorderStyleFields(),
     ...createSizingFields(),
     ...createTransitionFields(),
@@ -86,6 +88,7 @@ export const faqSectionDefinition: ComponentDefinition = {
         { value: "cards", label: "بطاقات مفتوحة" },
       ],
     },
+    ...createAlignmentFields(),
     {
       key: "style.backgroundColor",
       label: "لون الخلفية",

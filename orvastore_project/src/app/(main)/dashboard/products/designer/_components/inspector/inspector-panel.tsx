@@ -23,6 +23,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   type BlockNode,
+  COMMON_NODE_MERCHANT_DEFAULTS,
+  type ComponentDefinition,
+  createAlignmentFields,
+  createBadgeFields,
+  createBorderStyleFields,
+  createConditionFields,
+  createSizingFields,
+  createTransitionFields,
   type DynamicBinding,
   defaultRegistry,
   type SectionNode,
@@ -60,6 +68,25 @@ const ORDER_FORM_TABS: readonly { id: InspectorTab; labelAr: string }[] = [
   { id: "landing", labelAr: "الاستمارة" },
   { id: "theme", labelAr: "أسلوب الصفحة" },
 ];
+
+const COMPAT_BLOCK_DEFINITION: ComponentDefinition = {
+  type: "compat_block",
+  kind: "block",
+  name: "بلوك متوافق",
+  icon: "Layers",
+  category: "Content",
+  defaultSettings: {
+    ...COMMON_NODE_MERCHANT_DEFAULTS,
+  },
+  schema: [
+    ...createAlignmentFields(),
+    ...createBorderStyleFields(),
+    ...createSizingFields(),
+    ...createTransitionFields(),
+    ...createConditionFields(),
+    ...createBadgeFields(),
+  ],
+};
 
 export interface SelectedAstNodeInfo {
   kind: "section" | "block";
@@ -256,7 +283,38 @@ export function InspectorPanel({
           {(() => {
             if (tab === "theme") return themePanel;
             if (!def) {
-              return <InspectorNote>هذا البلوك من النمط المتوافق ويتم تعديله من «باني المحتوى».</InspectorNote>;
+              if (tab === "content") {
+                return (
+                  <div className="space-y-2.5">
+                    <InspectorNote>هذا البلوك من النمط المتوافق ويتم تعديل نصوصه من «باني المحتوى».</InspectorNote>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={onOpenContentBuilder}
+                      className="h-7 w-full gap-1.5 text-[11px]"
+                    >
+                      <Layers className="size-3" />
+                      <span>فتح باني المحتوى المتقدم</span>
+                    </Button>
+                  </div>
+                );
+              }
+              const compatFilter = tab === "layout" ? "condition" : "style";
+              return (
+                <SchemaInspector
+                  definition={COMPAT_BLOCK_DEFINITION}
+                  node={node}
+                  viewport={viewport}
+                  fieldFilter={compatFilter}
+                  products={products}
+                  onSettingChange={(key, value, options) => onAstSettingChange(node.id, key, value, options)}
+                  onBindingChange={
+                    onAstBindingChange ? (key, binding) => onAstBindingChange(node.id, key, binding) : undefined
+                  }
+                  onResetOverride={onAstResetOverride ? (key) => onAstResetOverride(node.id, key) : undefined}
+                />
+              );
             }
             let blockFilter: "content" | "style" | "condition" = "content";
             if (tab === "style") blockFilter = "style";

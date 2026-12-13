@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 
-import { Link2, RotateCcw, Smartphone, Tablet, Unlink } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Link2, RotateCcw, Smartphone, Tablet, Unlink } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -306,6 +306,40 @@ function SchemaFieldControl({
 
     case "select": {
       const currentVal = typeof value === "string" ? value : String(field.default ?? field.options?.[0]?.value ?? "");
+      if (field.key === "style.align" || field.key === "align") {
+        const alignIcons: Record<string, React.ReactNode> = {
+          right: <AlignRight className="size-3.5" aria-hidden="true" />,
+          center: <AlignCenter className="size-3.5" aria-hidden="true" />,
+          left: <AlignLeft className="size-3.5" aria-hidden="true" />,
+        };
+        return (
+          <div className="space-y-1">
+            {groupHeader}
+            <fieldset aria-label={field.label} className="m-0 grid grid-cols-4 gap-1 rounded-lg border bg-muted/30 p-1">
+              {(field.options ?? []).map((opt) => {
+                const active = currentVal === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onChange(opt.value)}
+                    title={opt.label}
+                    className={
+                      active
+                        ? "flex items-center justify-center gap-1 rounded-md bg-primary px-1.5 py-1 font-bold text-[10px] text-primary-foreground shadow-2xs transition-colors"
+                        : "flex items-center justify-center gap-1 rounded-md px-1.5 py-1 font-medium text-[10px] text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+                    }
+                  >
+                    {alignIcons[opt.value] ?? null}
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </fieldset>
+          </div>
+        );
+      }
       return (
         <div className="space-y-1">
           {groupHeader}
@@ -516,6 +550,7 @@ export function SchemaInspector({
   }
 
   const hasCustomStyle =
+    (typeof settingsWithDefaults["style.align"] === "string" && settingsWithDefaults["style.align"] !== "auto") ||
     settingsWithDefaults["style.borderEnabled"] === true ||
     (typeof settingsWithDefaults["style.transitionPreset"] === "string" &&
       settingsWithDefaults["style.transitionPreset"] !== "none") ||

@@ -1,5 +1,7 @@
 "use client";
 
+import type { CSSProperties } from "react";
+
 import Image from "next/image";
 
 import {
@@ -165,11 +167,13 @@ export function PromoBlocksSection({
   countdownTextAr,
   liquidContext = {},
   isSpreeVisual = false,
+  blockStyles,
 }: {
   blocks?: LandingRichBlock[];
   countdownTextAr?: string;
   liquidContext?: LiquidLiteContext;
   isSpreeVisual?: boolean;
+  blockStyles?: Record<string, CSSProperties>;
 }) {
   const mono = useOrderFormStyle() === "monochrome";
   const hasBlocks = Array.isArray(blocks) && blocks.length > 0;
@@ -226,14 +230,13 @@ export function PromoBlocksSection({
       {hasBlocks && (
         <div className="grid grid-cols-1 gap-4">
           {blocks.map((block) => {
+            let blockNode: React.ReactNode = null;
             if (block.type === "before_after" || block.type === "comparison_table") {
-              return renderComparisonBlock(block, liquidContext, mono);
-            }
-            if (block.type === "how_it_works" || block.type === "trust_guarantee") {
-              return renderChecklistBlock(block, liquidContext, block.type === "trust_guarantee", mono);
-            }
-            if (block.type === "text") {
-              return (
+              blockNode = renderComparisonBlock(block, liquidContext, mono);
+            } else if (block.type === "how_it_works" || block.type === "trust_guarantee") {
+              blockNode = renderChecklistBlock(block, liquidContext, block.type === "trust_guarantee", mono);
+            } else if (block.type === "text") {
+              blockNode = (
                 <article key={block.id} className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs sm:p-7">
                   <div className="space-y-2">
                     {block.titleAr && (
@@ -249,83 +252,94 @@ export function PromoBlocksSection({
                   </div>
                 </article>
               );
-            }
-            const isHeroOrScarcity = block.type === "hero_offer" || block.type === "stock_scarcity";
-            const articleClass = isHeroOrScarcity
-              ? paint(
-                  mono,
-                  "overflow-hidden rounded-3xl border border-amber-200 bg-gradient-to-br from-amber-50/70 via-white to-white p-5 shadow-xs sm:p-7",
-                  "overflow-hidden rounded-3xl border border-neutral-200 bg-gradient-to-br from-neutral-50 via-white to-white p-5 shadow-xs sm:p-7",
-                )
-              : "overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-xs sm:p-7";
-            return (
-              <article key={block.id} className={articleClass}>
-                <div className="grid grid-cols-1 items-center gap-5 md:grid-cols-12">
-                  <div className={block.imageUrl ? "space-y-2.5 md:col-span-7" : "space-y-2.5 md:col-span-12"}>
-                    {block.badgeAr && (
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-3 py-0.5 font-bold text-[11px] ${paint(
-                          mono,
-                          "bg-amber-100 text-amber-900",
-                          "bg-neutral-100 text-neutral-900",
-                        )}`}
-                      >
-                        <Sparkles className="size-3" aria-hidden="true" />
-                        {renderLiquidLite(block.badgeAr, liquidContext)}
-                      </span>
-                    )}
-                    <h3 className="font-black text-lg text-slate-950 sm:text-2xl">
-                      {renderLiquidLite(block.titleAr, liquidContext)}
-                    </h3>
-                    {block.bodyAr && (
-                      <p className="whitespace-pre-line text-xs text-slate-600 leading-relaxed sm:text-sm">
-                        {renderLiquidLite(block.bodyAr, liquidContext)}
-                      </p>
-                    )}
-                    {block.ctaLabelAr && (
-                      <div className="pt-1">
-                        <a
-                          href="#order-form-container"
-                          className={paint(
+            } else {
+              const isHeroOrScarcity = block.type === "hero_offer" || block.type === "stock_scarcity";
+              const articleClass = isHeroOrScarcity
+                ? paint(
+                    mono,
+                    "overflow-hidden rounded-3xl border border-amber-200 bg-gradient-to-br from-amber-50/70 via-white to-white p-5 shadow-xs sm:p-7",
+                    "overflow-hidden rounded-3xl border border-neutral-200 bg-gradient-to-br from-neutral-50 via-white to-white p-5 shadow-xs sm:p-7",
+                  )
+                : "overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-xs sm:p-7";
+              blockNode = (
+                <article key={block.id} className={articleClass}>
+                  <div className="grid grid-cols-1 items-center gap-5 md:grid-cols-12">
+                    <div className={block.imageUrl ? "space-y-2.5 md:col-span-7" : "space-y-2.5 md:col-span-12"}>
+                      {block.badgeAr && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-3 py-0.5 font-bold text-[11px] ${paint(
                             mono,
-                            "inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 font-black text-xs text-slate-950 transition hover:bg-amber-600",
-                            "inline-flex items-center gap-1.5 rounded-xl bg-neutral-900 px-4 py-2 font-black text-xs text-white transition hover:bg-neutral-800",
-                          )}
+                            "bg-amber-100 text-amber-900",
+                            "bg-neutral-100 text-neutral-900",
+                          )}`}
                         >
-                          {renderLiquidLite(block.ctaLabelAr, liquidContext)}
-                        </a>
+                          <Sparkles className="size-3" aria-hidden="true" />
+                          {renderLiquidLite(block.badgeAr, liquidContext)}
+                        </span>
+                      )}
+                      <h3 className="font-black text-lg text-slate-950 sm:text-2xl">
+                        {renderLiquidLite(block.titleAr, liquidContext)}
+                      </h3>
+                      {block.bodyAr && (
+                        <p className="whitespace-pre-line text-xs text-slate-600 leading-relaxed sm:text-sm">
+                          {renderLiquidLite(block.bodyAr, liquidContext)}
+                        </p>
+                      )}
+                      {block.ctaLabelAr && (
+                        <div className="pt-1">
+                          <a
+                            href="#order-form-container"
+                            className={paint(
+                              mono,
+                              "inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 font-black text-xs text-slate-950 transition hover:bg-amber-600",
+                              "inline-flex items-center gap-1.5 rounded-xl bg-neutral-900 px-4 py-2 font-black text-xs text-white transition hover:bg-neutral-800",
+                            )}
+                          >
+                            {renderLiquidLite(block.ctaLabelAr, liquidContext)}
+                          </a>
+                        </div>
+                      )}
+                    </div>
+
+                    {block.imageUrl && (
+                      <div className="md:col-span-5">
+                        <div
+                          className={
+                            block.type === "studio_showcase"
+                              ? "overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs"
+                              : "overflow-hidden rounded-2xl border border-slate-200 bg-slate-50"
+                          }
+                        >
+                          <Image
+                            src={block.imageUrl}
+                            alt={renderLiquidLite(block.titleAr, liquidContext)}
+                            width={640}
+                            height={480}
+                            sizes="(max-width: 768px) 100vw, 480px"
+                            unoptimized={shouldUseUnoptimizedImage(block.imageUrl)}
+                            className={
+                              block.type === "studio_showcase"
+                                ? "h-auto max-h-80 w-full object-contain"
+                                : "h-auto max-h-80 w-full object-cover"
+                            }
+                          />
+                        </div>
                       </div>
                     )}
                   </div>
+                </article>
+              );
+            }
 
-                  {block.imageUrl && (
-                    <div className="md:col-span-5">
-                      <div
-                        className={
-                          block.type === "studio_showcase"
-                            ? "overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs"
-                            : "overflow-hidden rounded-2xl border border-slate-200 bg-slate-50"
-                        }
-                      >
-                        <Image
-                          src={block.imageUrl}
-                          alt={renderLiquidLite(block.titleAr, liquidContext)}
-                          width={640}
-                          height={480}
-                          sizes="(max-width: 768px) 100vw, 480px"
-                          unoptimized={shouldUseUnoptimizedImage(block.imageUrl)}
-                          className={
-                            block.type === "studio_showcase"
-                              ? "h-auto max-h-80 w-full object-contain"
-                              : "h-auto max-h-80 w-full object-cover"
-                          }
-                        />
-                      </div>
-                    </div>
-                  )}
+            const customStyle = blockStyles?.[block.id];
+            if (customStyle && Object.keys(customStyle).length > 0) {
+              return (
+                <div key={block.id} style={customStyle}>
+                  {blockNode}
                 </div>
-              </article>
-            );
+              );
+            }
+            return blockNode;
           })}
         </div>
       )}
@@ -414,24 +428,34 @@ export function ProductReviewsSection({ reviews }: { reviews?: ProductReviewItem
   );
 }
 
-export function ProductFaqSection({ customFaqs, headingAr }: { customFaqs?: ProductFaqItem[]; headingAr?: string }) {
+export function ProductFaqSection({
+  customFaqs,
+  headingAr,
+  align,
+  itemStyles,
+}: {
+  customFaqs?: ProductFaqItem[];
+  headingAr?: string;
+  align?: "right" | "center" | "left" | null;
+  itemStyles?: Record<string, CSSProperties>;
+}) {
   const mono = useOrderFormStyle() === "monochrome";
   if (!customFaqs || customFaqs.length === 0) {
-    return <PackFaq headingAr={headingAr} />;
+    return <PackFaq headingAr={headingAr} align={align} />;
   }
 
   return (
     <section aria-labelledby="custom-product-faq-heading" className="mx-auto max-w-4xl px-4 sm:px-6" dir="rtl">
       <div className="space-y-5 rounded-3xl border-2 border-slate-200 bg-white p-6 shadow-xs sm:p-9">
-        <div className="space-y-1.5 text-center">
+        <div className={align ? "space-y-1.5" : "space-y-1.5 text-center"}>
           <h2 id="custom-product-faq-heading" className="font-black text-xl text-slate-900 sm:text-2xl">
             {headingAr?.trim() || "كل ما يهمك قبل تأكيد الطلب"}
           </h2>
         </div>
 
-        <div className="divide-y divide-slate-100 text-right">
+        <div className={align ? "divide-y divide-slate-100" : "divide-y divide-slate-100 text-right"}>
           {customFaqs.map((faq, idx) => (
-            <details key={faq.id || idx} className="group pt-4 pb-2" open={idx === 0}>
+            <details key={faq.id || idx} className="group pt-4 pb-2" open={idx === 0} style={itemStyles?.[faq.id]}>
               <summary
                 className={`flex cursor-pointer list-none items-center justify-between gap-2 font-bold text-slate-900 text-sm sm:text-base ${paint(
                   mono,

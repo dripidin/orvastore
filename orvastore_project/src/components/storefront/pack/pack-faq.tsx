@@ -4,7 +4,15 @@ import { ChevronDown, HelpCircle } from "lucide-react";
 
 import { useOrderFormStyle } from "@/components/storefront/checkout/order-form-style";
 
-export function PackFaq({ className = "", headingAr }: { className?: string; headingAr?: string }) {
+export function PackFaq({
+  className = "",
+  headingAr,
+  align,
+}: {
+  className?: string;
+  headingAr?: string;
+  align?: "right" | "center" | "left" | null;
+}) {
   const monochrome = useOrderFormStyle() === "monochrome";
   const faqs = [
     {
@@ -42,14 +50,18 @@ export function PackFaq({ className = "", headingAr }: { className?: string; hea
     >
       <div className="max-w-4xl mx-auto px-4 sm:px-6">
         <div className="bg-white rounded-3xl p-6 sm:p-10 border-2 border-slate-200 shadow-xs space-y-6">
-          <div className="text-center space-y-2">
+          <div className={align ? "space-y-2" : "text-center space-y-2"}>
             <h2 id="pack-faq-heading" className="text-2xl sm:text-3xl font-black text-slate-900">
               {headingAr?.trim() || "الأسئلة الشائعة حول الطلب، المعاينة والتوصيل"}
             </h2>
             <p className="text-xs sm:text-sm text-slate-600">كل ما تحتاج معرفته قبل تأكيد طلب باقتك من متجر أورفا</p>
           </div>
 
-          <div className="space-y-4 divide-y divide-slate-100 pt-2 text-right">
+          <div
+            className={
+              align ? "space-y-4 divide-y divide-slate-100 pt-2" : "space-y-4 divide-y divide-slate-100 pt-2 text-right"
+            }
+          >
             {faqs.map((faq, index) => (
               <details key={index} className="group pt-4 [&_summary::-webkit-details-marker]:hidden" open={index === 0}>
                 <summary

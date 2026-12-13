@@ -49,8 +49,10 @@ import {
   readSchemaDesktopLayoutMode,
   readSchemaPromoCountdown,
   readSchemaTemplateStyle,
+  resolveNodeAlignment,
   resolveNodeBadge,
   resolveNodeWithBindings,
+  resolveRtlFlexJustify,
   resolveSectionDividers,
   resolveTransitionClassName,
   type SectionNode,
@@ -300,11 +302,13 @@ export function DynamicPackLayout({
 
     const blkCss = computeNodeStyleCss(effectiveBlock);
     const transitionCls = resolveTransitionClassName(effectiveBlock);
+    const align = resolveNodeAlignment(effectiveBlock);
+    const flexJustify = resolveRtlFlexJustify(align);
 
     let body: React.ReactNode = null;
     if (block.type === "free_shipping_notice") {
       body = (
-        <div className="flex items-start gap-2.5">
+        <div className="flex items-start gap-2.5" style={flexJustify ? { justifyContent: flexJustify } : undefined}>
           <span className="mt-0.5">{renderShippingNoticeIcon(effectiveBlock.icon)}</span>
           <div className="space-y-0.5">
             <div className="font-bold text-sm">{String(effectiveBlock.text ?? "توصيل مجاني لجميع الولايات")}</div>
@@ -317,7 +321,10 @@ export function DynamicPackLayout({
     } else if (block.type === "price_display") {
       const summary = computePriceSummary(effectiveBlock, liveDataCtx);
       body = (
-        <div className="flex flex-wrap items-baseline gap-2.5">
+        <div
+          className="flex flex-wrap items-baseline gap-2.5"
+          style={flexJustify ? { justifyContent: flexJustify } : undefined}
+        >
           <span
             className="font-black font-mono leading-none tabular-nums"
             style={{
@@ -344,10 +351,6 @@ export function DynamicPackLayout({
         <div
           style={{
             fontSize: typeof effectiveBlock.fontSize === "number" ? `${effectiveBlock.fontSize}px` : undefined,
-            textAlign:
-              typeof effectiveBlock.align === "string"
-                ? (effectiveBlock.align as "start" | "center" | "end")
-                : undefined,
           }}
           className="leading-relaxed"
         >
@@ -454,11 +457,14 @@ export function DynamicPackLayout({
         ? effective.showQuickCta !== false
         : layoutConfig.showTitleQuickCta !== false;
     const hasPackBadge = Boolean(pack.badgeAr.trim());
+    const align = resolveNodeAlignment(effective);
+    const flexJustify = resolveRtlFlexJustify(align);
 
     return (
       <div
         className={cn(
-          "space-y-5 text-right",
+          "space-y-5",
+          !align && "text-right",
           hasCustomCardShell ? "p-2 sm:p-4" : "rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8",
         )}
         style={
@@ -472,7 +478,10 @@ export function DynamicPackLayout({
         }
       >
         {((showTitleBadge && hasPackBadge) || (showTitleRating && pack.reviewsCount > 0)) && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            className="flex flex-wrap items-center justify-between gap-2"
+            style={flexJustify ? { justifyContent: flexJustify } : undefined}
+          >
             {showTitleBadge && hasPackBadge ? (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200/80 bg-amber-50 px-3 py-1 font-bold text-amber-800 text-xs shadow-2xs">
                 {pack.badgeAr}
@@ -514,6 +523,7 @@ export function DynamicPackLayout({
               ...(hasCustomBackground ? { backgroundColor: "var(--theme-color-background)" } : {}),
               ...(hasCustomBorder ? { borderColor: "var(--theme-color-border)" } : {}),
               ...(hasCustomRadiusMd ? { borderRadius: "var(--theme-radius-md)" } : {}),
+              ...(flexJustify ? { justifyContent: flexJustify } : {}),
             }}
           >
             <div className="flex flex-wrap items-baseline gap-3">
@@ -566,7 +576,11 @@ export function DynamicPackLayout({
             <h2 className="font-bold text-sm">أهم ما يميز هذه الباقة:</h2>
             <ul className="space-y-2 text-xs opacity-85 sm:text-sm">
               {pack.highlightsAr.map((highlight) => (
-                <li key={highlight} className="flex items-start gap-2.5">
+                <li
+                  key={highlight}
+                  className="flex items-start gap-2.5"
+                  style={flexJustify ? { justifyContent: flexJustify } : undefined}
+                >
                   <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
                   <span>{highlight}</span>
                 </li>
@@ -630,11 +644,13 @@ export function DynamicPackLayout({
     const subtitleText =
       typeof effective.text === "string" && effective.text.trim().length > 0 ? effective.text.trim() : pack.subtitleAr;
     if (!subtitleText && !pack.badgeAr) return null;
+    const align = resolveNodeAlignment(effective);
 
     return (
       <div
         className={cn(
-          "text-right text-sm leading-relaxed",
+          "text-sm leading-relaxed",
+          !align && "text-right",
           hasCustomCardShell ? "p-2" : "rounded-2xl border border-amber-200/80 bg-amber-50/70 p-4 text-slate-700",
         )}
         style={
@@ -660,11 +676,14 @@ export function DynamicPackLayout({
       typeof effective.body === "string" && effective.body.trim().length > 0
         ? effective.body.trim()
         : pack.descriptionAr;
+    const align = resolveNodeAlignment(effective);
+    const flexJustify = resolveRtlFlexJustify(align);
 
     return (
       <div
         className={cn(
-          "space-y-4 text-right",
+          "space-y-4",
+          !align && "text-right",
           hasCustomCardShell ? "p-2 sm:p-4" : "rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8",
         )}
         style={
@@ -685,7 +704,11 @@ export function DynamicPackLayout({
           <div className="space-y-2 pt-2">
             <ul className="space-y-2 text-xs opacity-90 sm:text-sm">
               {pack.highlightsAr.map((highlight) => (
-                <li key={highlight} className="flex items-start gap-2.5">
+                <li
+                  key={highlight}
+                  className="flex items-start gap-2.5"
+                  style={flexJustify ? { justifyContent: flexJustify } : undefined}
+                >
                   <CheckCircle2
                     className={`mt-0.5 size-4 shrink-0 ${monochrome ? "text-neutral-700" : "text-emerald-600"}`}
                   />
@@ -820,11 +843,20 @@ export function DynamicPackLayout({
             </h2>
           ) : null;
         } else {
+          const astBlockStyles: Record<string, React.CSSProperties> = {};
+          for (const b of astSec.blocks) {
+            if (!b.type.startsWith("landing_")) continue;
+            const css = computeNodeStyleCss(resolveNodeWithBindings(b, "desktop", liveDataCtx));
+            if (Object.keys(css).length > 0) {
+              astBlockStyles[b.id] = css;
+            }
+          }
           coreContent = (
             <PromoBlocksSection
               blocks={layoutConfig.landingBlocks}
               countdownTextAr={countdownOverride}
               isSpreeVisual={isSpreeVisual}
+              blockStyles={astBlockStyles}
               liquidContext={{
                 productTitle: pack.nameAr,
                 productPriceDzd: activePriceDzd,
@@ -844,19 +876,29 @@ export function DynamicPackLayout({
         coreContent = <ProductReviewsSection reviews={layoutConfig.reviews} />;
         break;
       case "faq": {
+        const itemStyles: Record<string, React.CSSProperties> = {};
         const astFaqItems = astSec.blocks
           .filter((b) => b.type === "faq_item")
-          .map((b) => ({
-            id: b.id,
-            question: String(b.settings.question ?? ""),
-            answer: String(b.settings.answer ?? ""),
-          }))
+          .map((b) => {
+            const resolved = resolveNodeWithBindings(b, "desktop", liveDataCtx);
+            const css = computeNodeStyleCss(resolved);
+            if (Object.keys(css).length > 0) {
+              itemStyles[b.id] = css;
+            }
+            return {
+              id: b.id,
+              question: String(resolved.question ?? ""),
+              answer: String(resolved.answer ?? ""),
+            };
+          })
           .filter((f) => f.question.trim().length > 0 || f.answer.trim().length > 0);
         const headingAr = typeof effective.heading === "string" ? effective.heading : undefined;
         coreContent = (
           <ProductFaqSection
             customFaqs={astFaqItems.length > 0 ? astFaqItems : layoutConfig.faqItems}
             headingAr={headingAr}
+            align={resolveNodeAlignment(effective)}
+            itemStyles={itemStyles}
           />
         );
         break;

@@ -6,7 +6,7 @@ import Link from "next/link";
 import { CheckCircle2, Phone, ShieldCheck, ShoppingBag, Star, Truck } from "lucide-react";
 
 import { shouldUseUnoptimizedImage } from "@/lib/media/image-utils";
-import type { SectionNode, Settings } from "@/lib/page-builder";
+import { resolveNodeAlignment, resolveRtlFlexJustify, type SectionNode, type Settings } from "@/lib/page-builder";
 import { cn } from "@/lib/utils";
 
 export interface StorefrontCatalogPreviewItem {
@@ -81,6 +81,8 @@ export function StorefrontCmsSection({
   catalogProducts: readonly StorefrontCatalogPreviewItem[];
 }) {
   const formatPrice = (value: number) => `${new Intl.NumberFormat("fr-DZ").format(value)} د.ج`;
+  const align = resolveNodeAlignment(effective);
+  const flexJustify = resolveRtlFlexJustify(align);
 
   switch (section.type) {
     case "header_nav": {
@@ -138,10 +140,6 @@ export function StorefrontCmsSection({
       const ctaLabel = typeof effective.ctaLabel === "string" ? effective.ctaLabel.trim() : "";
       const ctaLink =
         typeof effective.ctaLink === "string" && effective.ctaLink.trim() ? effective.ctaLink : "#order-form-container";
-      const align =
-        effective.align === "start" || effective.align === "end" || effective.align === "center"
-          ? effective.align
-          : "center";
 
       return (
         <div
@@ -150,7 +148,7 @@ export function StorefrontCmsSection({
             backgroundColor: "var(--theme-color-surface, #fffbeb)",
             borderColor: "var(--theme-color-border, #e2e8f0)",
             borderRadius: "var(--theme-radius-lg, 20px)",
-            textAlign: align,
+            textAlign: align ?? "center",
           }}
         >
           <div className="mx-auto max-w-3xl space-y-4">
@@ -259,7 +257,7 @@ export function StorefrontCmsSection({
       return (
         <section className="mx-auto max-w-7xl space-y-5 px-4 sm:px-6" dir="rtl">
           <h2
-            className="text-center font-black text-xl sm:text-2xl"
+            className={cn("font-black text-xl sm:text-2xl", !align && "text-center")}
             style={{ fontFamily: "var(--theme-font-heading, inherit)" }}
           >
             {heading}
@@ -278,7 +276,10 @@ export function StorefrontCmsSection({
                   borderRadius: "var(--theme-radius-md, 14px)",
                 }}
               >
-                <div className="flex items-center gap-2 font-bold text-sm">
+                <div
+                  className="flex items-center gap-2 font-bold text-sm"
+                  style={flexJustify ? { justifyContent: flexJustify } : undefined}
+                >
                   {col.icon === "shield" && <ShieldCheck className="size-4 text-emerald-600" />}
                   {col.icon === "check" && <CheckCircle2 className="size-4 text-emerald-600" />}
                   {col.icon === "truck" && (
@@ -304,7 +305,7 @@ export function StorefrontCmsSection({
         typeof effective.ctaLink === "string" && effective.ctaLink.trim() ? effective.ctaLink : "#order-form-container";
 
       const textCol = (
-        <div className="space-y-3 text-right">
+        <div className={cn("space-y-3", !align && "text-right")}>
           {heading.trim() && (
             <h2 className="font-black text-xl sm:text-2xl" style={{ fontFamily: "var(--theme-font-heading, inherit)" }}>
               {heading}
@@ -378,7 +379,7 @@ export function StorefrontCmsSection({
       return (
         <section className="mx-auto max-w-7xl space-y-5 px-4 sm:px-6" dir="rtl">
           <h2
-            className="text-center font-black text-xl sm:text-2xl"
+            className={cn("font-black text-xl sm:text-2xl", !align && "text-center")}
             style={{ fontFamily: "var(--theme-font-heading, inherit)" }}
           >
             {heading}
@@ -424,11 +425,17 @@ export function StorefrontCmsSection({
 
       return (
         <footer
-          className="mx-auto max-w-7xl space-y-3 border-t px-4 pt-6 text-center text-xs opacity-80 sm:px-6"
+          className={cn(
+            "mx-auto max-w-7xl space-y-3 border-t px-4 pt-6 text-xs opacity-80 sm:px-6",
+            !align && "text-center",
+          )}
           style={{ borderColor: "var(--theme-color-border, #e2e8f0)" }}
         >
           {showTrustLinks && (
-            <div className="flex flex-wrap items-center justify-center gap-4 text-xs">
+            <div
+              className="flex flex-wrap items-center justify-center gap-4 text-xs"
+              style={flexJustify ? { justifyContent: flexJustify } : undefined}
+            >
               <Link href="/about" className="hover:underline">
                 من نحن
               </Link>

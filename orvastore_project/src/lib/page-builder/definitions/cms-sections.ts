@@ -8,6 +8,7 @@
 import {
   COMMON_NODE_MERCHANT_DEFAULTS,
   COMMON_SECTION_DIVIDER_DEFAULTS,
+  createAlignmentFields,
   createBadgeFields,
   createBorderStyleFields,
   createConditionFields,
@@ -20,9 +21,13 @@ import type { ComponentCategory, ComponentDefinition } from "../registry";
 
 const CMS_STANDARD_BLOCKS = ["text", "free_shipping_notice", "price_display"];
 
-function withCommonStyleAndBadges(fields: FieldSchema[]): FieldSchema[] {
+function withCommonStyleAndBadges(
+  fields: FieldSchema[],
+  defaultAlign: "auto" | "right" | "center" | "left" = "auto",
+): FieldSchema[] {
   return [
     ...fields,
+    ...createAlignmentFields(defaultAlign),
     {
       key: "style.backgroundColor",
       label: "لون الخلفية",
@@ -106,7 +111,7 @@ const CMS_SPECS: readonly CmsSpec[] = [
       imageUrl: "",
       ctaLabel: "اطلب الآن",
       ctaLink: "#order-form",
-      align: "center",
+      "style.align": "center",
       "badge.enabled": true,
       "badge.text": "عرض خاص",
     },
@@ -133,25 +138,16 @@ const CMS_SPECS: readonly CmsSpec[] = [
         },
       },
     ],
-    fields: withCommonStyleAndBadges([
-      { key: "heading", label: "العنوان الرئيسي", type: "text", default: "", bindable: true },
-      { key: "subheading", label: "الوصف المختصر", type: "richtext", default: "", bindable: true },
-      { key: "imageUrl", label: "صورة الخلفية / الغلاف", type: "image", default: "" },
-      { key: "ctaLabel", label: "نص زر الدعوة", type: "text", default: "اطلب الآن" },
-      { key: "ctaLink", label: "رابط الزر", type: "link", default: "#order-form" },
-      {
-        key: "align",
-        label: "محاذاة النص",
-        type: "select",
-        default: "center",
-        responsive: true,
-        options: [
-          { value: "start", label: "يمين" },
-          { value: "center", label: "وسط" },
-          { value: "end", label: "يسار" },
-        ],
-      },
-    ]),
+    fields: withCommonStyleAndBadges(
+      [
+        { key: "heading", label: "العنوان الرئيسي", type: "text", default: "", bindable: true },
+        { key: "subheading", label: "الوصف المختصر", type: "richtext", default: "", bindable: true },
+        { key: "imageUrl", label: "صورة الخلفية / الغلاف", type: "image", default: "" },
+        { key: "ctaLabel", label: "نص زر الدعوة", type: "text", default: "اطلب الآن" },
+        { key: "ctaLink", label: "رابط الزر", type: "link", default: "#order-form" },
+      ],
+      "center",
+    ),
   },
   {
     type: "product_grid",

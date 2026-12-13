@@ -204,6 +204,29 @@ export function createBadgeFields(): FieldSchema[] {
   ];
 }
 
+export const ALIGNMENT_OPTIONS: FieldOption[] = [
+  { value: "auto", label: "تلقائي" },
+  { value: "right", label: "يمين" },
+  { value: "center", label: "وسط" },
+  { value: "left", label: "يسار" },
+];
+
+/**
+ * Reusable alignment control for every block & section (Right / Center / Left / Auto).
+ */
+export function createAlignmentFields(defaultAlign: "auto" | "right" | "center" | "left" = "auto"): FieldSchema[] {
+  return [
+    {
+      key: "style.align",
+      label: "المحاذاة (يمين / وسط / يسار)",
+      type: "select",
+      default: defaultAlign,
+      responsive: true,
+      options: ALIGNMENT_OPTIONS,
+    },
+  ];
+}
+
 /**
  * Reusable non-destructive sizing controls (leave auto unless customized).
  */
@@ -393,6 +416,7 @@ export function createSectionDividerFields(): FieldSchema[] {
 }
 
 export const COMMON_NODE_MERCHANT_DEFAULTS: Record<string, unknown> = {
+  "style.align": "auto",
   "style.borderEnabled": false,
   "style.borderWidth": 1,
   "style.borderStyle": "solid",

@@ -7,6 +7,40 @@
 
 import type { Settings } from "./types";
 
+export type NodeAlignment = "right" | "center" | "left";
+
+/**
+ * Resolves explicit block/section horizontal alignment from `style.align`
+ * with seamless backward-compatibility for legacy `align` ("start" | "center" | "end").
+ */
+export function resolveNodeAlignment(settings: Settings): NodeAlignment | null {
+  const raw = settings["style.align"];
+  if (raw === "right" || raw === "center" || raw === "left") return raw;
+  if (raw === "start") return "right";
+  if (raw === "end") return "left";
+  if (raw === "auto") return null;
+
+  if (raw === undefined) {
+    const legacy = settings.align;
+    if (legacy === "center") return "center";
+    if (legacy === "left" || legacy === "end") return "left";
+    if (legacy === "right") return "right";
+  }
+
+  return null;
+}
+
+/**
+ * Maps physical NodeAlignment (`right` | `center` | `left`) to flex justify-content
+ * inside a `dir="rtl"` horizontal container (where `flex-start` is right and `flex-end` is left).
+ */
+export function resolveRtlFlexJustify(align: NodeAlignment | null): "flex-start" | "center" | "flex-end" | undefined {
+  if (align === "right") return "flex-start";
+  if (align === "center") return "center";
+  if (align === "left") return "flex-end";
+  return undefined;
+}
+
 export interface ResolvedBadgeConfig {
   enabled: boolean;
   text: string;
@@ -105,6 +139,32 @@ export function computeNodeStyleCss(settings: Settings): Record<string, string |
   const rawMinH = settings["style.minHeightPx"];
   if (typeof rawMinH === "number" && Number.isFinite(rawMinH) && rawMinH > 0) {
     css.minHeight = `${Math.round(rawMinH)}px`;
+  }
+
+  const align = resolveNodeAlignment(settings);
+  if (align !== null) {
+    css.textAlign = align;
+    const isWidthConstrained =
+      widthMode === "custom" || (typeof rawMaxW === "number" && Number.isFinite(rawMaxW) && rawMaxW > 0);
+    const rawMargin =
+      settings["style.margin"] && typeof settings["style.margin"] === "object"
+        ? (settings["style.margin"] as SpacingBox)
+        : undefined;
+    const hasManualHorizontalMargin =
+      (typeof rawMargin?.left === "number" && Number.isFinite(rawMargin.left) && rawMargin.left > 0) ||
+      (typeof rawMargin?.right === "number" && Number.isFinite(rawMargin.right) && rawMargin.right > 0);
+    if (isWidthConstrained && !hasManualHorizontalMargin) {
+      if (align === "center") {
+        css.marginLeft = "auto";
+        css.marginRight = "auto";
+      } else if (align === "left") {
+        css.marginLeft = "0px";
+        css.marginRight = "auto";
+      } else {
+        css.marginLeft = "auto";
+        css.marginRight = "0px";
+      }
+    }
   }
 
   const preset = settings["style.transitionPreset"];
