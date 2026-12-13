@@ -20,7 +20,7 @@ export type DesignerNodeType =
 
 export type ViewportMode = "desktop" | "tablet" | "mobile";
 
-export type InspectorTab = "content" | "style" | "landing" | "advanced";
+export type InspectorTab = "content" | "style" | "layout" | "landing" | "theme";
 
 export interface SectionRegistryEntry {
   type: DesignerNodeType;

@@ -125,15 +125,6 @@ function TitleSection({ product, config, codFormConfig }: SectionRendererProps) 
               )}
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-1">
-            <span className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-              <Truck className="size-3" />
-              توصيل سريع
-            </span>
-            <span className="rounded border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">
-              الدفع عند الاستلام
-            </span>
-          </div>
         </div>
       )}
 

@@ -24,6 +24,7 @@ export type ProductPageSectionId =
   | "relatedProducts";
 
 export type LandingRichBlockType =
+  | "text"
   | "banner"
   | "benefit_highlight"
   | "countdown"
@@ -275,6 +276,7 @@ export function createDefaultLayoutConfig(productId = "global_default"): Product
 }
 
 const VALID_BLOCK_TYPES = new Set<LandingRichBlockType>([
+  "text",
   "banner",
   "benefit_highlight",
   "countdown",
@@ -302,8 +304,8 @@ function sanitizeBlockList(raw: unknown): LandingRichBlock[] {
       .replace(/[<>]/g, "")
       .trim()
       .slice(0, 140);
-    if (!titleAr) continue;
     const bodyAr = typeof rec.bodyAr === "string" ? rec.bodyAr.replace(/[<>]/g, "").trim().slice(0, 800) : undefined;
+    if (!titleAr && !(blockType === "text" && bodyAr)) continue;
     const badgeAr = typeof rec.badgeAr === "string" ? rec.badgeAr.replace(/[<>]/g, "").trim().slice(0, 60) : undefined;
     const ctaLabelAr =
       typeof rec.ctaLabelAr === "string" ? rec.ctaLabelAr.replace(/[<>]/g, "").trim().slice(0, 50) : undefined;

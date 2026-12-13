@@ -232,6 +232,24 @@ export function PromoBlocksSection({
             if (block.type === "how_it_works" || block.type === "trust_guarantee") {
               return renderChecklistBlock(block, liquidContext, block.type === "trust_guarantee", mono);
             }
+            if (block.type === "text") {
+              return (
+                <article key={block.id} className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs sm:p-7">
+                  <div className="space-y-2">
+                    {block.titleAr && (
+                      <h3 className="font-black text-lg text-slate-950 sm:text-2xl">
+                        {renderLiquidLite(block.titleAr, liquidContext)}
+                      </h3>
+                    )}
+                    {block.bodyAr && (
+                      <p className="whitespace-pre-line text-xs leading-relaxed text-slate-700 sm:text-sm">
+                        {renderLiquidLite(block.bodyAr, liquidContext)}
+                      </p>
+                    )}
+                  </div>
+                </article>
+              );
+            }
             const isHeroOrScarcity = block.type === "hero_offer" || block.type === "stock_scarcity";
             const articleClass = isHeroOrScarcity
               ? paint(

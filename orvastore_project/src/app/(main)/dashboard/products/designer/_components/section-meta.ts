@@ -31,6 +31,7 @@ export type SectionChildToggleKey =
   | "showFormSavingsBadge"
   | "showFormReassurance"
   | "showFormDeliveryChoice"
+  | "showFormCommuneField"
   | "showFormCustomerAddress"
   | "showFormPickupWarning"
   | "showFormTimer";
@@ -72,6 +73,7 @@ export const SECTION_CHILD_TOGGLES: Partial<Record<ProductPageSectionId, readonl
     { key: "showFormPriceComparison", labelAr: "مقارنة السعر السابق", codKey: "showOriginalPriceComparison" },
     { key: "showFormSavingsBadge", labelAr: "شارة التوفير", codKey: "showSavingsBadge" },
     { key: "showFormReassurance", labelAr: "نص الطمأنة أسفل الزر", codKey: "showReassuranceNote" },
+    { key: "showFormCommuneField", labelAr: "حقل البلدية أو المدينة", codKey: "showCommuneField" },
     { key: "showFormDeliveryChoice", labelAr: "خيار التوصيل (منزل/مكتب)", codKey: "showDeliveryChoice" },
     { key: "showFormCustomerAddress", labelAr: "حقل عنوان التوصيل", codKey: "showCustomerAddress" },
     { key: "showFormPickupWarning", labelAr: "تنبيه عدم وجود مكتب استلام", codKey: "showPickupOfficeWarning" },

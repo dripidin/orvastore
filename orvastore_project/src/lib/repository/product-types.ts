@@ -4,6 +4,7 @@ import type {
   ProductShippingPolicy,
   ProductVariantOffer,
 } from "@/lib/delivery/shipping-policy";
+import type { PageSchema } from "@/lib/page-builder";
 
 import type { ProductPageLayoutConfig } from "./layout-types";
 import type { OrderStatus } from "./types";
@@ -83,6 +84,8 @@ export interface Product {
   highlights?: string[]; // landing-page bullet points
   layout?: ProductPageLayoutConfig | null; // live landing-page section layout (designer)
   layoutDraft?: ProductPageLayoutConfig | null; // unpublished designer draft
+  pageSchema?: PageSchema | null; // live v4 JSON AST schema
+  pageSchemaDraft?: PageSchema | null; // unpublished v4 JSON AST draft
   showOutOfStock?: boolean; // admin switch: show "نفدت الكمية مؤقتاً" on cards and landing page
   shippingPolicy?: ProductShippingPolicy;
   optionGroups?: ProductOptionGroup[];

@@ -1,6 +1,7 @@
 "use client";
 
 import { orvaFetch } from "@/lib/orva-api";
+import type { PageSchema } from "@/lib/page-builder";
 import { uploadFileWithResume } from "@/lib/uploads/upload-client";
 
 import type { ProductPageLayoutConfig } from "./layout-types";
@@ -115,6 +116,16 @@ export class ApiProductsRepository implements IProductsRepository {
     const { data } = await api<{ data: Product }>(`/api/store-products/${encodeURIComponent(id)}`, {
       method: "PATCH",
       body: JSON.stringify(live ? { layout } : { layoutDraft: layout }),
+    });
+    notify();
+    return data;
+  }
+
+  /** Additive v4 PageSchema persistence (live=false saves pageSchemaDraft; live=true publishes pageSchema). */
+  async savePageSchema(id: string, pageSchema: PageSchema, live = false): Promise<Product> {
+    const { data } = await api<{ data: Product }>(`/api/store-products/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(live ? { pageSchema } : { pageSchemaDraft: pageSchema }),
     });
     notify();
     return data;

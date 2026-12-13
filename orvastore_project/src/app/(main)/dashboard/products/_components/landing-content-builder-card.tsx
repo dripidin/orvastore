@@ -20,6 +20,7 @@ import type { Product } from "@/lib/repository/product-types";
 import { cn } from "@/lib/utils";
 
 const BLOCK_TYPE_OPTIONS: Array<{ value: LandingRichBlockType; labelAr: string; icon: string }> = [
+  { value: "text", labelAr: "نص حر", icon: "📝" },
   { value: "hero_offer", labelAr: "بطل العرض الرئيسي", icon: "🎯" },
   { value: "how_it_works", labelAr: "خطوات الطلب والاستخدام", icon: "📋" },
   { value: "before_after", labelAr: "مقارنة قبل / بعد", icon: "⚖️" },
@@ -275,7 +276,7 @@ export function LandingContentBuilderCard({ config, onChange, product }: Landing
 
               <Input
                 value={block.titleAr}
-                placeholder="عنوان البلوك"
+                placeholder={block.type === "text" ? "عنوان النص (اختياري)" : "عنوان البلوك"}
                 onChange={(e) => {
                   const next = [...blocks];
                   next[idx] = { ...block, titleAr: e.target.value };
@@ -284,21 +285,23 @@ export function LandingContentBuilderCard({ config, onChange, product }: Landing
                 className="h-8 text-xs bg-background"
               />
 
-              <Input
-                value={block.badgeAr ?? ""}
-                placeholder="شارة (مثل: الأكثر مبيعاً)"
-                onChange={(e) => {
-                  const next = [...blocks];
-                  next[idx] = { ...block, badgeAr: e.target.value || undefined };
-                  updateBlocks(next);
-                }}
-                className="h-8 text-xs bg-background"
-              />
+              {block.type !== "text" && (
+                <Input
+                  value={block.badgeAr ?? ""}
+                  placeholder="شارة (مثل: الأكثر مبيعاً)"
+                  onChange={(e) => {
+                    const next = [...blocks];
+                    next[idx] = { ...block, badgeAr: e.target.value || undefined };
+                    updateBlocks(next);
+                  }}
+                  className="h-8 text-xs bg-background"
+                />
+              )}
 
               <Textarea
                 value={block.bodyAr ?? ""}
-                placeholder="الشرح أو الفائدة..."
-                rows={2}
+                placeholder={block.type === "text" ? "اكتب النص هنا..." : "الشرح أو الفائدة..."}
+                rows={block.type === "text" ? 5 : 2}
                 onChange={(e) => {
                   const next = [...blocks];
                   next[idx] = { ...block, bodyAr: e.target.value || undefined };
@@ -307,19 +310,42 @@ export function LandingContentBuilderCard({ config, onChange, product }: Landing
                 className="text-xs resize-none"
               />
 
-              <Input
-                value={block.imageUrl ?? ""}
-                placeholder="رابط الصورة (https://...)"
-                onChange={(e) => {
-                  const next = [...blocks];
-                  next[idx] = { ...block, imageUrl: e.target.value || undefined };
-                  updateBlocks(next);
-                }}
-                className="h-8 text-xs font-mono bg-background"
-                dir="ltr"
-              />
+              {block.type !== "text" && (
+                <Input
+                  value={block.imageUrl ?? ""}
+                  placeholder="رابط الصورة (https://...)"
+                  onChange={(e) => {
+                    const next = [...blocks];
+                    next[idx] = { ...block, imageUrl: e.target.value || undefined };
+                    updateBlocks(next);
+                  }}
+                  className="h-8 text-xs font-mono bg-background"
+                  dir="ltr"
+                />
+              )}
             </div>
           ))}
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              updateBlocks([
+                ...blocks,
+                {
+                  id: `txt_${Date.now()}`,
+                  type: "text",
+                  titleAr: "",
+                  bodyAr: "",
+                },
+              ])
+            }
+            className="w-full h-9 gap-1.5 text-xs"
+          >
+            <Plus className="size-3.5" />
+            إضافة نص
+          </Button>
 
           <Button
             type="button"

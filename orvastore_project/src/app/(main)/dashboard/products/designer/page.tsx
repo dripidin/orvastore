@@ -3,19 +3,38 @@
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { ChevronDown, Columns, Info, Layers, Loader2, Sparkles, Wand2 } from "lucide-react";
+import { ChevronDown, Columns, Info, Layers, Loader2, Plus, Sparkles, Wand2 } from "lucide-react";
 
+import { DataContextProvider } from "@/components/page-builder/data-context";
+import { ThemeProvider } from "@/components/page-builder/theme-provider";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { visitorTracker } from "@/lib/analytics/visitor-tracker";
 import { formatShippingBadgeAr } from "@/lib/delivery/shipping-policy";
 import { orvaFetch } from "@/lib/orva-api";
+import {
+  type DataContextValue,
+  type DynamicBinding,
+  defaultRegistry,
+  findNodeById,
+  MOCK_PREVIEW_POST,
+  MOCK_PREVIEW_PRODUCT,
+  mergeLegacyConfigIntoSchema,
+  migrateLayoutV3,
+  type PageSchema,
+  readSchemaDesktopLayoutMode,
+  readSchemaPromoCountdown,
+  readSchemaTemplateStyle,
+  type Settings,
+  syncSchemaToLegacyConfig,
+  type ThemeOverrides,
+  writeSchemaPageStyle,
+} from "@/lib/page-builder";
 import { getApiProductsRepository } from "@/lib/repository/api-products-repository";
 import { getApiLayoutRepository, getApiStorePagesRepository } from "@/lib/repository/api-store-pages-repository";
 import {
   createDefaultLayoutConfig,
-  type DesktopLayoutMode,
   type ProductPageLayoutConfig,
   type ProductPageSectionId,
 } from "@/lib/repository/layout-types";
@@ -29,20 +48,20 @@ import {
 import { cn } from "@/lib/utils";
 
 import { LandingContentBuilderCard } from "../_components/landing-content-builder-card";
-import { CanvasContainer } from "./_components/canvas/canvas-container";
-import { getRenderedSectionOrder, getTreeSectionOrder } from "./_components/canvas/section-order";
+import { CanvasV2 } from "./_components/canvas/canvas-v2";
 import { DesignerShell } from "./_components/designer-shell";
 import { useAutoSave } from "./_components/hooks/use-auto-save";
-import { useCanvasInteraction } from "./_components/hooks/use-canvas-interaction";
-import { useConfigHistory } from "./_components/hooks/use-config-history";
 import { useDesignerShortcuts } from "./_components/hooks/use-designer-shortcuts";
+import { usePageBuilderSelector, usePageBuilderStoreController } from "./_components/hooks/use-page-builder-store";
 import { InspectorPanel } from "./_components/inspector/inspector-panel";
-import { LayerTree } from "./_components/layer-tree";
+import type { PageStyleUpdatePatch } from "./_components/inspector/inspector-theme-tab";
+import { LayerTreeV2 } from "./_components/layer-tree-v2";
+import { SectionLibraryModal } from "./_components/section-library-modal";
 
 type SidebarSectionId = "layout" | "ai" | "content";
 
 const SIDEBAR_SECTIONS: readonly { id: SidebarSectionId; titleAr: string; icon: React.ReactNode }[] = [
-  { id: "layout", titleAr: "تخطيط الحاسوب", icon: <Columns className="size-3.5" /> },
+  { id: "layout", titleAr: "أسلوب وتخطيط الصفحة", icon: <Columns className="size-3.5" /> },
   { id: "ai", titleAr: "مصمم الهبوط الذكي", icon: <Wand2 className="size-3.5" /> },
   { id: "content", titleAr: "بناء المحتوى", icon: <Layers className="size-3.5" /> },
 ];
@@ -59,52 +78,153 @@ export default function ProductPageDesigner() {
   const [publishing, setPublishing] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
 
-  // ── State: Layout Configuration ───────────────────────────────────────────
+  // ── State: Unified Single Source of Truth (PageSchema v4 + Synced v3) ────
   const [savedConfig, setSavedConfig] = useState<ProductPageLayoutConfig>(createDefaultLayoutConfig("global_default"));
   const [currentConfig, setCurrentConfig] = useState<ProductPageLayoutConfig>(
     createDefaultLayoutConfig("global_default"),
   );
-  const configHistory = useConfigHistory(createDefaultLayoutConfig("global_default"));
+  const initialPageSchema = useMemo(() => migrateLayoutV3(createDefaultLayoutConfig("global_default")), []);
+  const pageBuilderStore = usePageBuilderStoreController(initialPageSchema);
+  const pagePresent = usePageBuilderSelector(pageBuilderStore, (state) => state.present);
+  const pageSelectedId = usePageBuilderSelector(pageBuilderStore, (state) => state.selectedId);
+  const pageHoveredId = usePageBuilderSelector(pageBuilderStore, (state) => state.hoveredId);
+  const pagePastCount = usePageBuilderSelector(pageBuilderStore, (state) => state.past.length);
+  const pageFutureCount = usePageBuilderSelector(pageBuilderStore, (state) => state.future.length);
+  const pageSavedSnapshot = usePageBuilderSelector(pageBuilderStore, (state) => state.savedSnapshot);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [useMockPreview, setUseMockPreview] = useState(false);
   const configRef = useRef(currentConfig);
   configRef.current = currentConfig;
 
+  const syncedConfig = useMemo(
+    () => syncSchemaToLegacyConfig(pagePresent, currentConfig),
+    [pagePresent, currentConfig],
+  );
+  const templateStyle = useMemo(
+    () => readSchemaTemplateStyle(pagePresent, currentConfig.templateStyle ?? "cod_landing"),
+    [pagePresent, currentConfig.templateStyle],
+  );
+  const desktopLayoutMode = useMemo(
+    () => readSchemaDesktopLayoutMode(pagePresent, currentConfig.desktopLayoutMode ?? "split"),
+    [pagePresent, currentConfig.desktopLayoutMode],
+  );
+  const promoCountdownTextAr = useMemo(
+    () => readSchemaPromoCountdown(pagePresent, currentConfig.promoCountdownTextAr ?? ""),
+    [pagePresent, currentConfig.promoCountdownTextAr],
+  );
+
+  const selectedAstNode = useMemo(() => {
+    if (!pageSelectedId) return null;
+    const found = findNodeById(pagePresent, pageSelectedId);
+    return found ? { kind: found.kind, section: found.section, node: found.node } : null;
+  }, [pagePresent, pageSelectedId]);
+
   const handleConfigChange = useCallback(
     (updater: React.SetStateAction<ProductPageLayoutConfig>) => {
+      const prev = configRef.current;
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      if (JSON.stringify(next) === JSON.stringify(prev)) return;
+      configRef.current = next;
+      setCurrentConfig(next);
+      pageBuilderStore.getState().updateDocument((doc) => mergeLegacyConfigIntoSchema(doc, next));
+    },
+    [pageBuilderStore],
+  );
+
+  const handlePageStyleChange = useCallback(
+    (patch: PageStyleUpdatePatch) => {
+      pageBuilderStore.getState().updateDocument((doc) => writeSchemaPageStyle(doc, patch), {
+        debounceMs: patch.promoCountdownTextAr !== undefined ? 250 : 0,
+        groupKey: "page:style",
+      });
       setCurrentConfig((prev) => {
-        const next = typeof updater === "function" ? updater(prev) : updater;
-        if (JSON.stringify(next) === JSON.stringify(prev)) return prev;
-        configHistory.pushSnapshot(prev);
-        configHistory.syncCurrent(next);
+        const next: ProductPageLayoutConfig = {
+          ...prev,
+          ...(patch.templateStyle !== undefined ? { templateStyle: patch.templateStyle } : {}),
+          ...(patch.desktopLayoutMode !== undefined ? { desktopLayoutMode: patch.desktopLayoutMode } : {}),
+          ...(patch.promoCountdownTextAr !== undefined ? { promoCountdownTextAr: patch.promoCountdownTextAr } : {}),
+        };
         configRef.current = next;
         return next;
       });
     },
-    [configHistory.pushSnapshot, configHistory.syncCurrent],
+    [pageBuilderStore],
   );
 
+  const handleThemeChange = useCallback(
+    (patch: ThemeOverrides, groupKey?: string) => {
+      pageBuilderStore.getState().updateThemeOverrides(patch, { debounceMs: 250, groupKey });
+    },
+    [pageBuilderStore],
+  );
+
+  const handleResetTheme = useCallback(() => {
+    pageBuilderStore.getState().updateDocument((doc) => ({ ...doc, themeOverrides: {} }));
+  }, [pageBuilderStore]);
+
   const handleUndo = useCallback(() => {
-    const prev = configHistory.undo();
-    if (prev) {
-      setCurrentConfig(prev);
-      configRef.current = prev;
-      configHistory.syncCurrent(prev);
-    }
-  }, [configHistory.undo, configHistory.syncCurrent]);
+    pageBuilderStore.getState().undo();
+  }, [pageBuilderStore]);
 
   const handleRedo = useCallback(() => {
-    const next = configHistory.redo();
-    if (next) {
-      setCurrentConfig(next);
-      configRef.current = next;
-      configHistory.syncCurrent(next);
-    }
-  }, [configHistory.redo, configHistory.syncCurrent]);
+    pageBuilderStore.getState().redo();
+  }, [pageBuilderStore]);
+
   const [globalCodFormConfig, setGlobalCodFormConfig] = useState<CodFormCustomizationConfig>({
     ...DEFAULT_COD_FORM_CONFIG,
   });
 
   // ── State: Preview & Editor UI ────────────────────────────────────────────
   const [viewport, setViewport] = useState<"desktop" | "tablet" | "mobile">("desktop");
+
+  const handleAstSettingChange = useCallback(
+    (nodeId: string, key: string, value: unknown, options?: { debounceMs?: number; groupKey?: string }) => {
+      pageBuilderStore.getState().setNodeSetting(nodeId, key, value, viewport, options);
+    },
+    [pageBuilderStore, viewport],
+  );
+
+  const handleAstResetOverride = useCallback(
+    (nodeId: string, key: string) => {
+      if (viewport === "desktop") return;
+      pageBuilderStore.getState().clearNodeOverride(nodeId, key, viewport);
+    },
+    [pageBuilderStore, viewport],
+  );
+
+  const handleAstBindingChange = useCallback(
+    (nodeId: string, key: string, binding: DynamicBinding | null) => {
+      pageBuilderStore.getState().setNodeBinding(nodeId, key, binding);
+    },
+    [pageBuilderStore],
+  );
+
+  const handleResetNodeSettings = useCallback(
+    (nodeId: string, type: string) => {
+      const def = defaultRegistry.get(type);
+      if (!def) return;
+      pageBuilderStore.getState().updateDocument((doc) => ({
+        ...doc,
+        sections: doc.sections.map((section) => {
+          if (section.id === nodeId) {
+            return {
+              ...section,
+              settings: { ...def.defaultSettings },
+              responsive: {},
+            };
+          }
+          return {
+            ...section,
+            blocks: section.blocks.map((blk) =>
+              blk.id === nodeId ? { ...blk, settings: { ...def.defaultSettings } } : blk,
+            ),
+          };
+        }),
+      }));
+    },
+    [pageBuilderStore],
+  );
+
   const [feedback, setFeedback] = useState<{ type: "success" | "info" | "error"; text: string } | null>(null);
   const [aiDesigning, setAiDesigning] = useState(false);
   const [aiDesignGoal, setAiDesignGoal] = useState("");
@@ -119,7 +239,6 @@ export default function ProductPageDesigner() {
   const [demoDeliveryType, setDemoDeliveryType] = useState<"home" | "desk">("home");
   const [demoOrderSubmitted, setDemoOrderSubmitted] = useState<boolean>(false);
 
-  // Load products on mount
   useEffect(() => {
     productsRepo
       .getProducts()
@@ -150,17 +269,16 @@ export default function ProductPageDesigner() {
     };
   }, []);
 
-  // Load layout config when selected product changes
+  // Load layout config & v4 pageSchema when selected product changes
   useEffect(() => {
-    if (selectedProductId.startsWith("prod_pack_")) return; // legacy mock id: wait for real products
-    void layoutRepo
-      .getLayoutConfig(selectedProductId)
-      .then((cfg) => {
+    if (selectedProductId.startsWith("prod_pack_")) return;
+    void Promise.all([layoutRepo.getLayoutConfig(selectedProductId), layoutRepo.getPageSchema(selectedProductId)])
+      .then(([cfg, schema]) => {
         setSavedConfig(cfg);
-        setCurrentConfig(JSON.parse(JSON.stringify(cfg)));
-        configRef.current = cfg;
-        configHistory.syncCurrent(cfg);
-        configHistory.clear();
+        const clonedCfg = JSON.parse(JSON.stringify(cfg)) as ProductPageLayoutConfig;
+        setCurrentConfig(clonedCfg);
+        configRef.current = clonedCfg;
+        pageBuilderStore.getState().initDocument(schema, { markSaved: true });
       })
       .catch(() => undefined);
     if (selectedProductId && selectedProductId !== "global_default") {
@@ -176,65 +294,79 @@ export default function ProductPageDesigner() {
         setCurrentPage(p);
       })
       .catch(() => undefined);
-  }, [layoutRepo, storePagesRepo, selectedProductId, configHistory.syncCurrent, configHistory.clear]);
+  }, [layoutRepo, storePagesRepo, selectedProductId, pageBuilderStore]);
 
   const selectedProduct = useMemo(() => {
     return products.find((p) => p.id === selectedProductId) || products[0] || null;
   }, [products, selectedProductId]);
 
+  const dataContextValue = useMemo<DataContextValue>(
+    () => ({
+      product: useMockPreview ? MOCK_PREVIEW_PRODUCT : selectedProduct,
+      collection: {
+        id: selectedProduct?.categoryId ?? "all",
+        name: selectedProduct?.categoryName ?? "تشكيلة المتجر",
+        products,
+      },
+      post: MOCK_PREVIEW_POST,
+      settings: { storeName: "ORVA STORE" },
+      useMockFallback: true,
+    }),
+    [products, selectedProduct, useMockPreview],
+  );
+
   const isDirty = useMemo(() => {
-    return JSON.stringify(currentConfig) !== JSON.stringify(savedConfig);
-  }, [currentConfig, savedConfig]);
+    if (pageSavedSnapshot !== null && JSON.stringify(pagePresent) !== JSON.stringify(pageSavedSnapshot)) {
+      return true;
+    }
+    return JSON.stringify(syncedConfig) !== JSON.stringify(savedConfig);
+  }, [pagePresent, pageSavedSnapshot, syncedConfig, savedConfig]);
+
+  useEffect(() => {
+    pageBuilderStore.getState().setViewport(viewport);
+  }, [pageBuilderStore, viewport]);
 
   const codFormConfig = useMemo(
-    () => sanitizeCodFormConfig(currentConfig.codFormConfig, globalCodFormConfig),
-    [currentConfig.codFormConfig, globalCodFormConfig],
+    () => sanitizeCodFormConfig(syncedConfig.codFormConfig, globalCodFormConfig),
+    [syncedConfig.codFormConfig, globalCodFormConfig],
   );
-
-  const renderedSectionOrder = useMemo(
-    () => getRenderedSectionOrder(currentConfig, viewport),
-    [currentConfig, viewport],
-  );
-  const treeSectionOrder = useMemo(() => getTreeSectionOrder(currentConfig, viewport), [currentConfig, viewport]);
-
-  const { selectedSectionId, hoveredSectionId, selectSection, hoverSection, clearSelection, selectAdjacent } =
-    useCanvasInteraction({ sectionOrder: treeSectionOrder, navigationOrder: renderedSectionOrder });
 
   useEffect(() => {
     setDemoDeliveryType(codFormConfig.defaultDeliveryType === "STOP_DESK" ? "desk" : "home");
   }, [codFormConfig.defaultDeliveryType]);
 
-  useEffect(() => {
-    if (selectedSectionId) setRightCollapsed(false);
-  }, [selectedSectionId]);
+  const handleCodFormConfigChange = useCallback(
+    (next: CodFormCustomizationConfig) => {
+      const sanitized = sanitizeCodFormConfig(next);
+      setCurrentConfig((prev) => {
+        const nextCfg = { ...prev, codFormConfig: sanitized };
+        configRef.current = nextCfg;
+        return nextCfg;
+      });
+      pageBuilderStore.getState().updateDocument((doc) => writeSchemaPageStyle(doc, { codFormConfig: sanitized }));
+    },
+    [pageBuilderStore],
+  );
 
-  const handleCodFormConfigChange = (next: CodFormCustomizationConfig) => {
-    handleConfigChange((prev) => ({ ...prev, codFormConfig: sanitizeCodFormConfig(next) }));
-  };
-
-  const handleUseGlobalCodFormConfig = () => {
-    handleConfigChange((prev) => {
-      const next = { ...prev };
-      delete next.codFormConfig;
-      return next;
-    });
-  };
-
-  // ── Actions: Layout Modifications ─────────────────────────────────────────
-
-  const handleToggleDesktopMode = (mode: DesktopLayoutMode) => {
-    handleConfigChange((prev) => ({ ...prev, desktopLayoutMode: mode }));
-  };
+  const isAllProducts = selectedProductId === "global_default";
 
   const handleSaveDraft = async () => {
     setSaving(true);
     try {
-      const saved = await layoutRepo.saveLayoutConfig(currentConfig);
+      const schemaToSave: PageSchema = {
+        ...pagePresent,
+        status: "draft",
+      };
+      const configToSave = syncSchemaToLegacyConfig(schemaToSave, currentConfig);
+      const [saved, savedSchema] = await Promise.all([
+        layoutRepo.saveLayoutConfig(configToSave),
+        layoutRepo.savePageSchemaDraft(schemaToSave),
+      ]);
       setSavedConfig(saved);
-      setCurrentConfig(JSON.parse(JSON.stringify(saved)));
-      configRef.current = saved;
-      configHistory.syncCurrent(saved);
-      configHistory.clear();
+      const cloned = JSON.parse(JSON.stringify(saved)) as ProductPageLayoutConfig;
+      setCurrentConfig(cloned);
+      configRef.current = cloned;
+      pageBuilderStore.getState().markSaved(savedSchema);
       setFeedback({
         type: "success",
         text: isAllProducts
@@ -248,18 +380,24 @@ export default function ProductPageDesigner() {
     }
   };
 
-  const isAllProducts = selectedProductId === "global_default";
-
   const handlePublishFromDesigner = async () => {
+    const schemaToPublish: PageSchema = {
+      ...pagePresent,
+      status: "published",
+    };
+    const configToPublish = syncSchemaToLegacyConfig(schemaToPublish, currentConfig);
     if (isAllProducts) {
       setPublishing(true);
       try {
-        const saved = await layoutRepo.publishLayoutConfig(currentConfig);
+        const [saved, publishedSchema] = await Promise.all([
+          layoutRepo.publishLayoutConfig(configToPublish),
+          layoutRepo.publishPageSchema(schemaToPublish),
+        ]);
         setSavedConfig(saved);
-        setCurrentConfig(JSON.parse(JSON.stringify(saved)));
-        configRef.current = saved;
-        configHistory.syncCurrent(saved);
-        configHistory.clear();
+        const cloned = JSON.parse(JSON.stringify(saved)) as ProductPageLayoutConfig;
+        setCurrentConfig(cloned);
+        configRef.current = cloned;
+        pageBuilderStore.getState().markPublished(publishedSchema);
         await orvaFetch("/api/store-publish", { method: "POST", credentials: "same-origin" }).catch(() => undefined);
         setFeedback({
           type: "success",
@@ -275,12 +413,15 @@ export default function ProductPageDesigner() {
     if (!currentPage) return;
     setPublishing(true);
     try {
-      const saved = await layoutRepo.publishLayoutConfig(currentConfig);
+      const [saved, publishedSchema] = await Promise.all([
+        layoutRepo.publishLayoutConfig(configToPublish),
+        layoutRepo.publishPageSchema(schemaToPublish),
+      ]);
       setSavedConfig(saved);
-      setCurrentConfig(JSON.parse(JSON.stringify(saved)));
-      configRef.current = saved;
-      configHistory.syncCurrent(saved);
-      configHistory.clear();
+      const cloned = JSON.parse(JSON.stringify(saved)) as ProductPageLayoutConfig;
+      setCurrentConfig(cloned);
+      configRef.current = cloned;
+      pageBuilderStore.getState().markPublished(publishedSchema);
 
       const published = await storePagesRepo.publishPage(currentPage.pageId);
       setCurrentPage(published);
@@ -299,20 +440,24 @@ export default function ProductPageDesigner() {
   };
 
   const handleResetDraft = () => {
-    setCurrentConfig(JSON.parse(JSON.stringify(savedConfig)));
-    configRef.current = savedConfig;
-    configHistory.syncCurrent(savedConfig);
-    configHistory.clear();
+    const cloned = JSON.parse(JSON.stringify(savedConfig)) as ProductPageLayoutConfig;
+    setCurrentConfig(cloned);
+    configRef.current = cloned;
+    if (pageSavedSnapshot) {
+      pageBuilderStore.getState().initDocument(pageSavedSnapshot, { markSaved: true });
+    }
     setFeedback({ type: "info", text: "تم التراجع عن التغييرات غير المحفوظة." });
   };
 
   const handleRestoreDefaults = async () => {
     const def = await layoutRepo.restoreDefaultLayout(selectedProductId);
+    const freshSchema = migrateLayoutV3(def);
+    await layoutRepo.publishPageSchema(freshSchema);
     setSavedConfig(def);
-    setCurrentConfig(JSON.parse(JSON.stringify(def)));
-    configRef.current = def;
-    configHistory.syncCurrent(def);
-    configHistory.clear();
+    const cloned = JSON.parse(JSON.stringify(def)) as ProductPageLayoutConfig;
+    setCurrentConfig(cloned);
+    configRef.current = cloned;
+    pageBuilderStore.getState().initDocument(freshSchema, { markSaved: true });
     setFeedback({
       type: "success",
       text: "تمت استعادة التخطيط الأصلي الموصى به للمتجر.",
@@ -334,7 +479,7 @@ export default function ProductPageDesigner() {
           originalPriceDzd: selectedProduct?.originalPrice,
           highlights: selectedProduct?.highlights,
           freeShippingBadge: formatShippingBadgeAr(selectedProduct?.shippingPolicy),
-          templateStyle: currentConfig.templateStyle ?? "cod_landing",
+          templateStyle,
           goal: aiDesignGoal.trim() || "رفع نسبة التحويل والطلبيات اليومية مع الدفع عند الاستلام",
         }),
       });
@@ -399,51 +544,125 @@ export default function ProductPageDesigner() {
     }, 6000);
   };
 
+  const selectAdjacentSection = useCallback(
+    (direction: "next" | "previous") => {
+      const list =
+        viewport === "mobile" &&
+        Array.isArray(pagePresent.mobileSectionOrder) &&
+        pagePresent.mobileSectionOrder.length > 0
+          ? pagePresent.mobileSectionOrder
+          : pagePresent.sections.map((s) => s.id);
+      if (list.length === 0) return;
+
+      const currentSecId = selectedAstNode?.section.id ?? pageSelectedId;
+      const idx = currentSecId ? list.indexOf(currentSecId) : -1;
+      let targetIdx = 0;
+      if (idx === -1) {
+        targetIdx = direction === "next" ? 0 : list.length - 1;
+      } else {
+        targetIdx = direction === "next" ? Math.min(list.length - 1, idx + 1) : Math.max(0, idx - 1);
+      }
+      const nextId = list[targetIdx];
+      if (nextId) {
+        pageBuilderStore.getState().selectNode(nextId);
+        setRightCollapsed(false);
+      }
+    },
+    [pageBuilderStore, pagePresent.mobileSectionOrder, pagePresent.sections, pageSelectedId, selectedAstNode, viewport],
+  );
+
   useDesignerShortcuts({
     onSave: isDirty ? () => void handleSaveDraft() : undefined,
     onPublish: publishing ? undefined : () => void handlePublishFromDesigner(),
-    onUndo: configHistory.canUndo ? handleUndo : undefined,
-    onRedo: configHistory.canRedo ? handleRedo : undefined,
-    onEscape: clearSelection,
-    onSelectAdjacent: selectAdjacent,
+    onUndo: pagePastCount > 0 ? handleUndo : undefined,
+    onRedo: pageFutureCount > 0 ? handleRedo : undefined,
+    onDelete: pageSelectedId ? () => pageBuilderStore.getState().deleteNode(pageSelectedId) : undefined,
+    onDuplicate: pageSelectedId ? () => pageBuilderStore.getState().duplicateNode(pageSelectedId) : undefined,
+    onEscape: () => {
+      pageBuilderStore.getState().selectNode(null);
+    },
+    onSelectAdjacent: selectAdjacentSection,
   });
 
   useAutoSave(isDirty, saving, () => void handleSaveDraft());
+
+  const activeSectionOrder =
+    viewport === "mobile" && Array.isArray(pagePresent.mobileSectionOrder) && pagePresent.mobileSectionOrder.length > 0
+      ? pagePresent.mobileSectionOrder
+      : pagePresent.sections.map((s) => s.id);
+  const selectedSectionIndex =
+    selectedAstNode?.kind === "section" ? activeSectionOrder.indexOf(selectedAstNode.section.id) : -1;
+  const canReorderActiveViewport = !(viewport === "desktop" && desktopLayoutMode === "split");
 
   const renderSidebarSection = (sectionId: SidebarSectionId) => {
     switch (sectionId) {
       case "layout":
         return (
-          <div className="space-y-2">
+          <div className="space-y-3">
             <div>
-              <div className="text-xs font-bold text-foreground">تخطيط المعرض ونموذج الطلب على الحاسوب</div>
-              <div className="text-[11px] text-muted-foreground">عرض النموذج بجانب الصور أم أسفلها</div>
+              <div className="font-bold text-foreground text-xs">أسلوب الصفحة</div>
+              <div className="text-[11px] text-muted-foreground">اختر طابع التصميم بين صفحة هبوط COD والمتجر</div>
+              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handlePageStyleChange({ templateStyle: "cod_landing" })}
+                  className={cn(
+                    "flex flex-col items-center gap-1 rounded-lg border-2 px-2 py-2 font-medium text-[11px] transition-all",
+                    templateStyle === "cod_landing"
+                      ? "border-primary bg-primary/5 text-primary"
+                      : "border-border bg-background text-muted-foreground hover:border-muted-foreground/50",
+                  )}
+                >
+                  <span>🎯</span>
+                  <span>صفحة هبوط COD</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePageStyleChange({ templateStyle: "storefront_classic" })}
+                  className={cn(
+                    "flex flex-col items-center gap-1 rounded-lg border-2 px-2 py-2 font-medium text-[11px] transition-all",
+                    templateStyle === "storefront_classic"
+                      ? "border-primary bg-primary/5 text-primary"
+                      : "border-border bg-background text-muted-foreground hover:border-muted-foreground/50",
+                  )}
+                >
+                  <span>🏪</span>
+                  <span>المتجر الكلاسيكي</span>
+                </button>
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => handleToggleDesktopMode("split")}
-                className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded border text-xs font-medium transition-colors ${
-                  currentConfig.desktopLayoutMode === "split"
-                    ? "bg-primary text-primary-foreground border-primary"
-                    : "bg-background text-muted-foreground hover:bg-muted"
-                }`}
-              >
-                <Columns className="h-3.5 w-3.5" />
-                قسمان متجاوران
-              </button>
-              <button
-                type="button"
-                onClick={() => handleToggleDesktopMode("stacked")}
-                className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded border text-xs font-medium transition-colors ${
-                  currentConfig.desktopLayoutMode === "stacked"
-                    ? "bg-primary text-primary-foreground border-primary"
-                    : "bg-background text-muted-foreground hover:bg-muted"
-                }`}
-              >
-                <Layers className="h-3.5 w-3.5" />
-                تتالي رأسي
-              </button>
+
+            <div className="border-t pt-2.5">
+              <div className="font-bold text-foreground text-xs">تخطيط المعرض ونموذج الطلب على الحاسوب</div>
+              <div className="text-[11px] text-muted-foreground">عرض النموذج بجانب الصور أم أسفلها</div>
+              <div className="grid grid-cols-2 gap-2 pt-1.5">
+                <button
+                  type="button"
+                  onClick={() => handlePageStyleChange({ desktopLayoutMode: "split" })}
+                  className={cn(
+                    "flex items-center justify-center gap-1.5 rounded border px-2 py-1.5 font-medium text-xs transition-colors",
+                    desktopLayoutMode === "split"
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "bg-background text-muted-foreground hover:bg-muted",
+                  )}
+                >
+                  <Columns className="h-3.5 w-3.5" />
+                  قسمان متجاوران
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePageStyleChange({ desktopLayoutMode: "stacked" })}
+                  className={cn(
+                    "flex items-center justify-center gap-1.5 rounded border px-2 py-1.5 font-medium text-xs transition-colors",
+                    desktopLayoutMode === "stacked"
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "bg-background text-muted-foreground hover:bg-muted",
+                  )}
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  تتالي رأسي
+                </button>
+              </div>
             </div>
           </div>
         );
@@ -466,7 +685,7 @@ export default function ProductPageDesigner() {
                 size="sm"
                 onClick={() => void handleAiDesignPage()}
                 disabled={aiDesigning}
-                className="h-8 gap-1.5 text-xs font-bold w-full"
+                className="h-8 w-full gap-1.5 font-bold text-xs"
               >
                 {aiDesigning ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
                 <span>{aiDesigning ? "جاري التصميم..." : "تصميم الصفحة تلقائياً"}</span>
@@ -477,7 +696,7 @@ export default function ProductPageDesigner() {
 
       case "content":
         return (
-          <LandingContentBuilderCard config={currentConfig} onChange={handleConfigChange} product={selectedProduct} />
+          <LandingContentBuilderCard config={syncedConfig} onChange={handleConfigChange} product={selectedProduct} />
         );
 
       default:
@@ -485,22 +704,19 @@ export default function ProductPageDesigner() {
     }
   };
 
+  let feedbackAlertClass = "border-destructive/40 bg-destructive/10 text-destructive";
+  if (feedback?.type === "success") {
+    feedbackAlertClass = "border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300";
+  } else if (feedback?.type === "info") {
+    feedbackAlertClass = "border-blue-500/40 bg-blue-500/10 text-blue-800 dark:text-blue-300";
+  }
+
   return (
     <>
-      {/* Feedback Toast */}
       {feedback && (
-        <Alert
-          className={cn(
-            "mb-3",
-            feedback.type === "success"
-              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
-              : feedback.type === "info"
-                ? "border-blue-500/40 bg-blue-500/10 text-blue-800 dark:text-blue-300"
-                : "border-destructive/40 bg-destructive/10 text-destructive",
-          )}
-        >
+        <Alert className={cn("mb-3", feedbackAlertClass)}>
           <Info className="h-4 w-4" />
-          <AlertTitle className="text-xs font-bold">إشعار النظام</AlertTitle>
+          <AlertTitle className="font-bold text-xs">إشعار النظام</AlertTitle>
           <AlertDescription className="text-xs">{feedback.text}</AlertDescription>
         </Alert>
       )}
@@ -513,8 +729,8 @@ export default function ProductPageDesigner() {
           viewport,
           onViewportChange: setViewport,
           isDirty,
-          canUndo: configHistory.canUndo,
-          canRedo: configHistory.canRedo,
+          canUndo: pagePastCount > 0,
+          canRedo: pageFutureCount > 0,
           onUndo: handleUndo,
           onRedo: handleRedo,
           onSave: handleSaveDraft,
@@ -531,26 +747,51 @@ export default function ProductPageDesigner() {
         }}
         sidebarContent={
           <div className="space-y-2">
-            <LayerTree
-              config={currentConfig}
-              codFormConfig={codFormConfig}
+            <LayerTreeV2
+              doc={pagePresent}
               viewport={viewport}
-              selectedSectionId={selectedSectionId}
-              hoveredSectionId={hoveredSectionId}
-              onSelectSection={selectSection}
-              onHoverSection={hoverSection}
-              onChange={handleConfigChange}
+              selectedId={pageSelectedId}
+              hoveredId={pageHoveredId}
+              desktopLayoutMode={desktopLayoutMode}
+              codFormConfig={codFormConfig}
+              onSelect={(nodeId) => {
+                pageBuilderStore.getState().selectNode(nodeId);
+                setRightCollapsed(false);
+              }}
+              onHover={(nodeId) => pageBuilderStore.getState().hoverNode(nodeId)}
+              onReorderSections={(fromIndex, toIndex) =>
+                pageBuilderStore.getState().reorderSections(fromIndex, toIndex, viewport)
+              }
+              onToggleVisibility={(secId) => pageBuilderStore.getState().toggleSectionVisibility(secId)}
+              onToggleLock={(secId) => pageBuilderStore.getState().toggleSectionLock(secId)}
+              onDuplicate={(nodeId) => pageBuilderStore.getState().duplicateNode(nodeId)}
+              onDelete={(nodeId) => pageBuilderStore.getState().deleteNode(nodeId)}
+              onAddBlock={(secId, blockType) => {
+                const node = defaultRegistry.createNode(blockType);
+                if ("visible" in node) return;
+                pageBuilderStore.getState().addBlock(secId, node);
+                pageBuilderStore.getState().selectNode(node.id);
+                setRightCollapsed(false);
+              }}
+              onReorderBlocks={(secId, fromIndex, toIndex) =>
+                pageBuilderStore.getState().reorderBlocks(secId, fromIndex, toIndex)
+              }
+              onToggleSectionSetting={(secId, key, next) =>
+                pageBuilderStore.getState().setNodeSetting(secId, key, next, "desktop")
+              }
               onCodFormChange={handleCodFormConfigChange}
+              onOpenLibrary={() => setLibraryOpen(true)}
             />
+
             {SIDEBAR_SECTIONS.map((section) => {
               const isActive = activeSidebarSection === section.id;
               return (
-                <div key={section.id} className="border rounded-xl overflow-hidden shadow-sm bg-card">
+                <div key={section.id} className="overflow-hidden rounded-xl border bg-card shadow-sm">
                   <button
                     type="button"
                     onClick={() => setActiveSidebarSection(isActive ? null : section.id)}
                     className={cn(
-                      "w-full flex items-center justify-between gap-2 px-3 py-2.5 text-xs font-semibold transition-colors",
+                      "flex w-full items-center justify-between gap-2 px-3 py-2.5 font-semibold text-xs transition-colors",
                       isActive ? "bg-primary/5 text-primary" : "text-foreground hover:bg-muted/40",
                     )}
                   >
@@ -580,12 +821,35 @@ export default function ProductPageDesigner() {
         onToggleRight={() => setRightCollapsed((v) => !v)}
         inspectorContent={
           <InspectorPanel
-            sectionId={selectedSectionId}
-            config={currentConfig}
+            selectedAstNode={selectedAstNode}
+            sectionIndex={selectedSectionIndex}
+            sectionCount={activeSectionOrder.length}
+            canReorderActiveViewport={canReorderActiveViewport}
+            config={syncedConfig}
             viewport={viewport}
+            products={products}
             codFormConfig={codFormConfig}
-            onChange={handleConfigChange}
+            themeOverrides={pagePresent.themeOverrides}
+            templateStyle={templateStyle}
+            desktopLayoutMode={desktopLayoutMode}
+            promoCountdownTextAr={promoCountdownTextAr}
             onCodFormChange={handleCodFormConfigChange}
+            onAstSettingChange={handleAstSettingChange}
+            onAstBindingChange={handleAstBindingChange}
+            onAstResetOverride={handleAstResetOverride}
+            onThemeChange={handleThemeChange}
+            onResetTheme={handleResetTheme}
+            onPageStyleChange={handlePageStyleChange}
+            onSelectNode={(nodeId) => {
+              pageBuilderStore.getState().selectNode(nodeId);
+              if (nodeId) setRightCollapsed(false);
+            }}
+            onMoveSection={(secId, delta) => pageBuilderStore.getState().moveSectionByDelta(secId, delta, viewport)}
+            onToggleSectionVisibility={(secId) => pageBuilderStore.getState().toggleSectionVisibility(secId)}
+            onToggleSectionLock={(secId) => pageBuilderStore.getState().toggleSectionLock(secId)}
+            onDuplicateNode={(nodeId) => pageBuilderStore.getState().duplicateNode(nodeId)}
+            onDeleteNode={(nodeId) => pageBuilderStore.getState().deleteNode(nodeId)}
+            onResetNodeSettings={handleResetNodeSettings}
             onOpenContentBuilder={() => {
               setLeftCollapsed(false);
               setActiveSidebarSection("content");
@@ -593,31 +857,95 @@ export default function ProductPageDesigner() {
           />
         }
       >
-        <CanvasContainer
-          viewport={viewport}
-          config={currentConfig}
-          product={selectedProduct}
-          products={products}
-          codFormConfig={codFormConfig}
-          demoForm={{
-            name: demoCustomerName,
-            setName: setDemoCustomerName,
-            phone: demoPhone,
-            setPhone: setDemoPhone,
-            wilaya: demoWilaya,
-            setWilaya: setDemoWilaya,
-            delivery: demoDeliveryType,
-            setDelivery: setDemoDeliveryType,
-            onSubmit: handleDemoSubmit,
-          }}
-          demoOrderSubmitted={demoOrderSubmitted}
-          onSelectProduct={setSelectedProductId}
-          selectedSectionId={selectedSectionId}
-          hoveredSectionId={hoveredSectionId}
-          onSelectSection={selectSection}
-          onHoverSection={hoverSection}
-        />
+        <div className="mb-2 flex items-center justify-end gap-1.5">
+          <button
+            type="button"
+            onClick={() => setLibraryOpen(true)}
+            className="inline-flex items-center gap-1 rounded-md border border-dashed bg-background px-2.5 py-1 font-medium text-[11px] text-primary hover:bg-primary/5"
+          >
+            <Plus className="size-3" />
+            <span>إضافة قسم / مكوّن</span>
+          </button>
+        </div>
+
+        <ThemeProvider themeOverrides={pagePresent.themeOverrides}>
+          <DataContextProvider value={dataContextValue}>
+            <CanvasV2
+              doc={pagePresent}
+              viewport={viewport}
+              selectedId={pageSelectedId}
+              hoveredId={pageHoveredId}
+              product={selectedProduct}
+              products={products}
+              config={syncedConfig}
+              codFormConfig={codFormConfig}
+              templateStyle={templateStyle}
+              desktopLayoutMode={desktopLayoutMode}
+              demoForm={{
+                name: demoCustomerName,
+                setName: setDemoCustomerName,
+                phone: demoPhone,
+                setPhone: setDemoPhone,
+                wilaya: demoWilaya,
+                setWilaya: setDemoWilaya,
+                delivery: demoDeliveryType,
+                setDelivery: setDemoDeliveryType,
+                onSubmit: handleDemoSubmit,
+              }}
+              demoOrderSubmitted={demoOrderSubmitted}
+              onSelectProduct={setSelectedProductId}
+              onSelect={(nodeId) => {
+                pageBuilderStore.getState().selectNode(nodeId);
+                if (nodeId) setRightCollapsed(false);
+              }}
+              onHover={(nodeId) => pageBuilderStore.getState().hoverNode(nodeId)}
+              onInlineEdit={(nodeId, key, val) => handleAstSettingChange(nodeId, key, val)}
+              onMoveSection={(secId, delta) => pageBuilderStore.getState().moveSectionByDelta(secId, delta, viewport)}
+              onDuplicate={(nodeId) => pageBuilderStore.getState().duplicateNode(nodeId)}
+              onToggleLock={(secId) => pageBuilderStore.getState().toggleSectionLock(secId)}
+              onDelete={(nodeId) => pageBuilderStore.getState().deleteNode(nodeId)}
+              onOpenLibrary={() => setLibraryOpen(true)}
+              useMockPreview={useMockPreview}
+              onToggleMockPreview={setUseMockPreview}
+            />
+          </DataContextProvider>
+        </ThemeProvider>
       </DesignerShell>
+
+      <SectionLibraryModal
+        open={libraryOpen}
+        onOpenChange={setLibraryOpen}
+        onSelectSection={(type, presetSettings?: Settings) => {
+          const node = defaultRegistry.createNode(type, presetSettings);
+          const state = pageBuilderStore.getState();
+          if ("visible" in node) {
+            state.addSection(node);
+          } else {
+            const selectedFound = state.selectedId ? findNodeById(state.present, state.selectedId) : null;
+            const targetDef = selectedFound ? defaultRegistry.get(selectedFound.section.type) : undefined;
+            const acceptsHere = Boolean(
+              selectedFound &&
+                !selectedFound.section.locked &&
+                targetDef?.acceptsBlocks?.includes(node.type) &&
+                (selectedFound.section.maxBlocks === undefined ||
+                  selectedFound.section.blocks.length < selectedFound.section.maxBlocks),
+            );
+            if (acceptsHere && selectedFound) {
+              state.addBlock(selectedFound.section.id, node);
+              state.selectNode(node.id);
+            } else {
+              const wrapper = defaultRegistry.createNode("promoBanner", { heading: "" });
+              if ("visible" in wrapper) {
+                wrapper.label = defaultRegistry.get(node.type)?.name ?? node.type;
+                wrapper.blocks = [node];
+                state.addSection(wrapper);
+                state.selectNode(node.id);
+              }
+            }
+          }
+          setRightCollapsed(false);
+        }}
+      />
     </>
   );
 }

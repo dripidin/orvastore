@@ -4,8 +4,10 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 
 import Link from "next/link";
 
-import { CheckCircle2, Home, ShieldCheck, Star, Truck } from "lucide-react";
+import { Check, CheckCircle2, Gift, Home, ShieldCheck, Star, Truck } from "lucide-react";
 
+import { SectionDivider } from "@/components/page-builder/section-divider";
+import { ThemeProvider } from "@/components/page-builder/theme-provider";
 import { EmbeddedCodOrderForm } from "@/components/storefront/checkout/embedded-cod-order-form";
 import { OrderFormStyleProvider } from "@/components/storefront/checkout/order-form-style";
 import { CustomSpecsSection } from "@/components/storefront/pack/custom-specs-section";
@@ -32,6 +34,16 @@ import {
   type ProductVariantOffer,
 } from "@/lib/delivery/shipping-policy";
 import {
+  type BlockNode,
+  computeNodeStyleCss,
+  computePriceSummary,
+  type DataContextValue,
+  evaluateDisplayCondition,
+  type PageSchema,
+  resolveSectionDividers,
+  resolveTransitionClassName,
+} from "@/lib/page-builder";
+import {
   createDefaultLayoutConfig,
   getSectionStyleCss,
   type ProductPageLayoutConfig,
@@ -44,6 +56,7 @@ import {
   type StoreThemeTemplateId,
   sanitizeCodFormConfig,
 } from "@/lib/settings/storefront-theme";
+import { cn } from "@/lib/utils";
 
 export interface DynamicPackLayoutProps {
   /** Catalog id sent with the order (slug uppercased, e.g. PACK1). */
@@ -52,6 +65,8 @@ export interface DynamicPackLayoutProps {
   pack: StorefrontPack;
   /** Live section layout published from the dashboard designer. */
   layout?: ProductPageLayoutConfig | null;
+  /** Published v4 JSON AST schema when customized in Studio. */
+  pageSchema?: PageSchema | null;
   /** Product recommended at the bottom of the page. */
   related?: StorefrontPack | null;
   /** Admin switch: show the "temporarily out of stock" notice. */
@@ -78,6 +93,7 @@ export function DynamicPackLayout({
   packId,
   pack,
   layout,
+  pageSchema = null,
   related = null,
   showOutOfStock = false,
   shippingPolicy,
@@ -141,7 +157,156 @@ export function DynamicPackLayout({
     });
   }, [packId, pack.nameAr, pack.priceDzd]);
 
-  const sectionStyle = (sectionId: ProductPageSectionId) => getSectionStyleCss(layoutConfig.sectionStyles?.[sectionId]);
+  const sectionStyle = (sectionId: ProductPageSectionId) => {
+    const legacyCss = getSectionStyleCss(layoutConfig.sectionStyles?.[sectionId]);
+    const astSec = pageSchema?.sections.find((s) => s.type === sectionId || s.id === `sec_${sectionId}`);
+    if (!astSec) return legacyCss;
+    return { ...legacyCss, ...computeNodeStyleCss(astSec.settings) };
+  };
+
+  const liveDataCtx = useMemo<DataContextValue>(
+    () => ({
+      product: {
+        id: packId,
+        title: pack.nameAr,
+        subtitle: pack.subtitleAr,
+        description: pack.descriptionAr,
+        sellingPrice: activePriceDzd,
+        originalPrice: activeOrigPriceDzd,
+        showOutOfStock,
+        shippingPolicy,
+        variants,
+      },
+      collection: null,
+      post: null,
+      settings: {},
+      useMockFallback: false,
+    }),
+    [
+      packId,
+      pack.nameAr,
+      pack.subtitleAr,
+      pack.descriptionAr,
+      activePriceDzd,
+      activeOrigPriceDzd,
+      showOutOfStock,
+      shippingPolicy,
+      variants,
+    ],
+  );
+
+  const renderAstMicroBlock = (block: BlockNode) => {
+    const cond = evaluateDisplayCondition(block.settings, "desktop", liveDataCtx);
+    const rule = block.settings["visibility.condition"];
+    if (!cond.visible && rule !== "desktop_only" && rule !== "mobile_only") {
+      return null;
+    }
+    let deviceClass = "";
+    if (rule === "desktop_only") deviceClass = "hidden lg:block";
+    else if (rule === "mobile_only") deviceClass = "lg:hidden";
+
+    const blkCss = computeNodeStyleCss(block.settings);
+    const transitionCls = resolveTransitionClassName(block.settings);
+
+    if (block.type === "free_shipping_notice") {
+      const iconName = block.settings.icon;
+      let iconNode = <Truck className="size-4 shrink-0" aria-hidden="true" />;
+      if (iconName === "ShieldCheck") iconNode = <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />;
+      else if (iconName === "Gift") iconNode = <Gift className="size-4 shrink-0" aria-hidden="true" />;
+      else if (iconName === "Check") iconNode = <Check className="size-4 shrink-0" aria-hidden="true" />;
+
+      return (
+        <div key={block.id} style={blkCss} className={cn("p-3", deviceClass, transitionCls)}>
+          <div className="flex items-start gap-2.5">
+            <span className="mt-0.5">{iconNode}</span>
+            <div className="space-y-0.5">
+              <div className="font-bold text-sm">{String(block.settings.text ?? "توصيل مجاني لجميع الولايات")}</div>
+              {typeof block.settings.subtext === "string" && block.settings.subtext.trim().length > 0 && (
+                <div className="text-xs opacity-80">{block.settings.subtext}</div>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (block.type === "price_display") {
+      const summary = computePriceSummary(block.settings, liveDataCtx);
+      return (
+        <div key={block.id} style={blkCss} className={cn("p-3", deviceClass, transitionCls)}>
+          <div className="flex flex-wrap items-baseline gap-2.5">
+            <span
+              className="font-black font-mono leading-none tabular-nums"
+              style={{
+                fontSize: typeof block.settings.fontSize === "number" ? `${block.settings.fontSize}px` : "24px",
+                color: summary.priceNowColor,
+              }}
+            >
+              {summary.sellingPrice} {summary.currencySymbol}
+            </span>
+            {summary.showPriceBefore && summary.originalPrice !== null && (
+              <span className="font-mono text-sm line-through" style={{ color: summary.priceBeforeColor }}>
+                {summary.priceBeforeLabel} {summary.originalPrice} {summary.currencySymbol}
+              </span>
+            )}
+            {summary.showSavingsBadge && summary.hasDiscount && (
+              <span className="rounded-full bg-rose-100 px-2.5 py-0.5 font-bold text-xs text-rose-700">
+                وفر {summary.savingsPercent}%
+              </span>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    if (block.type === "text") {
+      return (
+        <div
+          key={block.id}
+          style={{
+            ...blkCss,
+            fontSize: typeof block.settings.fontSize === "number" ? `${block.settings.fontSize}px` : undefined,
+          }}
+          className={cn("p-3 leading-relaxed", deviceClass, transitionCls)}
+        >
+          {String(block.settings.content ?? "")}
+        </div>
+      );
+    }
+
+    return null;
+  };
+
+  const wrapSectionContent = (sectionId: ProductPageSectionId, content: React.ReactNode) => {
+    if (!content) return null;
+    const astSec = pageSchema?.sections.find((s) => s.type === sectionId || s.id === `sec_${sectionId}`);
+    if (!astSec) return content;
+
+    const rule = astSec.settings["visibility.condition"];
+    const cond = evaluateDisplayCondition(astSec.settings, "desktop", liveDataCtx);
+    if (!cond.visible && rule !== "desktop_only" && rule !== "mobile_only") {
+      return null;
+    }
+
+    let deviceClass = "";
+    if (rule === "desktop_only") deviceClass = "hidden lg:block";
+    else if (rule === "mobile_only") deviceClass = "lg:hidden";
+
+    const dividers = resolveSectionDividers(astSec.settings);
+    const transitionCls = resolveTransitionClassName(astSec.settings);
+    const customBlocks = astSec.blocks.filter(
+      (b) => b.type === "free_shipping_notice" || b.type === "price_display" || b.type === "text",
+    );
+
+    return (
+      <div className={cn(deviceClass, transitionCls)}>
+        <SectionDivider spec={dividers.top} position="top" />
+        {content}
+        {customBlocks.length > 0 && <div className="mt-3 space-y-2.5">{customBlocks.map(renderAstMicroBlock)}</div>}
+        <SectionDivider spec={dividers.bottom} position="bottom" />
+      </div>
+    );
+  };
 
   // Section visibility predicate
   const isSectionVisible = (sectionId: ProductPageSectionId): boolean => {
@@ -191,17 +356,41 @@ export function DynamicPackLayout({
     </nav>
   );
 
-  const renderGallery = () => (
-    <MediaGalleryLightbox
-      heroImage={pack.heroImage}
-      allProductsImage={pack.allProductsImage}
-      extraImages={extraImages}
-      packName={pack.nameAr}
-      enableLightbox={spreeTheme?.enableGalleryLightbox ?? true}
-      aspectRatio={isSpreeVisual ? "square" : "4/3"}
-      studioBackground={layoutConfig.galleryStudioBackground ?? "default"}
-    />
-  );
+  const renderGallery = () => {
+    const galleryAst = pageSchema?.sections.find((s) => s.type === "gallery" || s.id === "sec_gallery");
+    const gs = galleryAst?.settings ?? {};
+    const dotsEnabled = gs["gallery.dotsEnabled"] === true;
+    const rawDotStyle = gs["gallery.dotStyle"];
+    const dotStyle = rawDotStyle === "pills" || rawDotStyle === "bars" ? rawDotStyle : "dots";
+    const dotPosition = gs["gallery.dotPosition"] === "below_stage" ? "below_stage" : "overlay_bottom";
+    const dotActiveColor =
+      typeof gs["gallery.dotActiveColor"] === "string" && gs["gallery.dotActiveColor"].trim()
+        ? gs["gallery.dotActiveColor"].trim()
+        : "#d97706";
+    const dotInactiveColor =
+      typeof gs["gallery.dotInactiveColor"] === "string" && gs["gallery.dotInactiveColor"].trim()
+        ? gs["gallery.dotInactiveColor"].trim()
+        : "#cbd5e1";
+    const showThumbnails = gs["gallery.showThumbnails"] !== false;
+
+    return (
+      <MediaGalleryLightbox
+        heroImage={pack.heroImage}
+        allProductsImage={pack.allProductsImage}
+        extraImages={extraImages}
+        packName={pack.nameAr}
+        enableLightbox={spreeTheme?.enableGalleryLightbox ?? true}
+        aspectRatio={isSpreeVisual ? "square" : "4/3"}
+        studioBackground={layoutConfig.galleryStudioBackground ?? "default"}
+        dotsEnabled={dotsEnabled}
+        dotStyle={dotStyle}
+        dotPosition={dotPosition}
+        dotActiveColor={dotActiveColor}
+        dotInactiveColor={dotInactiveColor}
+        showThumbnails={showThumbnails}
+      />
+    );
+  };
 
   const renderDescriptionCard = () => (
     <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-sm space-y-4 text-right">
@@ -428,29 +617,45 @@ export function DynamicPackLayout({
 
     switch (sectionId) {
       case "gallery":
-        return <React.Fragment key="gallery">{renderGallery()}</React.Fragment>;
+        return <React.Fragment key="gallery">{wrapSectionContent("gallery", renderGallery())}</React.Fragment>;
       case "title":
-        return monochrome ? null : <React.Fragment key="title">{renderTitleCard()}</React.Fragment>;
+        return monochrome ? null : (
+          <React.Fragment key="title">{wrapSectionContent("title", renderTitleCard())}</React.Fragment>
+        );
       case "subtitle":
-        return monochrome ? null : <React.Fragment key="subtitle">{renderSubtitleBanner()}</React.Fragment>;
+        return monochrome ? null : (
+          <React.Fragment key="subtitle">{wrapSectionContent("subtitle", renderSubtitleBanner())}</React.Fragment>
+        );
       case "orderForm":
-        return monochrome ? null : <React.Fragment key="orderForm">{renderOrderForm()}</React.Fragment>;
+        return monochrome ? null : (
+          <React.Fragment key="orderForm">{wrapSectionContent("orderForm", renderOrderForm())}</React.Fragment>
+        );
       case "description":
-        return <React.Fragment key="description">{renderDescriptionCard()}</React.Fragment>;
+        return (
+          <React.Fragment key="description">
+            {wrapSectionContent("description", renderDescriptionCard())}
+          </React.Fragment>
+        );
       case "features":
-        return <React.Fragment key="features">{renderFeatures()}</React.Fragment>;
+        return <React.Fragment key="features">{wrapSectionContent("features", renderFeatures())}</React.Fragment>;
       case "specs":
-        return <React.Fragment key="specs">{renderSpecs()}</React.Fragment>;
+        return <React.Fragment key="specs">{wrapSectionContent("specs", renderSpecs())}</React.Fragment>;
       case "promoBanner":
-        return <React.Fragment key="promoBanner">{renderPromoBanner()}</React.Fragment>;
+        return (
+          <React.Fragment key="promoBanner">{wrapSectionContent("promoBanner", renderPromoBanner())}</React.Fragment>
+        );
       case "benefits":
-        return <React.Fragment key="benefits">{renderBenefits()}</React.Fragment>;
+        return <React.Fragment key="benefits">{wrapSectionContent("benefits", renderBenefits())}</React.Fragment>;
       case "reviews":
-        return <React.Fragment key="reviews">{renderReviews()}</React.Fragment>;
+        return <React.Fragment key="reviews">{wrapSectionContent("reviews", renderReviews())}</React.Fragment>;
       case "faq":
-        return <React.Fragment key="faq">{renderFaq()}</React.Fragment>;
+        return <React.Fragment key="faq">{wrapSectionContent("faq", renderFaq())}</React.Fragment>;
       case "relatedProducts":
-        return <React.Fragment key="relatedProducts">{renderRelatedProducts()}</React.Fragment>;
+        return (
+          <React.Fragment key="relatedProducts">
+            {wrapSectionContent("relatedProducts", renderRelatedProducts())}
+          </React.Fragment>
+        );
       default:
         return null;
     }
@@ -466,51 +671,37 @@ export function DynamicPackLayout({
 
   if (!monochrome) {
     return (
-      <OrderFormStyleProvider style="default">
-        <div
-          className="min-h-screen space-y-12 overflow-x-clip bg-slate-50/60 pb-24 text-slate-900 sm:space-y-16"
-          dir="rtl"
-          data-form-style="default"
-        >
-          {isSplitMode ? (
-            <section aria-label={pack.nameAr} className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 sm:pt-8">
-              {renderBreadcrumbs()}
-              <div className="grid grid-cols-1 items-start gap-6 sm:gap-8 lg:grid-cols-12">
-                <div className="min-w-0 space-y-6 lg:col-span-7">
-                  {isSectionVisible("gallery") ? <div style={sectionStyle("gallery")}>{renderGallery()}</div> : null}
-                  {isSectionVisible("title") ? <div style={sectionStyle("title")}>{renderTitleCard()}</div> : null}
-                </div>
-                <div className="min-w-0 lg:sticky lg:top-24 lg:col-span-5 lg:pe-1">
-                  <div style={sectionStyle("orderForm")}>{renderOrderForm()}</div>
-                </div>
-              </div>
-            </section>
-          ) : (
-            <section aria-label={pack.nameAr} className="mx-auto max-w-7xl space-y-8 px-4 pt-6 sm:px-6 sm:pt-8">
-              {renderBreadcrumbs()}
-              {sectionOrder.map((sectionId) => {
-                if (!isSectionVisible(sectionId)) return null;
-                return (
-                  <div key={sectionId} className="w-full" style={sectionStyle(sectionId)}>
-                    {renderSectionById(sectionId)}
+      <ThemeProvider themeOverrides={pageSchema?.themeOverrides}>
+        <OrderFormStyleProvider style="default">
+          <div
+            className="min-h-screen space-y-12 overflow-x-clip bg-slate-50/60 pb-24 text-slate-900 sm:space-y-16"
+            dir="rtl"
+            data-form-style="default"
+            style={{
+              fontFamily: "var(--theme-font-body, inherit)",
+            }}
+          >
+            {isSplitMode ? (
+              <section aria-label={pack.nameAr} className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 sm:pt-8">
+                {renderBreadcrumbs()}
+                <div className="grid grid-cols-1 items-start gap-6 sm:gap-8 lg:grid-cols-12">
+                  <div className="min-w-0 space-y-6 lg:col-span-7">
+                    {isSectionVisible("gallery") ? (
+                      <div style={sectionStyle("gallery")}>{wrapSectionContent("gallery", renderGallery())}</div>
+                    ) : null}
+                    {isSectionVisible("title") ? (
+                      <div style={sectionStyle("title")}>{wrapSectionContent("title", renderTitleCard())}</div>
+                    ) : null}
                   </div>
-                );
-              })}
-            </section>
-          )}
-
-          {isSplitMode ? (
-            <div className="space-y-12 sm:space-y-16">
-              {sectionOrder
-                .filter(
-                  (sectionId) =>
-                    sectionId !== "gallery" &&
-                    sectionId !== "title" &&
-                    sectionId !== "subtitle" &&
-                    sectionId !== "orderForm" &&
-                    sectionId !== "description",
-                )
-                .map((sectionId) => {
+                  <div className="min-w-0 lg:sticky lg:top-24 lg:col-span-5 lg:pe-1">
+                    <div style={sectionStyle("orderForm")}>{wrapSectionContent("orderForm", renderOrderForm())}</div>
+                  </div>
+                </div>
+              </section>
+            ) : (
+              <section aria-label={pack.nameAr} className="mx-auto max-w-7xl space-y-8 px-4 pt-6 sm:px-6 sm:pt-8">
+                {renderBreadcrumbs()}
+                {sectionOrder.map((sectionId) => {
                   if (!isSectionVisible(sectionId)) return null;
                   return (
                     <div key={sectionId} className="w-full" style={sectionStyle(sectionId)}>
@@ -518,89 +709,117 @@ export function DynamicPackLayout({
                     </div>
                   );
                 })}
-              {!sectionOrder.includes("faq") && isSectionVisible("faq") ? <div>{renderFaq()}</div> : null}
-            </div>
-          ) : null}
+              </section>
+            )}
 
-          {!isSplitMode && !sectionOrder.includes("faq") && isSectionVisible("faq") ? <div>{renderFaq()}</div> : null}
+            {isSplitMode ? (
+              <div className="space-y-12 sm:space-y-16">
+                {sectionOrder
+                  .filter(
+                    (sectionId) =>
+                      sectionId !== "gallery" &&
+                      sectionId !== "title" &&
+                      sectionId !== "subtitle" &&
+                      sectionId !== "orderForm" &&
+                      sectionId !== "description",
+                  )
+                  .map((sectionId) => {
+                    if (!isSectionVisible(sectionId)) return null;
+                    return (
+                      <div key={sectionId} className="w-full" style={sectionStyle(sectionId)}>
+                        {renderSectionById(sectionId)}
+                      </div>
+                    );
+                  })}
+                {!sectionOrder.includes("faq") && isSectionVisible("faq") ? <div>{renderFaq()}</div> : null}
+              </div>
+            ) : null}
 
-          {spreeTheme?.showStickyMobileBar !== false ? (
-            <StickyMobileOrderBar
-              priceDzd={activePriceDzd}
-              originalPriceDzd={activeOrigPriceDzd ?? 0}
-              packName={pack.nameAr}
-            />
-          ) : null}
-        </div>
-      </OrderFormStyleProvider>
+            {!isSplitMode && !sectionOrder.includes("faq") && isSectionVisible("faq") ? <div>{renderFaq()}</div> : null}
+
+            {spreeTheme?.showStickyMobileBar !== false ? (
+              <StickyMobileOrderBar
+                priceDzd={activePriceDzd}
+                originalPriceDzd={activeOrigPriceDzd ?? 0}
+                packName={pack.nameAr}
+              />
+            ) : null}
+          </div>
+        </OrderFormStyleProvider>
+      </ThemeProvider>
     );
   }
 
   return (
-    <OrderFormStyleProvider style="monochrome">
-      <div
-        data-form-style="monochrome"
-        className="flex min-h-screen flex-col gap-12 overflow-x-clip bg-slate-50/60 pb-16 text-slate-900 sm:gap-16"
-        dir="rtl"
-      >
-        <section
-          aria-label={pack.nameAr}
-          className="mx-auto flex w-full max-w-xl flex-col gap-5 px-4 pt-6 sm:px-6 sm:pt-8"
+    <ThemeProvider themeOverrides={pageSchema?.themeOverrides}>
+      <OrderFormStyleProvider style="monochrome">
+        <div
+          data-form-style="monochrome"
+          className="flex min-h-screen flex-col gap-12 overflow-x-clip bg-slate-50/60 pb-16 text-slate-900 sm:gap-16"
+          dir="rtl"
+          style={{
+            fontFamily: "var(--theme-font-body, inherit)",
+          }}
         >
-          {renderBreadcrumbs()}
-          <div style={sectionStyle("gallery")}>{renderGallery()}</div>
-          {showPriceNow || showComparePrice ? (
-            <div className="flex flex-wrap items-baseline justify-center gap-3">
-              {showPriceNow ? (
-                <span className="font-mono text-3xl font-black text-slate-900 sm:text-4xl">
-                  {formatPrice(activePriceDzd)}
-                </span>
-              ) : null}
-              {showComparePrice && activeOrigPriceDzd ? (
-                <span className="font-mono text-base text-slate-400 line-through">
-                  {formatPrice(activeOrigPriceDzd)}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-          {showHeadline ? (
-            <h1 className="text-center text-xl font-black leading-tight text-slate-900 sm:text-2xl">{pack.nameAr}</h1>
-          ) : (
-            <h1 className="sr-only">{pack.nameAr}</h1>
-          )}
-          {showOfferTimer && offerTimerEndsAt ? <OfferCountdown endsAt={offerTimerEndsAt} /> : null}
-          <VariantOfferPicker
-            basePriceDzd={pack.priceDzd}
-            originalPriceDzd={pack.originalPriceDzd > 0 ? pack.originalPriceDzd : null}
-            shippingPolicy={shippingPolicy}
-            optionGroups={optionGroups}
-            variants={variants}
-            onChange={handleVariantChange}
-          />
-          {showOrderForm ? (
-            <div style={sectionStyle("orderForm")}>{renderOrderForm()}</div>
-          ) : (
-            <div
-              role="status"
-              className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-6 text-center text-sm text-slate-600"
-            >
-              الطلب من هذه الصفحة متوقف حالياً.
-            </div>
-          )}
-        </section>
-
-        <div className="flex flex-col gap-12 sm:gap-16">
-          {lowerSectionIds.map((sectionId) => {
-            if (!isSectionVisible(sectionId)) return null;
-            return (
-              <div key={sectionId} className="w-full" style={sectionStyle(sectionId)}>
-                {renderSectionById(sectionId)}
+          <section
+            aria-label={pack.nameAr}
+            className="mx-auto flex w-full max-w-xl flex-col gap-5 px-4 pt-6 sm:px-6 sm:pt-8"
+          >
+            {renderBreadcrumbs()}
+            <div style={sectionStyle("gallery")}>{renderGallery()}</div>
+            {showPriceNow || showComparePrice ? (
+              <div className="flex flex-wrap items-baseline justify-center gap-3">
+                {showPriceNow ? (
+                  <span className="font-mono text-3xl font-black text-slate-900 sm:text-4xl">
+                    {formatPrice(activePriceDzd)}
+                  </span>
+                ) : null}
+                {showComparePrice && activeOrigPriceDzd ? (
+                  <span className="font-mono text-base text-slate-400 line-through">
+                    {formatPrice(activeOrigPriceDzd)}
+                  </span>
+                ) : null}
               </div>
-            );
-          })}
-          {!sectionOrder.includes("faq") && isSectionVisible("faq") ? <div>{renderFaq()}</div> : null}
+            ) : null}
+            {showHeadline ? (
+              <h1 className="text-center text-xl font-black leading-tight text-slate-900 sm:text-2xl">{pack.nameAr}</h1>
+            ) : (
+              <h1 className="sr-only">{pack.nameAr}</h1>
+            )}
+            {showOfferTimer && offerTimerEndsAt ? <OfferCountdown endsAt={offerTimerEndsAt} /> : null}
+            <VariantOfferPicker
+              basePriceDzd={pack.priceDzd}
+              originalPriceDzd={pack.originalPriceDzd > 0 ? pack.originalPriceDzd : null}
+              shippingPolicy={shippingPolicy}
+              optionGroups={optionGroups}
+              variants={variants}
+              onChange={handleVariantChange}
+            />
+            {showOrderForm ? (
+              <div style={sectionStyle("orderForm")}>{renderOrderForm()}</div>
+            ) : (
+              <div
+                role="status"
+                className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-6 text-center text-sm text-slate-600"
+              >
+                الطلب من هذه الصفحة متوقف حالياً.
+              </div>
+            )}
+          </section>
+
+          <div className="flex flex-col gap-12 sm:gap-16">
+            {lowerSectionIds.map((sectionId) => {
+              if (!isSectionVisible(sectionId)) return null;
+              return (
+                <div key={sectionId} className="w-full" style={sectionStyle(sectionId)}>
+                  {renderSectionById(sectionId)}
+                </div>
+              );
+            })}
+            {!sectionOrder.includes("faq") && isSectionVisible("faq") ? <div>{renderFaq()}</div> : null}
+          </div>
         </div>
-      </div>
-    </OrderFormStyleProvider>
+      </OrderFormStyleProvider>
+    </ThemeProvider>
   );
 }

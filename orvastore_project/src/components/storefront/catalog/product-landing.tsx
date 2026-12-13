@@ -51,6 +51,7 @@ export async function ProductLanding({ product }: { product: StoreProduct }) {
         packId={product.packId}
         pack={product.landing}
         layout={product.layout}
+        pageSchema={product.pageSchema}
         related={related?.landing ?? null}
         showOutOfStock={product.showOutOfStock}
         shippingPolicy={product.shippingPolicy}

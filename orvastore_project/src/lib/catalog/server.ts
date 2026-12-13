@@ -14,6 +14,7 @@ import {
 } from "@/lib/delivery/shipping-policy";
 import { sanitizeProductWmsProfile } from "@/lib/inventory/wms-engine";
 import { uploadMediaBuffer, uploadMediaDataUrl } from "@/lib/media/hostinger-media";
+import { type PageSchema, validatePageSchema } from "@/lib/page-builder";
 import {
   createDefaultLayoutConfig,
   normalizeProductPageLayout,
@@ -189,6 +190,12 @@ function toStoreProduct(row: ProductRow, categoryMap?: Map<string, CategoryRecor
     updatedAt: row.updated_at,
     landing: buildLanding(row, images),
     layout: meta.layout ? normalizeProductPageLayout(meta.layout, row.slug) : null,
+    pageSchema: (() => {
+      const rawSchema = (meta as Record<string, unknown>).pageSchema;
+      if (!rawSchema) return null;
+      const checked = validatePageSchema(rawSchema);
+      return checked.ok ? checked.value : null;
+    })(),
   };
 }
 
@@ -628,6 +635,16 @@ function toAdminProduct(
     highlights: sp.landing.highlightsAr,
     layout: sp.layout,
     layoutDraft: row.metadata?.layoutDraft ? normalizeProductPageLayout(row.metadata.layoutDraft, row.slug) : null,
+    pageSchema: (() => {
+      if (!rawMeta.pageSchema) return null;
+      const checked = validatePageSchema(rawMeta.pageSchema);
+      return checked.ok ? checked.value : null;
+    })(),
+    pageSchemaDraft: (() => {
+      if (!rawMeta.pageSchemaDraft) return null;
+      const checked = validatePageSchema(rawMeta.pageSchemaDraft);
+      return checked.ok ? checked.value : null;
+    })(),
     showOutOfStock: sp.showOutOfStock,
     shippingPolicy: sp.shippingPolicy,
     optionGroups: sp.optionGroups,
@@ -727,6 +744,8 @@ async function writePrivate(id: string, input: Partial<Product>) {
 export interface AdminProductInput extends Partial<Product> {
   layout?: ProductPageLayoutConfig;
   layoutDraft?: ProductPageLayoutConfig | null;
+  pageSchema?: PageSchema | null;
+  pageSchemaDraft?: PageSchema | null;
   landing?: LandingOverrides;
 }
 
@@ -866,6 +885,29 @@ export async function adminUpdateProduct(id: string, input: AdminProductInput): 
   if (input.layout !== undefined) {
     meta.layout = normalizeProductPageLayout(input.layout, current.slug);
     delete meta.layoutDraft;
+  }
+  if (input.pageSchemaDraft !== undefined) {
+    if (input.pageSchemaDraft === null) {
+      meta.pageSchemaDraft = null;
+    } else {
+      const checked = validatePageSchema(input.pageSchemaDraft);
+      if (!checked.ok) {
+        throw new Error(`مخطط المسودة (pageSchemaDraft) غير صالح: ${checked.errors.slice(0, 3).join(" | ")}`);
+      }
+      meta.pageSchemaDraft = { ...checked.value, status: "draft" };
+    }
+  }
+  if (input.pageSchema !== undefined) {
+    if (input.pageSchema === null) {
+      meta.pageSchema = null;
+    } else {
+      const checked = validatePageSchema(input.pageSchema);
+      if (!checked.ok) {
+        throw new Error(`مخطط الصفحة (pageSchema) غير صالح: ${checked.errors.slice(0, 3).join(" | ")}`);
+      }
+      meta.pageSchema = { ...checked.value, status: "published" };
+      delete meta.pageSchemaDraft;
+    }
   }
   if (input.wms !== undefined) {
     const baseSku = (input.sku ?? current.sku ?? "").trim();

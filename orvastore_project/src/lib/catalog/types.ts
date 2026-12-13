@@ -5,6 +5,7 @@ import type {
   ProductShippingPolicy,
   ProductVariantOffer,
 } from "@/lib/delivery/shipping-policy";
+import type { PageSchema } from "@/lib/page-builder/types";
 import type { ProductPageLayoutConfig } from "@/lib/repository/layout-types";
 
 /** DB status of a row in public.products. Only PUBLISHED rows are visible in the store. */
@@ -60,6 +61,7 @@ export interface StoreProduct {
   updatedAt: string;
   landing: StorefrontPack;
   layout: ProductPageLayoutConfig | null;
+  pageSchema?: PageSchema | null;
 }
 
 export const LEGACY_PACK_SLUGS = ["pack1", "pack2", "pack3"] as const;

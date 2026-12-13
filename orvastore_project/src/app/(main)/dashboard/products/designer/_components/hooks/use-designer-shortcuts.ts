@@ -8,6 +8,8 @@ export interface DesignerShortcutHandlers {
   onSave?: () => void;
   onPublish?: () => void;
   onEscape?: () => void;
+  onDelete?: () => void;
+  onDuplicate?: () => void;
   onSelectAdjacent?: (direction: "next" | "previous") => void;
 }
 
@@ -53,7 +55,19 @@ export function useDesignerShortcuts(handlers: DesignerShortcutHandlers, enabled
         return;
       }
 
+      if (mod && !editable && key === "d") {
+        event.preventDefault();
+        current.onDuplicate?.();
+        return;
+      }
+
       if (mod) return;
+
+      if (!editable && (key === "delete" || key === "backspace")) {
+        event.preventDefault();
+        current.onDelete?.();
+        return;
+      }
 
       if (key === "escape") {
         current.onEscape?.();

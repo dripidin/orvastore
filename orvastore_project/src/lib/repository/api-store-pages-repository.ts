@@ -1,11 +1,8 @@
 "use client";
 
-import { orvaFetch } from "@/lib/orva-api";
-/**
- * Store pages + landing layouts backed by the server catalog.
- * A store page is simply a product's public landing page: published == product status "active".
- */
 import { generateProductPageHtml } from "@/lib/generator/product-page-html-generator";
+import { orvaFetch } from "@/lib/orva-api";
+import { migrateLayoutV3, type PageSchema } from "@/lib/page-builder";
 
 import { getApiProductsRepository } from "./api-products-repository";
 import { createDefaultLayoutConfig, type ILayoutRepository, type ProductPageLayoutConfig } from "./layout-types";
@@ -192,6 +189,42 @@ export class ApiLayoutRepository implements ILayoutRepository {
 
   async restoreDefaultLayout(productId = ALL_PRODUCTS_LAYOUT_ID): Promise<ProductPageLayoutConfig> {
     return this.resetLayoutConfig(productId);
+  }
+
+  /**
+   * Returns saved v4 PageSchema (draft first, then live), falling back seamlessly
+   * to migrating the legacy v3 ProductPageLayoutConfig when no v4 schema exists yet.
+   */
+  async getPageSchema(productId = ALL_PRODUCTS_LAYOUT_ID): Promise<PageSchema> {
+    const p =
+      productId === ALL_PRODUCTS_LAYOUT_ID
+        ? (await this.products.getProducts())[0]
+        : await this.products.getProductById(productId);
+
+    const existing = p?.pageSchemaDraft ?? p?.pageSchema;
+    if (existing) {
+      return { ...existing, id: `page_${productId}`, slug: productId };
+    }
+    const legacyCfg = p?.layoutDraft ?? p?.layout ?? createDefaultLayoutConfig(productId);
+    return migrateLayoutV3({ ...legacyCfg, productId });
+  }
+
+  /** Saves v4 PageSchema draft (metadata.pageSchemaDraft). */
+  async savePageSchemaDraft(schema: PageSchema): Promise<PageSchema> {
+    const draft: PageSchema = { ...schema, status: "draft" };
+    for (const id of await this.targets(schema.slug || ALL_PRODUCTS_LAYOUT_ID)) {
+      await this.products.savePageSchema(id, { ...draft, id: `page_${id}`, slug: id }, false);
+    }
+    return draft;
+  }
+
+  /** Publishes v4 PageSchema live (metadata.pageSchema) and clears draft. */
+  async publishPageSchema(schema: PageSchema): Promise<PageSchema> {
+    const liveDoc: PageSchema = { ...schema, status: "published" };
+    for (const id of await this.targets(schema.slug || ALL_PRODUCTS_LAYOUT_ID)) {
+      await this.products.savePageSchema(id, { ...liveDoc, id: `page_${id}`, slug: id }, true);
+    }
+    return liveDoc;
   }
 }
 

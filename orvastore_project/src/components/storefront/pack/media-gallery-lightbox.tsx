@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+import React, { useMemo } from "react";
 
 import Image from "next/image";
 
@@ -12,6 +12,85 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { shouldUseUnoptimizedImage } from "@/lib/media/image-utils";
 import { cn } from "@/lib/utils";
 
+export interface GalleryDotIndicatorsProps {
+  count: number;
+  activeIndex: number;
+  onSelect: (index: number) => void;
+  dotStyle?: "dots" | "pills" | "bars";
+  dotPosition?: "overlay_bottom" | "below_stage";
+  dotActiveColor?: string;
+  dotInactiveColor?: string;
+}
+
+export function GalleryDotIndicators({
+  count,
+  activeIndex,
+  onSelect,
+  dotStyle = "dots",
+  dotPosition = "overlay_bottom",
+  dotActiveColor = "#d97706",
+  dotInactiveColor = "#cbd5e1",
+}: GalleryDotIndicatorsProps) {
+  const slots = useMemo(() => {
+    const items: { id: string; slideIndex: number }[] = [];
+    for (let i = 0; i < count; i += 1) {
+      items.push({ id: `slot-${count}-${i}`, slideIndex: i });
+    }
+    return items;
+  }, [count]);
+
+  if (count <= 0) return null;
+
+  const isOverlay = dotPosition === "overlay_bottom";
+
+  return (
+    <div
+      role="tablist"
+      aria-label="مؤشرات الصور"
+      className={cn(
+        "flex items-center justify-center gap-1.5",
+        isOverlay
+          ? "absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-slate-950/35 px-2.5 py-1 backdrop-blur-xs"
+          : "pt-1",
+      )}
+    >
+      {slots.map((slot) => {
+        const isActive = slot.slideIndex === activeIndex;
+        let shapeClass = "size-2 rounded-full";
+        if (dotStyle === "pills") {
+          shapeClass = isActive ? "h-2 w-6 rounded-full" : "size-2 rounded-full";
+        } else if (dotStyle === "bars") {
+          shapeClass = isActive ? "h-1.5 w-8 rounded-sm" : "h-1.5 w-4 rounded-sm";
+        } else if (isActive) {
+          shapeClass = "size-2.5 scale-110 rounded-full";
+        }
+
+        return (
+          <button
+            key={slot.id}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            aria-label={`الشريحة ${slot.slideIndex + 1}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelect(slot.slideIndex);
+            }}
+            className={cn(
+              "cursor-pointer transition-all duration-200",
+              !isActive && "opacity-75 hover:opacity-100",
+              shapeClass,
+            )}
+            style={{
+              backgroundColor: isActive ? dotActiveColor : dotInactiveColor,
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 export interface MediaGalleryLightboxProps {
   heroImage: string;
   allProductsImage: string;
@@ -20,6 +99,12 @@ export interface MediaGalleryLightboxProps {
   enableLightbox?: boolean;
   aspectRatio?: "4/3" | "square" | "portrait";
   studioBackground?: "default" | "pure_white";
+  dotsEnabled?: boolean;
+  dotStyle?: "dots" | "pills" | "bars";
+  dotPosition?: "overlay_bottom" | "below_stage";
+  dotActiveColor?: string;
+  dotInactiveColor?: string;
+  showThumbnails?: boolean;
   className?: string;
 }
 
@@ -36,6 +121,12 @@ export function MediaGalleryLightbox({
   enableLightbox = true,
   aspectRatio = "4/3",
   studioBackground = "default",
+  dotsEnabled = false,
+  dotStyle = "dots",
+  dotPosition = "overlay_bottom",
+  dotActiveColor = "#d97706",
+  dotInactiveColor = "#cbd5e1",
+  showThumbnails = true,
   className = "",
 }: MediaGalleryLightboxProps) {
   const monochrome = useOrderFormStyle() === "monochrome";
@@ -244,10 +335,34 @@ export function MediaGalleryLightbox({
               {monochrome ? null : <span>تكبير</span>}
             </button>
           ) : null}
+
+          {dotsEnabled && slides.length > 1 && dotPosition === "overlay_bottom" ? (
+            <GalleryDotIndicators
+              count={slides.length}
+              activeIndex={safeIndex}
+              onSelect={scrollToIndex}
+              dotStyle={dotStyle}
+              dotPosition="overlay_bottom"
+              dotActiveColor={dotActiveColor}
+              dotInactiveColor={dotInactiveColor}
+            />
+          ) : null}
         </div>
       </section>
 
-      {slides.length > 1 ? (
+      {dotsEnabled && slides.length > 1 && dotPosition === "below_stage" ? (
+        <GalleryDotIndicators
+          count={slides.length}
+          activeIndex={safeIndex}
+          onSelect={scrollToIndex}
+          dotStyle={dotStyle}
+          dotPosition="below_stage"
+          dotActiveColor={dotActiveColor}
+          dotInactiveColor={dotInactiveColor}
+        />
+      ) : null}
+
+      {slides.length > 1 && showThumbnails ? (
         <div className="flex gap-2 overflow-x-auto" role="tablist" aria-label={packName} dir="ltr">
           {slides.map((slide, index) => {
             const isActive = safeIndex === index;
