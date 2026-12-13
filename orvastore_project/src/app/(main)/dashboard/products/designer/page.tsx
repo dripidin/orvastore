@@ -95,6 +95,7 @@ export default function ProductPageDesigner() {
   const [useMockPreview, setUseMockPreview] = useState(false);
   const configRef = useRef(currentConfig);
   configRef.current = currentConfig;
+  const inFlightSaveRef = useRef<Promise<unknown> | null>(null);
 
   const syncedConfig = useMemo(
     () => syncSchemaToLegacyConfig(pagePresent, currentConfig),
@@ -244,7 +245,11 @@ export default function ProductPageDesigner() {
       .getProducts()
       .then((list) => {
         setProducts(list);
-        setSelectedProductId((current) => (list.some((p) => p.id === current) ? current : (list[0]?.id ?? current)));
+        setSelectedProductId((current) =>
+          current === "global_default" || list.some((p) => p.id === current)
+            ? current
+            : (list[0]?.id ?? "global_default"),
+        );
       })
       .catch((err: unknown) =>
         setFeedback({ type: "error", text: err instanceof Error ? err.message : "تعذر تحميل المنتجات." }),
@@ -272,8 +277,11 @@ export default function ProductPageDesigner() {
   // Load layout config & v4 pageSchema when selected product changes
   useEffect(() => {
     if (selectedProductId.startsWith("prod_pack_")) return;
-    void Promise.all([layoutRepo.getLayoutConfig(selectedProductId), layoutRepo.getPageSchema(selectedProductId)])
-      .then(([cfg, schema]) => {
+    let active = true;
+    void layoutRepo
+      .getUnifiedDesign(selectedProductId)
+      .then(({ config: cfg, schema }) => {
+        if (!active) return;
         setSavedConfig(cfg);
         const clonedCfg = JSON.parse(JSON.stringify(cfg)) as ProductPageLayoutConfig;
         setCurrentConfig(clonedCfg);
@@ -286,14 +294,19 @@ export default function ProductPageDesigner() {
     }
     if (selectedProductId === "global_default") {
       setCurrentPage(null);
-      return;
+      return () => {
+        active = false;
+      };
     }
     void storePagesRepo
       .getPageByProductId(selectedProductId)
       .then((p) => {
-        setCurrentPage(p);
+        if (active) setCurrentPage(p);
       })
       .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, [layoutRepo, storePagesRepo, selectedProductId, pageBuilderStore]);
 
   const selectedProduct = useMemo(() => {
@@ -351,17 +364,17 @@ export default function ProductPageDesigner() {
   const isAllProducts = selectedProductId === "global_default";
 
   const handleSaveDraft = async () => {
+    if (publishing || inFlightSaveRef.current) return;
     setSaving(true);
+    const schemaToSave: PageSchema = {
+      ...pagePresent,
+      status: "draft",
+    };
+    const configToSave = syncSchemaToLegacyConfig(schemaToSave, configRef.current);
+    const savePromise = layoutRepo.saveUnifiedDesign(selectedProductId, configToSave, schemaToSave, false);
+    inFlightSaveRef.current = savePromise;
     try {
-      const schemaToSave: PageSchema = {
-        ...pagePresent,
-        status: "draft",
-      };
-      const configToSave = syncSchemaToLegacyConfig(schemaToSave, currentConfig);
-      const [saved, savedSchema] = await Promise.all([
-        layoutRepo.saveLayoutConfig(configToSave),
-        layoutRepo.savePageSchemaDraft(schemaToSave),
-      ]);
+      const { config: saved, schema: savedSchema } = await savePromise;
       setSavedConfig(saved);
       const cloned = JSON.parse(JSON.stringify(saved)) as ProductPageLayoutConfig;
       setCurrentConfig(cloned);
@@ -373,68 +386,74 @@ export default function ProductPageDesigner() {
           ? `تم حفظ مسوّدة التصميم الموحد لجميع صفحات المنتجات (${products.length}). اضغط "نشر" لتطبيقها على المتجر.`
           : `تم حفظ مسوّدة تصميم صفحة "${selectedProduct?.title || "المنتج"}". اضغط "نشر" لتطبيقها على المتجر.`,
       });
-    } catch {
-      setFeedback({ type: "error", text: "حدث خطأ أثناء حفظ المسودة." });
+    } catch (err: unknown) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "حدث خطأ أثناء حفظ المسودة.",
+      });
     } finally {
+      if (inFlightSaveRef.current === savePromise) {
+        inFlightSaveRef.current = null;
+      }
       setSaving(false);
     }
   };
 
   const handlePublishFromDesigner = async () => {
+    if (publishing) return;
+    setPublishing(true);
+    if (inFlightSaveRef.current) {
+      await inFlightSaveRef.current.catch(() => undefined);
+    }
     const schemaToPublish: PageSchema = {
       ...pagePresent,
       status: "published",
     };
-    const configToPublish = syncSchemaToLegacyConfig(schemaToPublish, currentConfig);
-    if (isAllProducts) {
-      setPublishing(true);
-      try {
-        const [saved, publishedSchema] = await Promise.all([
-          layoutRepo.publishLayoutConfig(configToPublish),
-          layoutRepo.publishPageSchema(schemaToPublish),
-        ]);
-        setSavedConfig(saved);
-        const cloned = JSON.parse(JSON.stringify(saved)) as ProductPageLayoutConfig;
-        setCurrentConfig(cloned);
-        configRef.current = cloned;
-        pageBuilderStore.getState().markPublished(publishedSchema);
-        await orvaFetch("/api/store-publish", { method: "POST", credentials: "same-origin" }).catch(() => undefined);
-        setFeedback({
-          type: "success",
-          text: `تم تطبيق التصميم الموحد ونشره على جميع صفحات المنتجات (${products.length} صفحة).`,
-        });
-      } catch (err: unknown) {
-        setFeedback({ type: "error", text: err instanceof Error ? err.message : "تعذر تطبيق التصميم الموحد." });
-      } finally {
-        setPublishing(false);
-      }
-      return;
-    }
-    if (!currentPage) return;
-    setPublishing(true);
+    const configToPublish = syncSchemaToLegacyConfig(schemaToPublish, configRef.current);
+    const publishPromise = layoutRepo.saveUnifiedDesign(selectedProductId, configToPublish, schemaToPublish, true);
+    inFlightSaveRef.current = publishPromise;
+
     try {
-      const [saved, publishedSchema] = await Promise.all([
-        layoutRepo.publishLayoutConfig(configToPublish),
-        layoutRepo.publishPageSchema(schemaToPublish),
-      ]);
+      const { config: saved, schema: publishedSchema } = await publishPromise;
       setSavedConfig(saved);
       const cloned = JSON.parse(JSON.stringify(saved)) as ProductPageLayoutConfig;
       setCurrentConfig(cloned);
       configRef.current = cloned;
       pageBuilderStore.getState().markPublished(publishedSchema);
 
-      const published = await storePagesRepo.publishPage(currentPage.pageId);
-      setCurrentPage(published);
-      setFeedback({
-        type: "success",
-        text: `تم حفظ التصميم ونشر صفحة المنتج بنجاح! أصبحت متاحة للعملاء على: ${published.publicUrl}`,
-      });
+      if (isAllProducts) {
+        await orvaFetch("/api/store-publish", { method: "POST", credentials: "same-origin" }).catch(() => undefined);
+        setFeedback({
+          type: "success",
+          text: `تم تطبيق التصميم الموحد ونشره على جميع صفحات المنتجات (${products.length} صفحة).`,
+        });
+      } else if (currentPage) {
+        const published = await storePagesRepo.publishPage(currentPage.pageId);
+        setCurrentPage(published);
+        setFeedback({
+          type: "success",
+          text: `تم حفظ التصميم ونشر صفحة المنتج بنجاح! أصبحت متاحة للعملاء على: ${published.publicUrl}`,
+        });
+      } else {
+        await orvaFetch("/api/store-publish", { method: "POST", credentials: "same-origin" }).catch(() => undefined);
+        setFeedback({
+          type: "success",
+          text: `تم حفظ التصميم ونشره للمنتج بنجاح!${selectedProduct?.publicUrl ? ` (${selectedProduct.publicUrl})` : ""}`,
+        });
+      }
     } catch (err: unknown) {
+      let fallbackError = isAllProducts ? "تعذر تطبيق التصميم الموحد." : "حدث خطأ أثناء نشر الصفحة.";
+      if (err instanceof Error && err.message) {
+        fallbackError = err.message;
+      }
       setFeedback({
         type: "error",
-        text: err instanceof Error ? err.message : "حدث خطأ أثناء نشر الصفحة.",
+        text: fallbackError,
       });
     } finally {
+      if (inFlightSaveRef.current === publishPromise) {
+        inFlightSaveRef.current = null;
+      }
       setPublishing(false);
     }
   };
@@ -450,18 +469,28 @@ export default function ProductPageDesigner() {
   };
 
   const handleRestoreDefaults = async () => {
-    const def = await layoutRepo.restoreDefaultLayout(selectedProductId);
-    const freshSchema = migrateLayoutV3(def);
-    await layoutRepo.publishPageSchema(freshSchema);
-    setSavedConfig(def);
-    const cloned = JSON.parse(JSON.stringify(def)) as ProductPageLayoutConfig;
-    setCurrentConfig(cloned);
-    configRef.current = cloned;
-    pageBuilderStore.getState().initDocument(freshSchema, { markSaved: true });
-    setFeedback({
-      type: "success",
-      text: "تمت استعادة التخطيط الأصلي الموصى به للمتجر.",
-    });
+    if (publishing || inFlightSaveRef.current) return;
+    setPublishing(true);
+    try {
+      const { config: def, schema: freshSchema } = await layoutRepo.restoreUnifiedDefaultDesign(selectedProductId);
+      setSavedConfig(def);
+      const cloned = JSON.parse(JSON.stringify(def)) as ProductPageLayoutConfig;
+      setCurrentConfig(cloned);
+      configRef.current = cloned;
+      pageBuilderStore.getState().initDocument(freshSchema, { markSaved: true });
+      await orvaFetch("/api/store-publish", { method: "POST", credentials: "same-origin" }).catch(() => undefined);
+      setFeedback({
+        type: "success",
+        text: "تمت استعادة التخطيط الأصلي الموصى به للمتجر ونشره.",
+      });
+    } catch (err: unknown) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "تعذر استعادة التخطيط الافتراضي.",
+      });
+    } finally {
+      setPublishing(false);
+    }
   };
 
   const handleAiDesignPage = async () => {
@@ -584,7 +613,7 @@ export default function ProductPageDesigner() {
     onSelectAdjacent: selectAdjacentSection,
   });
 
-  useAutoSave(isDirty, saving, () => void handleSaveDraft());
+  useAutoSave(isDirty && !publishing, saving || publishing, () => void handleSaveDraft());
 
   const activeSectionOrder =
     viewport === "mobile" && Array.isArray(pagePresent.mobileSectionOrder) && pagePresent.mobileSectionOrder.length > 0

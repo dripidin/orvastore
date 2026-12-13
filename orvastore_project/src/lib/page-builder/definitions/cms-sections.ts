@@ -33,7 +33,7 @@ function withCommonStyleAndBadges(fields: FieldSchema[]): FieldSchema[] {
       key: "style.textColor",
       label: "لون النص",
       type: "color",
-      default: "#0f172a",
+      default: "",
     },
     ...createBorderStyleFields(),
     ...createSizingFields(),
@@ -54,7 +54,7 @@ const COMMON_STYLE_DEFAULTS = {
   ...COMMON_NODE_MERCHANT_DEFAULTS,
   ...COMMON_SECTION_DIVIDER_DEFAULTS,
   "style.backgroundColor": "transparent",
-  "style.textColor": "#0f172a",
+  "style.textColor": "",
 };
 
 interface CmsSpec {

@@ -2,7 +2,7 @@
 
 import { generateProductPageHtml } from "@/lib/generator/product-page-html-generator";
 import { orvaFetch } from "@/lib/orva-api";
-import { migrateLayoutV3, type PageSchema } from "@/lib/page-builder";
+import { migrateLayoutV3, type PageSchema, resolveGlobalSourceProduct } from "@/lib/page-builder";
 
 import { getApiProductsRepository } from "./api-products-repository";
 import { createDefaultLayoutConfig, type ILayoutRepository, type ProductPageLayoutConfig } from "./layout-types";
@@ -141,6 +141,13 @@ export class ApiStorePagesRepository implements IStorePagesRepository {
 
 export const ALL_PRODUCTS_LAYOUT_ID = "global_default";
 
+export { resolveGlobalSourceProduct };
+
+export interface UnifiedProductDesign {
+  config: ProductPageLayoutConfig;
+  schema: PageSchema;
+}
+
 /**
  * Landing-page layouts stored on the product (products.metadata.layout).
  * productId "global_default" means "every product page" (unified design applied in one go).
@@ -153,16 +160,27 @@ export class ApiLayoutRepository implements ILayoutRepository {
     return (await this.products.getProducts()).map((p) => p.id);
   }
 
+  /** Loads both v3 config and v4 PageSchema in one consistent read pass. */
+  async getUnifiedDesign(productId = ALL_PRODUCTS_LAYOUT_ID): Promise<UnifiedProductDesign> {
+    const source =
+      productId === ALL_PRODUCTS_LAYOUT_ID
+        ? resolveGlobalSourceProduct(await this.products.getProducts())
+        : await this.products.getProductById(productId);
+
+    const rawConfig = source?.layoutDraft ?? source?.layout;
+    const config = rawConfig ? { ...rawConfig, productId } : createDefaultLayoutConfig(productId);
+    const existingSchema = source?.pageSchemaDraft ?? source?.pageSchema;
+    const schema: PageSchema = existingSchema
+      ? { ...existingSchema, id: `page_${productId}`, slug: productId }
+      : migrateLayoutV3(config, { pageId: `page_${productId}`, slug: productId });
+
+    return { config, schema };
+  }
+
   /** Returns the unpublished draft when there is one, otherwise the live layout. */
   async getLayoutConfig(productId = ALL_PRODUCTS_LAYOUT_ID): Promise<ProductPageLayoutConfig> {
-    if (productId === ALL_PRODUCTS_LAYOUT_ID) {
-      const first = (await this.products.getProducts())[0];
-      const cfg = first?.layoutDraft ?? first?.layout;
-      return cfg ? { ...cfg, productId } : createDefaultLayoutConfig(productId);
-    }
-    const p = await this.products.getProductById(productId);
-    const cfg = p?.layoutDraft ?? p?.layout;
-    return cfg ? { ...cfg, productId } : createDefaultLayoutConfig(productId);
+    const { config } = await this.getUnifiedDesign(productId);
+    return config;
   }
 
   /** Saves a draft: visible in the designer only, not in the store. */
@@ -196,17 +214,69 @@ export class ApiLayoutRepository implements ILayoutRepository {
    * to migrating the legacy v3 ProductPageLayoutConfig when no v4 schema exists yet.
    */
   async getPageSchema(productId = ALL_PRODUCTS_LAYOUT_ID): Promise<PageSchema> {
-    const p =
-      productId === ALL_PRODUCTS_LAYOUT_ID
-        ? (await this.products.getProducts())[0]
-        : await this.products.getProductById(productId);
+    const { schema } = await this.getUnifiedDesign(productId);
+    return schema;
+  }
 
-    const existing = p?.pageSchemaDraft ?? p?.pageSchema;
-    if (existing) {
-      return { ...existing, id: `page_${productId}`, slug: productId };
+  /** Atomically saves or publishes both v3 `layout` and v4 `pageSchema` for targetProductId (explicit ID). */
+  async saveUnifiedDesign(
+    targetProductId: string,
+    config: ProductPageLayoutConfig,
+    schema: PageSchema,
+    live: boolean,
+  ): Promise<UnifiedProductDesign> {
+    const resolvedTarget = targetProductId || ALL_PRODUCTS_LAYOUT_ID;
+    const ids = await this.targets(resolvedTarget);
+    if (ids.length === 0) {
+      throw new Error("لا توجد منتجات في المتجر لحفظ التصميم عليها.");
     }
-    const legacyCfg = p?.layoutDraft ?? p?.layout ?? createDefaultLayoutConfig(productId);
-    return migrateLayoutV3({ ...legacyCfg, productId });
+
+    const nowIso = new Date().toISOString();
+    const designScope = resolvedTarget === ALL_PRODUCTS_LAYOUT_ID ? "global_default" : "single_product";
+    const status = live ? "published" : "draft";
+    const stampedSettings: Record<string, unknown> = {
+      ...(schema.settings ?? {}),
+      designScope,
+      designUpdatedAt: nowIso,
+    };
+
+    const savedConfig: ProductPageLayoutConfig = {
+      ...config,
+      productId: resolvedTarget,
+      updatedAt: nowIso,
+    };
+    const savedSchema: PageSchema = {
+      ...schema,
+      id: `page_${resolvedTarget}`,
+      slug: resolvedTarget,
+      status,
+      settings: stampedSettings,
+    };
+
+    for (const id of ids) {
+      await this.products.saveUnifiedDesign(
+        id,
+        {
+          layout: { ...savedConfig, productId: id },
+          pageSchema: { ...savedSchema, id: `page_${id}`, slug: id },
+        },
+        live,
+      );
+    }
+
+    return { config: savedConfig, schema: savedSchema };
+  }
+
+  /** Atomically restores the default layout + v4 PageSchema and publishes it. */
+  async restoreUnifiedDefaultDesign(targetProductId = ALL_PRODUCTS_LAYOUT_ID): Promise<UnifiedProductDesign> {
+    const resolvedTarget = targetProductId || ALL_PRODUCTS_LAYOUT_ID;
+    const def = createDefaultLayoutConfig(resolvedTarget);
+    const freshSchema = migrateLayoutV3(def, {
+      pageId: `page_${resolvedTarget}`,
+      slug: resolvedTarget,
+      status: "published",
+    });
+    return this.saveUnifiedDesign(resolvedTarget, def, freshSchema, true);
   }
 
   /** Saves v4 PageSchema draft (metadata.pageSchemaDraft). */

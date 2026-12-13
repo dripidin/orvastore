@@ -414,10 +414,10 @@ export function ProductReviewsSection({ reviews }: { reviews?: ProductReviewItem
   );
 }
 
-export function ProductFaqSection({ customFaqs }: { customFaqs?: ProductFaqItem[] }) {
+export function ProductFaqSection({ customFaqs, headingAr }: { customFaqs?: ProductFaqItem[]; headingAr?: string }) {
   const mono = useOrderFormStyle() === "monochrome";
   if (!customFaqs || customFaqs.length === 0) {
-    return <PackFaq />;
+    return <PackFaq headingAr={headingAr} />;
   }
 
   return (
@@ -425,7 +425,7 @@ export function ProductFaqSection({ customFaqs }: { customFaqs?: ProductFaqItem[
       <div className="space-y-5 rounded-3xl border-2 border-slate-200 bg-white p-6 shadow-xs sm:p-9">
         <div className="space-y-1.5 text-center">
           <h2 id="custom-product-faq-heading" className="font-black text-xl text-slate-900 sm:text-2xl">
-            كل ما يهمك قبل تأكيد الطلب
+            {headingAr?.trim() || "كل ما يهمك قبل تأكيد الطلب"}
           </h2>
         </div>
 

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { DynamicPackLayout } from "@/components/storefront/pack/dynamic-pack-layout";
+import type { StorefrontCatalogPreviewItem } from "@/components/storefront/pack/storefront-cms-section";
 import { listPublishedProducts } from "@/lib/catalog/server";
 import type { StoreProduct } from "@/lib/catalog/types";
 import { safeJsonForScript } from "@/lib/security/html-csv-sanitize";
@@ -38,6 +39,17 @@ export async function ProductLanding({ product }: { product: StoreProduct }) {
     others[0] ??
     null;
 
+  const catalogProducts: StorefrontCatalogPreviewItem[] = published.map((p) => ({
+    id: p.id,
+    title: p.title,
+    slug: p.slug,
+    route: p.route,
+    heroImage: p.landing.heroImage || p.images[0] || "",
+    priceDzd: p.priceDzd,
+    originalPriceDzd: p.originalPriceDzd,
+    categoryId: p.categoryId ?? null,
+  }));
+
   const jsonLd = buildProductPageJsonLd(product);
 
   return (
@@ -52,6 +64,9 @@ export async function ProductLanding({ product }: { product: StoreProduct }) {
         pack={product.landing}
         layout={product.layout}
         pageSchema={product.pageSchema}
+        catalogProducts={catalogProducts}
+        categoryId={product.categoryId ?? null}
+        categoryName={product.categoryName ?? null}
         related={related?.landing ?? null}
         showOutOfStock={product.showOutOfStock}
         shippingPolicy={product.shippingPolicy}

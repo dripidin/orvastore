@@ -131,6 +131,26 @@ export class ApiProductsRepository implements IProductsRepository {
     return data;
   }
 
+  /**
+   * Atomically persists both v3 `layout` and v4 `pageSchema` in ONE PATCH request so
+   * concurrent metadata writes never overwrite each other on the server.
+   */
+  async saveUnifiedDesign(
+    id: string,
+    payload: { layout: ProductPageLayoutConfig; pageSchema: PageSchema },
+    live = false,
+  ): Promise<Product> {
+    const body = live
+      ? { layout: payload.layout, pageSchema: payload.pageSchema }
+      : { layoutDraft: payload.layout, pageSchemaDraft: payload.pageSchema };
+    const { data } = await api<{ data: Product }>(`/api/store-products/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+    notify();
+    return data;
+  }
+
   async archiveProduct(id: string): Promise<Product> {
     return this.updateProduct(id, { status: "archived" });
   }

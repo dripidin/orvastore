@@ -4,7 +4,7 @@ import { ChevronDown, HelpCircle } from "lucide-react";
 
 import { useOrderFormStyle } from "@/components/storefront/checkout/order-form-style";
 
-export function PackFaq({ className = "" }: { className?: string }) {
+export function PackFaq({ className = "", headingAr }: { className?: string; headingAr?: string }) {
   const monochrome = useOrderFormStyle() === "monochrome";
   const faqs = [
     {
@@ -44,7 +44,7 @@ export function PackFaq({ className = "" }: { className?: string }) {
         <div className="bg-white rounded-3xl p-6 sm:p-10 border-2 border-slate-200 shadow-xs space-y-6">
           <div className="text-center space-y-2">
             <h2 id="pack-faq-heading" className="text-2xl sm:text-3xl font-black text-slate-900">
-              الأسئلة الشائعة حول الطلب، المعاينة والتوصيل
+              {headingAr?.trim() || "الأسئلة الشائعة حول الطلب، المعاينة والتوصيل"}
             </h2>
             <p className="text-xs sm:text-sm text-slate-600">كل ما تحتاج معرفته قبل تأكيد طلب باقتك من متجر أورفا</p>
           </div>

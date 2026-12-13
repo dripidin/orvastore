@@ -23,7 +23,14 @@ import { cn } from "@/lib/utils";
 import type { ViewportMode } from "./types";
 
 export interface TopToolbarProps {
-  products: { id: string; title: string; sku: string; sellingPrice: number }[];
+  products: {
+    id: string;
+    title: string;
+    sku: string;
+    sellingPrice: number;
+    slug?: string;
+    publicUrl?: string | null;
+  }[];
   selectedProductId: string;
   onProductChange: (id: string) => void;
   viewport: ViewportMode;
@@ -76,6 +83,15 @@ export function TopToolbar({
   productCount,
 }: TopToolbarProps) {
   const hasPageLink = Boolean(publicUrl ?? previewPath);
+  const firstProduct = products[0];
+  let sampleLiveUrl: string | null = null;
+  if (firstProduct) {
+    if (firstProduct.publicUrl && firstProduct.publicUrl.trim().length > 0) {
+      sampleLiveUrl = firstProduct.publicUrl;
+    } else if (firstProduct.slug) {
+      sampleLiveUrl = `/p/${encodeURIComponent(firstProduct.slug)}`;
+    }
+  }
 
   return (
     <div className="flex flex-col gap-2" dir="rtl">
@@ -157,7 +173,7 @@ export function TopToolbar({
           <div className="h-5 w-px bg-border mx-1" />
 
           {/* View Published Page */}
-          {hasPageLink && (
+          {hasPageLink ? (
             <Button
               variant="outline"
               size="sm"
@@ -174,13 +190,27 @@ export function TopToolbar({
               <Eye className="size-3.5 text-blue-500" />
               <span>{pageStatus === "published" ? "عرض الصفحة" : "معاينة"}</span>
             </Button>
+          ) : (
+            isAllProducts &&
+            sampleLiveUrl && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1 text-xs"
+                nativeButton={false}
+                render={<a href={sampleLiveUrl} target="_blank" rel="noopener noreferrer" />}
+              >
+                <Eye className="size-3.5 text-blue-500" />
+                <span>عرض صفحة منتج</span>
+              </Button>
+            )
           )}
 
           {/* Save Draft */}
           <Button
             size="sm"
             onClick={onSave}
-            disabled={!isDirty || saving}
+            disabled={!isDirty || saving || publishing}
             className={cn("h-8 gap-1.5 text-xs font-semibold", !isDirty && "opacity-50")}
           >
             {saving ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
@@ -191,7 +221,7 @@ export function TopToolbar({
           <Button
             size="sm"
             onClick={onPublish}
-            disabled={publishing}
+            disabled={publishing || saving}
             className="h-8 gap-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
           >
             {publishing ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCircle2 className="size-3.5" />}

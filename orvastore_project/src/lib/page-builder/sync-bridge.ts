@@ -407,6 +407,61 @@ function extractStyleOverrideFromSettings(settings: Settings): SectionStyleOverr
   return Object.keys(out).length > 0 ? out : null;
 }
 
+export interface GlobalDesignSourceCandidate {
+  pageSchemaDraft?: PageSchema | null;
+  pageSchema?: PageSchema | null;
+  layoutDraft?: ProductPageLayoutConfig | null;
+  layout?: ProductPageLayoutConfig | null;
+}
+
+function readCandidateDesignTimestamp(candidate: GlobalDesignSourceCandidate): number {
+  const schema = candidate.pageSchemaDraft ?? candidate.pageSchema;
+  const rawTs = schema?.settings?.designUpdatedAt;
+  if (typeof rawTs === "string") {
+    const parsed = Date.parse(rawTs);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  const legacyTs = (candidate.layoutDraft ?? candidate.layout)?.updatedAt;
+  if (typeof legacyTs === "string") {
+    const parsed = Date.parse(legacyTs);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
+}
+
+/**
+ * Selects the canonical source product when opening `"global_default"` ("All Products"):
+ * 1) Latest product whose active schema/draft is stamped with `designScope === "global_default"`
+ * 2) Otherwise the first product that has any saved schema or layout
+ * 3) Otherwise the first product in the catalog
+ */
+export function resolveGlobalSourceProduct<T extends GlobalDesignSourceCandidate>(
+  products: readonly T[],
+): T | undefined {
+  if (products.length === 0) return undefined;
+
+  let bestGlobal: T | undefined;
+  let bestGlobalTs = -1;
+  let firstWithDesign: T | undefined;
+
+  for (const candidate of products) {
+    const schema = candidate.pageSchemaDraft ?? candidate.pageSchema;
+    const hasDesign = Boolean(schema ?? candidate.layoutDraft ?? candidate.layout);
+    if (hasDesign && !firstWithDesign) {
+      firstWithDesign = candidate;
+    }
+    if (schema?.settings?.designScope === "global_default") {
+      const ts = readCandidateDesignTimestamp(candidate);
+      if (!bestGlobal || ts >= bestGlobalTs) {
+        bestGlobal = candidate;
+        bestGlobalTs = ts;
+      }
+    }
+  }
+
+  return bestGlobal ?? firstWithDesign ?? products[0];
+}
+
 /**
  * Derives a synchronized ProductPageLayoutConfig (v3) from PageSchema (v4)
  * so legacy storefront renderers and APIs always stay up to date.
