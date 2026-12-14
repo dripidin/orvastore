@@ -13,6 +13,10 @@ import {
 import { mapCourierStatusRich } from "@/lib/delivery/courier-status-mapper";
 import { computeCourierStatusBridgeUpdate } from "@/lib/delivery/status-bridge";
 import { extractWilayaCode69 } from "@/lib/geo/algeria-69";
+import {
+  notifyOrderLifecycleStatusChange,
+  type OrderLifecycleDispatchOptions,
+} from "@/lib/integrations/order-lifecycle-signals";
 import { getStoredFallbackOrders, saveAllFallbackOrders } from "@/lib/orders-store";
 import { DEFAULT_MOCK_ORDERS } from "@/lib/repository/mock-orders-dataset";
 import type { ChatOrderMentionSummary } from "@/lib/team/order-mentions";
@@ -59,6 +63,7 @@ export interface ConfirmationOutcome {
   memberId: string;
   outcome: ConfirmationOutcomeValue;
   at: string;
+  signalOptions?: OrderLifecycleDispatchOptions;
 }
 
 export interface StaffOrderQueueItem {
@@ -716,7 +721,45 @@ export async function recordConfirmationOutcome(input: ConfirmationOutcome): Pro
     }
   }
 
-  await syncOrderStatusFromOutcome(activeOrder.orderNumber || cleanOrder, cleanMember, input.outcome, at);
+  await syncOrderStatusFromOutcome(
+    activeOrder.orderNumber || cleanOrder,
+    cleanMember,
+    input.outcome,
+    at,
+    activeOrder.status,
+    input.signalOptions,
+  );
+}
+
+async function emitStaffLifecycleSignal(
+  orderId: string,
+  previousStatus: string | null | undefined,
+  nextStatus: string | null | undefined,
+  signalOptions?: OrderLifecycleDispatchOptions,
+  extra?: { occurredAt?: string; orderSnapshot?: Record<string, unknown> },
+): Promise<void> {
+  const nextUpper = String(nextStatus ?? "")
+    .trim()
+    .toUpperCase();
+  if (!nextUpper) return;
+  try {
+    await notifyOrderLifecycleStatusChange(
+      {
+        orderId,
+        previousStatus,
+        nextStatus: nextUpper,
+        occurredAt: extra?.occurredAt,
+        orderSnapshot: extra?.orderSnapshot,
+      },
+      signalOptions,
+    );
+  } catch (err) {
+    const safeMsg = (err instanceof Error ? err.message : String(err ?? "unknown")).replace(
+      /EAA[A-Za-z0-9_-]{8,}/g,
+      "[REDACTED_TOKEN]",
+    );
+    console.warn("[confirmation-team] Order lifecycle signal hook warning:", safeMsg);
+  }
 }
 
 async function syncOrderStatusFromOutcome(
@@ -724,6 +767,8 @@ async function syncOrderStatusFromOutcome(
   memberId: string,
   outcome: ConfirmationOutcomeValue,
   at: string,
+  fallbackPreviousStatus?: string | null,
+  signalOptions?: OrderLifecycleDispatchOptions,
 ): Promise<void> {
   const nextStatus = outcome === "confirmed" ? "CONFIRMED" : outcome === "rejected" ? "CANCELLED" : null;
   const note = {
@@ -745,6 +790,7 @@ async function syncOrderStatusFromOutcome(
       if (readErr) {
         throwUnlessDevMysqlConnectionError(readErr, "تعذر قراءة بيانات الطلبية من قاعدة البيانات.");
       } else if (row) {
+        const previousStatus = String(row.status ?? fallbackPreviousStatus ?? "");
         const remarks = Array.isArray(row.remarks) ? [...row.remarks, note] : [note];
         const { error: updErr } = await db
           .from("orders")
@@ -756,6 +802,12 @@ async function syncOrderStatusFromOutcome(
         if (updErr) {
           throwUnlessDevMysqlConnectionError(updErr, "تعذر تحديث حالة الطلبية في قاعدة البيانات.");
         } else {
+          if (nextStatus) {
+            await emitStaffLifecycleSignal(orderId, previousStatus, nextStatus, signalOptions, {
+              occurredAt: at,
+              ...(nextStatus === "CONFIRMED" ? { orderSnapshot: { confirmed_at: at } } : {}),
+            });
+          }
           return;
         }
       }
@@ -770,8 +822,10 @@ async function syncOrderStatusFromOutcome(
     seedDevFallbackOrdersFromMocks(all);
   }
   let changed = false;
+  let fbPrevStatus = fallbackPreviousStatus ?? null;
   for (const fb of all) {
     if (fb.id === orderId || fb.orderNumber === orderId) {
+      if (!fbPrevStatus && fb.status) fbPrevStatus = fb.status;
       if (nextStatus) fb.status = nextStatus;
       fb.remarks = [...(Array.isArray(fb.remarks) ? fb.remarks : []), note];
       changed = true;
@@ -779,6 +833,12 @@ async function syncOrderStatusFromOutcome(
   }
   if (changed && process.env.NODE_ENV !== "production") {
     saveAllFallbackOrders(all);
+  }
+  if (changed && nextStatus) {
+    await emitStaffLifecycleSignal(orderId, fbPrevStatus, nextStatus, signalOptions, {
+      occurredAt: at,
+      ...(nextStatus === "CONFIRMED" ? { orderSnapshot: { confirmed_at: at } } : {}),
+    });
   }
 }
 
@@ -1413,6 +1473,7 @@ export async function pushStaffOrderToCourier(params: {
   deliveryType?: "DOMICILE" | "STOP_DESK";
   address?: string;
   note?: string;
+  signalOptions?: OrderLifecycleDispatchOptions;
 }): Promise<{ trackingCode: string; courierId: string; courierName: string; carrierStatusAr: string }> {
   const cleanOrder = String(params.orderId || "").trim();
   if (!cleanOrder) throw new TeamValidationError("معرّف الطلبية مطلوب.", 400);
@@ -1510,6 +1571,24 @@ export async function pushStaffOrderToCourier(params: {
       }
     }
 
+    const shipKeys = canonicalOrderKeys(item, cleanOrder);
+    let qualifyingConfirmedAt: string | undefined;
+    try {
+      if (await ensureMysqlReady()) {
+        const placeholders = shipKeys.map(() => "?").join(", ");
+        const confRows = await queryRows<{ recorded_at: string }>(
+          `SELECT recorded_at FROM confirmation_outcomes WHERE order_id IN (${placeholders}) AND outcome = 'confirmed' LIMIT 1`,
+          shipKeys,
+        );
+        if (confRows[0]?.recorded_at) qualifyingConfirmedAt = String(confRows[0].recorded_at);
+      } else {
+        const confMem = memState.outcomes.find((o) => shipKeys.includes(o.orderId) && o.outcome === "confirmed");
+        if (confMem?.at) qualifyingConfirmedAt = confMem.at;
+      }
+    } catch {
+      // Non-fatal confirmation outcome timestamp lookup
+    }
+
     const now = new Date().toISOString();
     const note = {
       event: "STAFF_PUSH_COURIER",
@@ -1523,7 +1602,7 @@ export async function pushStaffOrderToCourier(params: {
       try {
         const db = getDatabaseClient() as any;
         const clean = (item.orderNumber || cleanOrder).trim();
-        const { data: row, error: readErr } = await applyOrEquals(db.from("orders").select("id, remarks"), [
+        const { data: row, error: readErr } = await applyOrEquals(db.from("orders").select("id, status, remarks"), [
           ["id", item.id],
           ["order_id", clean],
           ["order_number", clean],
@@ -1531,6 +1610,7 @@ export async function pushStaffOrderToCourier(params: {
         if (readErr) {
           throwUnlessDevMysqlConnectionError(readErr, "تعذر قراءة بيانات الطلبية من قاعدة البيانات.");
         } else if (row) {
+          const previousStatus = String(row.status ?? item.status ?? "");
           const remarks = Array.isArray(row.remarks) ? [...row.remarks, note] : [note];
           const corePatch = {
             status: "SHIPPED",
@@ -1562,6 +1642,19 @@ export async function pushStaffOrderToCourier(params: {
             console.error("[confirmation-team] pushStaffOrderToCourier orders update error:", updErr);
             throwUnlessDevMysqlConnectionError(updErr, "تعذر حفظ بيانات الشحن في قاعدة البيانات.");
           } else {
+            await emitStaffLifecycleSignal(
+              item.orderNumber || cleanOrder,
+              previousStatus,
+              "SHIPPED",
+              params.signalOptions,
+              {
+                occurredAt: qualifyingConfirmedAt ?? now,
+                orderSnapshot: {
+                  ...(qualifyingConfirmedAt ? { confirmed_at: qualifyingConfirmedAt } : {}),
+                  shipped_at: now,
+                },
+              },
+            );
             try {
               const delivTable = db.from("deliveries");
               const delivFull = {
@@ -1659,6 +1752,21 @@ export async function pushStaffOrderToCourier(params: {
     if (process.env.NODE_ENV !== "production") {
       saveAllFallbackOrders(all);
     }
+    if (!isDatabaseConfigured()) {
+      await emitStaffLifecycleSignal(
+        item.orderNumber || cleanOrder,
+        item.status,
+        "SHIPPED",
+        params.signalOptions,
+        {
+          occurredAt: qualifyingConfirmedAt ?? now,
+          orderSnapshot: {
+            ...(qualifyingConfirmedAt ? { confirmed_at: qualifyingConfirmedAt } : {}),
+            shipped_at: now,
+          },
+        },
+      );
+    }
 
     return { trackingCode, courierId: targetCourierId, courierName, carrierStatusAr };
   } finally {
@@ -1670,6 +1778,7 @@ export async function pushStaffOrderToCourier(params: {
 export async function syncStaffOrderTracking(params: {
   memberId: string;
   orderId: string;
+  signalOptions?: OrderLifecycleDispatchOptions;
 }): Promise<{ trackingCode: string; carrierStatus: string; carrierStatusAr: string }> {
   const queue = await listStaffOrderQueue(params.memberId);
   const item = queue.find((o) => o.id === params.orderId || o.orderNumber === params.orderId);
@@ -1731,6 +1840,14 @@ export async function syncStaffOrderTracking(params: {
         console.error("[confirmation-team] syncStaffOrderTracking orders update error:", orderSyncErr);
         throwUnlessDevMysqlConnectionError(orderSyncErr, "تعذر حفظ حالة التتبع في قاعدة البيانات.");
       } else {
+        if (bridgePatch.storeStatusChanged && bridgePatch.status) {
+          await emitStaffLifecycleSignal(
+            item.orderNumber,
+            item.status,
+            bridgePatch.status.toUpperCase(),
+            params.signalOptions,
+          );
+        }
         try {
           const delivTable = db.from("deliveries");
           if (typeof delivTable?.update === "function") {
@@ -1769,6 +1886,14 @@ export async function syncStaffOrderTracking(params: {
   }
   if (updated && process.env.NODE_ENV !== "production") {
     saveAllFallbackOrders(all);
+  }
+  if (!isDatabaseConfigured() && bridgePatch.storeStatusChanged && bridgePatch.status) {
+    await emitStaffLifecycleSignal(
+      item.orderNumber,
+      item.status,
+      bridgePatch.status.toUpperCase(),
+      params.signalOptions,
+    );
   }
 
   return { trackingCode: item.trackingCode, carrierStatus: rawStatus, carrierStatusAr: statusAr };

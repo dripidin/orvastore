@@ -16,6 +16,7 @@
 import { applyOrEquals, getDatabaseClient, isDatabaseConfigured, sanitizeOrIdentifier } from "@/lib/db";
 import {
   type MetaDispatchOptions,
+  type MetaEnqueueResult,
   onOrderDeliveredMetaCapi,
   onOrderStatusChangedMetaCapi,
 } from "@/lib/integrations/meta/capi-service";
@@ -24,13 +25,80 @@ import { getStoredFallbackOrders } from "@/lib/orders-store";
 import { updateCustomerRiskReputation } from "@/lib/risk/order-risk-engine";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PURCHASE_STATUSES = new Set(["CONFIRMED", "PUSHED"]);
+const PURCHASE_STATUSES = new Set(["CONFIRMED", "PUSHED", "SHIPPED"]);
 const PRE_CONFIRMATION_STATUSES = new Set(["PENDING", "NEW", "UNCONFIRMED", "WAITING", ""]);
+
+function redactTokens(message: string): string {
+  return message.replace(/EAA[A-Za-z0-9_-]{8,}/g, "[REDACTED_TOKEN]");
+}
+
+function logMetaLifecycleOutcome(
+  stage: "purchase_confirm" | "delivered_backfill",
+  orderNumber: string,
+  settled: PromiseSettledResult<MetaEnqueueResult>,
+): void {
+  if (settled.status === "rejected") {
+    console.error(
+      "[Meta CAPI Lifecycle Rejected]",
+      JSON.stringify({
+        stage,
+        orderNumber,
+        error: redactTokens(settled.reason instanceof Error ? settled.reason.message : String(settled.reason ?? "unknown")),
+      }),
+    );
+    return;
+  }
+  const res = settled.value;
+  if (res.skipped) {
+    console.warn(
+      "[Meta CAPI Lifecycle Skipped]",
+      JSON.stringify({
+        stage,
+        orderNumber,
+        eventName: res.eventName,
+        eventId: res.eventId,
+        stale: res.stale ?? false,
+        reason: res.reason ?? "unknown",
+        ...(res.error ? { error: redactTokens(res.error) } : {}),
+      }),
+    );
+  } else if (res.status === "PERMANENT_FAILED") {
+    console.error(
+      "[Meta CAPI Lifecycle Permanent Failure]",
+      JSON.stringify({
+        stage,
+        orderNumber,
+        eventName: res.eventName,
+        eventId: res.eventId,
+        outboxId: res.outboxId,
+        httpStatus: res.httpStatus,
+        fbtraceId: res.fbtraceId,
+        error: redactTokens(String(res.error ?? res.reason ?? "")),
+      }),
+    );
+  } else if (res.status === "RETRY_SCHEDULED" || res.status === "PENDING") {
+    console.warn(
+      "[Meta CAPI Lifecycle Deferred/Retry]",
+      JSON.stringify({
+        stage,
+        orderNumber,
+        eventName: res.eventName,
+        eventId: res.eventId,
+        outboxId: res.outboxId,
+        status: res.status,
+        httpStatus: res.httpStatus,
+        reason: res.reason,
+        error: res.error ? redactTokens(res.error) : undefined,
+      }),
+    );
+  }
+}
 
 export interface OrderLifecycleTransitionInput {
   orderId: string;
   previousStatus?: string | null;
   nextStatus: string;
+  occurredAt?: string | Date | number | null;
   orderSnapshot?: Record<string, unknown>;
 }
 
@@ -97,15 +165,16 @@ export async function notifyOrderLifecycleStatusChange(
     .toUpperCase();
   if (!next || prev === next) return;
 
-  // 1. Standard CONFIRMED / PUSHED conversion hooks
+  // 1. Standard CONFIRMED / PUSHED / SHIPPED conversion hooks
   if (PURCHASE_STATUSES.has(next) && PRE_CONFIRMATION_STATUSES.has(prev)) {
     const { orderNumber, merged } = await resolveOrderRow(input.orderId, input.orderSnapshot);
-    await Promise.allSettled([
+    const settled = await Promise.allSettled([
       onOrderStatusChangedMetaCapi(
         {
           orderId: input.orderId,
           previousStatus: input.previousStatus,
           nextStatus: input.nextStatus,
+          occurredAt: input.occurredAt,
           orderSnapshot: merged,
         },
         options?.meta,
@@ -120,6 +189,7 @@ export async function notifyOrderLifecycleStatusChange(
         options?.tiktok,
       ),
     ]);
+    logMetaLifecycleOutcome("purchase_confirm", orderNumber || input.orderId, settled[0]);
     return;
   }
 
@@ -127,12 +197,27 @@ export async function notifyOrderLifecycleStatusChange(
   if (next === "DELIVERED") {
     const { dbId, orderNumber, merged } = await resolveOrderRow(input.orderId, input.orderSnapshot);
     const nowIso = new Date().toISOString();
+    const rawDeliveredAt =
+      input.occurredAt ??
+      merged.delivery_verified_at ??
+      merged.deliveryVerifiedAt ??
+      merged.delivered_at ??
+      merged.deliveredAt ??
+      null;
+    const effectiveDeliveredAtIso =
+      typeof rawDeliveredAt === "string" && rawDeliveredAt.trim()
+        ? rawDeliveredAt
+        : rawDeliveredAt instanceof Date && Number.isFinite(rawDeliveredAt.getTime())
+          ? rawDeliveredAt.toISOString()
+          : typeof rawDeliveredAt === "number" && Number.isFinite(rawDeliveredAt) && rawDeliveredAt > 0
+            ? new Date(rawDeliveredAt > 1_000_000_000_000 ? rawDeliveredAt : rawDeliveredAt * 1000).toISOString()
+            : nowIso;
 
     if (isDatabaseConfigured() && (dbId || orderNumber)) {
       try {
         const db = getDatabaseClient() as any;
         const patch = {
-          delivery_verified_at: nowIso,
+          delivery_verified_at: effectiveDeliveredAtIso,
           is_spam: false,
           risk_score: 0,
           risk_level: "LOW",
@@ -165,7 +250,7 @@ export async function notifyOrderLifecycleStatusChange(
       ...merged,
       is_spam: false,
       isSpam: false,
-      delivery_verified_at: nowIso,
+      delivery_verified_at: effectiveDeliveredAtIso,
     };
 
     await updateCustomerRiskReputation({
@@ -176,10 +261,11 @@ export async function notifyOrderLifecycleStatusChange(
       notes: `Verified actual delivery on order ${orderNumber}`,
     });
 
-    await Promise.allSettled([
+    const settled = await Promise.allSettled([
       onOrderDeliveredMetaCapi(
         {
           orderId: orderNumber || input.orderId,
+          occurredAt: (rawDeliveredAt as string | Date | number | null | undefined) ?? effectiveDeliveredAtIso,
           orderSnapshot: verifiedSnapshot,
         },
         options?.meta,
@@ -194,6 +280,7 @@ export async function notifyOrderLifecycleStatusChange(
         options?.tiktok,
       ),
     ]);
+    logMetaLifecycleOutcome("delivered_backfill", orderNumber || input.orderId, settled[0]);
     return;
   }
 

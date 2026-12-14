@@ -23,6 +23,7 @@ import { rerouteOrderAction } from "../../src/app/actions/reroute";
 import { getAdminSettingsAction, saveSettingsAction } from "../../src/app/actions/settings";
 import { GET as adminSettingsGET, POST as adminSettingsPOST } from "../../src/app/api/admin-settings/route";
 import { GET as cronReconcileGET } from "../../src/app/api/cron/reconcile-couriers/route";
+import { POST as confirmDeskReconActionsPOST } from "../../src/app/api/confirm-desk/reconciliation/actions/route";
 import { POST as deliveryPOST } from "../../src/app/api/delivery/route";
 import { GET as metaCapiGET, POST as metaCapiPOST } from "../../src/app/api/integrations/meta-capi/route";
 import { buildCleanLandingUrl, readFbpFromCookie } from "../../src/lib/analytics/attribution-tracker";
@@ -37,6 +38,7 @@ import {
   generateSessionToken,
   SESSION_COOKIE_NAME,
 } from "../../src/lib/auth/admin-auth";
+import { signStaffSession, STAFF_COOKIE } from "../../src/lib/auth/staff-auth";
 import { __testResetDatabaseInstance, __testSetDatabaseClient } from "../../src/lib/db";
 import {
   claimAndFlushMetaCapiOutbox,
@@ -47,8 +49,12 @@ import {
   isMaskedMetaToken,
   maskMetaToken,
   onOrderCreatedMetaCapi,
+  onOrderDeliveredMetaCapi,
   onOrderStatusChangedMetaCapi,
+  resolvePurchaseEventTimeSeconds,
+  retryMetaOutboxEvent,
 } from "../../src/lib/integrations/meta/capi-service";
+import { notifyOrderLifecycleStatusChange } from "../../src/lib/integrations/order-lifecycle-signals";
 import {
   buildMetaFbc,
   buildMetaUserData,
@@ -62,6 +68,13 @@ import {
   splitNameForMeta,
 } from "../../src/lib/integrations/meta/hashing";
 import { processNormalizedTikTokLead } from "../../src/lib/integrations/tiktok/leads";
+import {
+  __testResetConfirmationTeamMemory,
+  createConfirmationMember,
+  pushStaffOrderToCourier,
+  recordConfirmationOutcome,
+  syncStaffOrderTracking,
+} from "../../src/lib/team/confirmation-team";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -496,6 +509,18 @@ async function main() {
         status: mockGraphStatus,
         headers: { "content-type": "application/json" },
       });
+    }
+    if (url.includes("/api/v1/get/tracking/info")) {
+      return new Response(
+        JSON.stringify({
+          status: "livred",
+          activity: [{ date: "2026-12-14", time: "12:00", status: "livred" }],
+        }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        },
+      );
     }
     return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), {
       status: 200,
@@ -1239,6 +1264,578 @@ async function main() {
       assert.equal(metaRowsAfter, metaRowsBefore, "TikTok Lead Gen must create ZERO Meta CAPI outbox events");
       assert.equal(graphCalls.length, graphCallsBefore, "TikTok Lead Gen must make ZERO Meta Graph API requests");
     });
+
+    // ── 8. Token Decryption Failures, Observability & Inspector Diagnostics ──
+    await runTest(
+      "08. Token decryption failures are logged safely, distinguished from missing config, and surfaced in Inspector API",
+      async () => {
+        const savedNodeEnv = process.env.NODE_ENV;
+        const savedMetaKey = process.env.META_TOKEN_ENCRYPTION_KEY;
+        const adminToken = generateSessionToken("sid_meta_capi_decrypt_diag_08");
+
+        const capturedErrors: string[] = [];
+        const origConsoleError = console.error;
+        console.error = (...args: unknown[]) => {
+          capturedErrors.push(args.map((a) => String(a)).join(" "));
+        };
+
+        try {
+          (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+
+          // 8a. Missing encryption key in production
+          delete process.env.META_TOKEN_ENCRYPTION_KEY;
+          delete process.env.TIKTOK_TOKEN_ENCRYPTION_KEY;
+          const missingCfg = await getServerMetaConfig();
+          assert.equal(missingCfg.hasEncryptedTokenInDb, true);
+          assert.equal(missingCfg.hasCapiToken, false);
+          assert.equal(missingCfg.encryptionKeyConfigured, false);
+          assert.equal(missingCfg.encryptionKeyStatus, "missing");
+          assert.equal(missingCfg.tokenDecryptionStatus, "missing_encryption_key");
+          assert.ok(missingCfg.tokenDecryptionError);
+          assert.equal(capturedErrors.some((line) => line.includes("meta_capi_token_decrypt_failed")), true);
+          assert.equal(capturedErrors.join("\n").includes(TEST_CAPI_TOKEN), false, "Logs must never leak token");
+
+          const deferredLead = await onOrderCreatedMetaCapi({
+            orderNumber: "ORV-DECRYPT-MISSING-KEY",
+            customerName: "Salim Key",
+            customerPhone: "0550998811",
+            subtotal: 4950,
+          });
+          assert.equal(deferredLead.enqueued, true);
+          assert.equal(deferredLead.status, "PENDING");
+          assert.equal(deferredLead.reason, "missing_encryption_key");
+          assert.ok(deferredLead.error);
+
+          const flushSkipped = await claimAndFlushMetaCapiOutbox({ limit: 5 });
+          assert.equal(flushSkipped.skippedReason, "missing_encryption_key");
+
+          // 8b. Invalid encryption key format / entropy
+          process.env.META_TOKEN_ENCRYPTION_KEY = "not-a-valid-hex-key";
+          const invalidCfg = await getServerMetaConfig();
+          assert.equal(invalidCfg.encryptionKeyConfigured, false);
+          assert.equal(invalidCfg.encryptionKeyStatus, "invalid");
+          assert.equal(invalidCfg.tokenDecryptionStatus, "invalid_encryption_key");
+
+          // 8c. High-entropy valid 32-byte key that does not match the stored envelope -> decrypt_failed + Inspector exposure
+          process.env.META_TOKEN_ENCRYPTION_KEY = crypto.randomBytes(32).toString("hex");
+          const wrongCfg = await getServerMetaConfig();
+          assert.equal(wrongCfg.encryptionKeyConfigured, true);
+          assert.equal(wrongCfg.encryptionKeyStatus, "env");
+          assert.equal(wrongCfg.tokenDecryptionStatus, "decrypt_failed");
+
+          const inspectorRes = await metaCapiGET(makeAdminRequest("/api/integrations/meta-capi/", { token: adminToken }));
+          assert.equal(inspectorRes.status, 200);
+          const inspectorJson = (await inspectorRes.json()) as {
+            configSummary: {
+              tokenSource: string;
+              tokenDecryptionHealth: string;
+              tokenDecryptionError: string | null;
+              encryptionKeyConfigured: boolean;
+              hasTestEventCode: boolean;
+              testEventCode: string;
+            };
+            outboxHealth: { available: boolean; byStatus: Record<string, number> };
+            cronHealth: { cronSecretConfigured: boolean; endpoint: string };
+          };
+          assert.equal(inspectorJson.configSummary.tokenDecryptionHealth, "decrypt_failed");
+          assert.ok(inspectorJson.configSummary.tokenDecryptionError);
+          assert.equal(inspectorJson.configSummary.hasTestEventCode, true);
+          assert.equal(inspectorJson.configSummary.testEventCode, "TEST_EV_42");
+          assert.equal(inspectorJson.outboxHealth.available, true);
+          assert.ok((inspectorJson.outboxHealth.byStatus.SENT ?? 0) >= 1);
+          assert.equal(inspectorJson.cronHealth.cronSecretConfigured, true);
+        } finally {
+          console.error = origConsoleError;
+          (process.env as Record<string, string | undefined>).NODE_ENV = savedNodeEnv;
+          process.env.META_TOKEN_ENCRYPTION_KEY = savedMetaKey;
+        }
+      },
+    );
+
+    // ── 9. Confirmation Desk Lifecycle Transitions & Duplicate Purchase Prevention ──
+    await runTest(
+      "09. Confirmation Desk CONFIRMED, SHIPPED, DELIVERED & reconciliation trigger CAPI cleanly without duplicates",
+      async () => {
+        __testResetConfirmationTeamMemory();
+        mockGraphStatus = 200;
+        mockGraphBody = { events_received: 1, fbtrace_id: "fb_confirm_desk_ok" };
+        graphCalls.length = 0;
+
+        await pg.exec(`
+          ALTER TABLE public.orders
+            ADD COLUMN IF NOT EXISTS courier_id TEXT,
+            ADD COLUMN IF NOT EXISTS courier_name TEXT,
+            ADD COLUMN IF NOT EXISTS courier_status TEXT,
+            ADD COLUMN IF NOT EXISTS courier_status_ar TEXT,
+            ADD COLUMN IF NOT EXISTS courier_last_synced_at TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS tracking_code TEXT;
+        `);
+
+        const member = await createConfirmationMember({
+          name: "Nadia Confirm",
+          username: "nadia_capi_test",
+          password: "StaffPassword#2026",
+        });
+
+        // 9a. recordConfirmationOutcome("confirmed") -> CONFIRMED triggers Purchase; subsequent pushStaffOrderToCourier -> SHIPPED must NOT duplicate
+        const ordConf = "ORV-DESK-CONF-01";
+        await pg.query(
+          `INSERT INTO public.orders (order_id, order_number, customer_name, full_name, customer_phone, phone, wilaya_code, wilaya_name, commune_name, pack_id, product_name, subtotal, delivery_fee, total, total_payable, status)
+           VALUES ($1, $1, 'Mourad Hakim', 'Mourad Hakim', '0551445566', '0551445566', 16, 'Alger', 'Bab Ezzouar', 'PACK1', 'Pack 1', 4950, 500, 5450, 5450, 'PENDING')`,
+          [ordConf],
+        );
+
+        await recordConfirmationOutcome({
+          orderId: ordConf,
+          memberId: member.id,
+          outcome: "confirmed",
+          at: new Date().toISOString(),
+        });
+
+        const confPurchaseRows = (
+          await pg.query<{ event_id: string; status: string }>(
+            "SELECT event_id, status FROM public.meta_conversion_events WHERE event_name = 'Purchase' AND order_id = $1",
+            [ordConf],
+          )
+        ).rows;
+        assert.equal(confPurchaseRows.length, 1);
+        assert.equal(confPurchaseRows[0].event_id, `purchase:${ordConf}`);
+        assert.equal(confPurchaseRows[0].status, "SENT");
+        const callsAfterConfirm = graphCalls.length;
+
+        // Now push same confirmed order to mock courier -> transitions CONFIRMED -> SHIPPED, must NOT duplicate Purchase
+        await pushStaffOrderToCourier({
+          memberId: member.id,
+          operatorLabel: "Staff:nadia_capi_test",
+          orderId: ordConf,
+          courierId: "mock",
+        });
+        assert.equal(
+          graphCalls.length,
+          callsAfterConfirm,
+          "pushStaffOrderToCourier after CONFIRMED must not dispatch duplicate Purchase",
+        );
+
+        // 9b. Direct PENDING -> pushStaffOrderToCourier (SHIPPED) triggers Purchase; syncStaffOrderTracking (DELIVERED) triggers OrderDelivered without duplicating Purchase
+        const ordShip = "ORV-DESK-DIRECT-02";
+        await pg.query(
+          `INSERT INTO public.orders (order_id, order_number, customer_name, full_name, customer_phone, phone, wilaya_code, wilaya_name, commune_name, pack_id, product_name, subtotal, delivery_fee, total, total_payable, status)
+           VALUES ($1, $1, 'Riad Belkacem', 'Riad Belkacem', '0662334455', '0662334455', 16, 'Alger', 'Kouba', 'PACK2', 'Pack 2', 12950, 500, 13450, 13450, 'PENDING')`,
+          [ordShip],
+        );
+
+        await pushStaffOrderToCourier({
+          memberId: member.id,
+          operatorLabel: "Staff:nadia_capi_test",
+          orderId: ordShip,
+          courierId: "mock",
+        });
+        const directShipPurchase = (
+          await pg.query<{ event_id: string; status: string }>(
+            "SELECT event_id, status FROM public.meta_conversion_events WHERE event_name = 'Purchase' AND order_id = $1",
+            [ordShip],
+          )
+        ).rows;
+        assert.equal(directShipPurchase.length, 1);
+        assert.equal(directShipPurchase[0].status, "SENT");
+
+        // Switch courier on row to redex so syncStaffOrderTracking queries mocked EcoTrack tracking -> 'livree' -> DELIVERED
+        process.env.REDEX_API_TOKEN = "mock-redex-token-for-test";
+        await pg.query("UPDATE public.orders SET courier_id = 'redex' WHERE order_id = $1", [ordShip]);
+        await syncStaffOrderTracking({
+          memberId: member.id,
+          orderId: ordShip,
+        });
+
+        const delivEvents = (
+          await pg.query<{ event_name: string; event_id: string; status: string }>(
+            "SELECT event_name, event_id, status FROM public.meta_conversion_events WHERE order_id = $1 ORDER BY event_name",
+            [ordShip],
+          )
+        ).rows;
+        assert.equal(delivEvents.filter((e) => e.event_name === "Purchase").length, 1, "No duplicate Purchase");
+        assert.equal(delivEvents.filter((e) => e.event_name === "OrderDelivered").length, 1);
+        assert.equal(delivEvents.find((e) => e.event_name === "OrderDelivered")?.status, "SENT");
+
+        // 9c. Confirm Desk Reconciliation API manual_override_status -> CONFIRMED triggers Purchase while stripping ad fields from response
+        const ordRecon = "ORV-DESK-RECON-03";
+        await pg.query(
+          `INSERT INTO public.orders (order_id, order_number, customer_name, full_name, customer_phone, phone, wilaya_code, wilaya_name, commune_name, pack_id, product_name, subtotal, delivery_fee, total, total_payable, fbclid, status)
+           VALUES ($1, $1, 'Walid Ziane', 'Walid Ziane', '0770112233', '0770112233', 16, 'Alger', 'Hydra', 'PACK1', 'Pack 1', 4950, 500, 5450, 5450, 'IwAR_staff_hidden_click', 'PENDING')`,
+          [ordRecon],
+        );
+
+        const staffCookie = signStaffSession(member.id);
+        const reconReq = new NextRequest("https://orva-store.com/api/confirm-desk/reconciliation/actions/", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            host: "orva-store.com",
+            origin: "https://orva-store.com",
+            cookie: `${STAFF_COOKIE}=${staffCookie}`,
+          },
+          body: JSON.stringify({
+            action: "manual_override_status",
+            manualStatus: "CONFIRMED",
+            items: [{ storeOrderId: ordRecon, storeOrderStatus: "pending" }],
+          }),
+        });
+        const reconRes = await confirmDeskReconActionsPOST(reconReq);
+        assert.equal(reconRes.status, 200);
+        const reconText = await reconRes.text();
+        assert.equal(reconText.includes("IwAR_staff_hidden_click"), false, "Staff response must never leak ad click ID");
+
+        const reconPurchase = (
+          await pg.query<{ status: string }>(
+            "SELECT status FROM public.meta_conversion_events WHERE event_name = 'Purchase' AND order_id = $1",
+            [ordRecon],
+          )
+        ).rows;
+        assert.equal(reconPurchase.length, 1);
+        assert.equal(reconPurchase[0].status, "SENT");
+
+        // 9d. recordConfirmationOutcome("rejected") -> CANCELLED triggers lifecycle safely with ZERO Purchase / OrderDelivered events
+        const ordCancel = "ORV-DESK-CANCEL-04";
+        await pg.query(
+          `INSERT INTO public.orders (order_id, order_number, customer_name, full_name, customer_phone, phone, wilaya_code, wilaya_name, commune_name, pack_id, product_name, subtotal, delivery_fee, total, total_payable, status)
+           VALUES ($1, $1, 'Nabil Reject', 'Nabil Reject', '0559112233', '0559112233', 16, 'Alger', 'Hydra', 'PACK1', 'Pack 1', 4950, 500, 5450, 5450, 'PENDING')`,
+          [ordCancel],
+        );
+        const callsBeforeCancel = graphCalls.length;
+        await recordConfirmationOutcome({
+          orderId: ordCancel,
+          memberId: member.id,
+          outcome: "rejected",
+          at: new Date().toISOString(),
+        });
+        assert.equal(graphCalls.length, callsBeforeCancel, "CANCELLED must not call Meta Graph API");
+        const cancelEvents = (
+          await pg.query<{ cnt: string }>(
+            "SELECT count(*) AS cnt FROM public.meta_conversion_events WHERE order_id = $1",
+            [ordCancel],
+          )
+        ).rows[0].cnt;
+        assert.equal(Number(cancelEvents), 0, "CANCELLED must emit ZERO Purchase or OrderDelivered events");
+      },
+    );
+
+    // ── 10. Purchase & OrderDelivered Actual Occurrence Timestamps & Stale Rejection ──
+    await runTest(
+      "10. Purchase/OrderDelivered preserve actual occurrence timestamps and mark out-of-window events stale without fabricating now",
+      async () => {
+        const fixedNowSec = Math.floor(Date.now() / 1000);
+
+        const tenDaysAgoSec = fixedNowSec - 10 * 24 * 60 * 60;
+        const tenDaysAgo = new Date(tenDaysAgoSec * 1000).toISOString();
+        const delayedRes = resolvePurchaseEventTimeSeconds(tenDaysAgo, fixedNowSec);
+        assert.equal(delayedRes.stale, true, "Event >6.8d old must be flagged stale");
+        assert.equal(delayedRes.adjusted, false, "Old timestamp must NOT be replaced with now");
+        assert.equal(delayedRes.reason, "stale_outside_meta_window");
+        assert.equal(delayedRes.eventTime, tenDaysAgoSec, "Original historical timestamp must be preserved verbatim");
+
+        const invalidRes = resolvePurchaseEventTimeSeconds("not-a-valid-date", fixedNowSec);
+        assert.equal(invalidRes.stale, true);
+        assert.equal(invalidRes.reason, "invalid_event_time");
+
+        const futureRes = resolvePurchaseEventTimeSeconds((fixedNowSec + 3600) * 1000, fixedNowSec);
+        assert.equal(futureRes.stale, false);
+        assert.equal(futureRes.adjusted, true);
+        assert.equal(futureRes.reason, "clamped_future_timestamp");
+        assert.equal(futureRes.eventTime, fixedNowSec);
+
+        const recentRes = resolvePurchaseEventTimeSeconds((fixedNowSec - 3600) * 1000, fixedNowSec);
+        assert.equal(recentRes.stale, false);
+        assert.equal(recentRes.adjusted, false);
+        assert.equal(recentRes.eventTime, fixedNowSec - 3600);
+
+        // End-to-end: 10-day-old pending order confirmed TODAY -> confirmation occurred today -> SENT with today's confirmation timestamp
+        mockGraphStatus = 200;
+        mockGraphBody = { events_received: 1, fbtrace_id: "fb_delayed_confirm_today_ok" };
+        graphCalls.length = 0;
+
+        const delayedOrderId = "ORV-DELAYED-10D";
+        await pg.query(
+          `INSERT INTO public.orders (order_id, order_number, customer_name, full_name, customer_phone, phone, wilaya_code, wilaya_name, commune_name, pack_id, product_name, subtotal, delivery_fee, total, total_payable, status, created_at)
+           VALUES ($1, $1, 'Hichem Late', 'Hichem Late', '0554112233', '0554112233', 16, 'Alger', 'Cheraga', 'PACK1', 'Pack 1', 4950, 500, 5450, 5450, 'pending', now() - interval '10 days')`,
+          [delayedOrderId],
+        );
+
+        const delayedConfirm = await onOrderStatusChangedMetaCapi({
+          orderId: delayedOrderId,
+          previousStatus: "pending",
+          nextStatus: "CONFIRMED",
+        });
+        assert.equal(delayedConfirm.enqueued, true);
+        assert.equal(delayedConfirm.status, "SENT");
+        assert.equal(graphCalls.length, 1);
+
+        const sentPayloadEvent = ((graphCalls[0].body.data as Array<Record<string, unknown>>) ?? [])[0];
+        const sentEventTime = Number(sentPayloadEvent?.event_time ?? 0);
+        const nowCheckSec = Math.floor(Date.now() / 1000);
+        assert.ok(
+          sentEventTime >= nowCheckSec - 30 && sentEventTime <= nowCheckSec + 5,
+          `Live confirmation Purchase event_time (${sentEventTime}) must reflect today's confirmation, not createdAt`,
+        );
+
+        // 12-day-old order delivered TODAY -> delivery & Purchase backfill reflect today's conversion timestamp (SENT)
+        const delayedDelivId = "ORV-DELAYED-DELIV-12D";
+        await pg.query(
+          `INSERT INTO public.orders (order_id, order_number, customer_name, full_name, customer_phone, phone, wilaya_code, wilaya_name, commune_name, pack_id, product_name, subtotal, delivery_fee, total, total_payable, status, created_at)
+           VALUES ($1, $1, 'Kamel Twelve', 'Kamel Twelve', '0667889900', '0667889900', 16, 'Alger', 'Draria', 'PACK2', 'Pack 2', 12950, 500, 13450, 13450, 'SHIPPED', now() - interval '12 days')`,
+          [delayedDelivId],
+        );
+
+        const delivRes = await onOrderDeliveredMetaCapi({ orderId: delayedDelivId });
+        assert.equal(delivRes.status, "SENT");
+        const delivBackfillRows = (
+          await pg.query<{ event_name: string; status: string; event_time: string }>(
+            "SELECT event_name, status, event_time FROM public.meta_conversion_events WHERE order_id = $1 ORDER BY event_name",
+            [delayedDelivId],
+          )
+        ).rows;
+        assert.equal(delivBackfillRows.length, 2);
+        for (const r of delivBackfillRows) {
+          assert.equal(r.status, "SENT");
+          assert.ok(Number(r.event_time) >= nowCheckSec - 30);
+        }
+      },
+    );
+
+    // ── 11. Checkout Dispatch Error/Skip Observability & Zero False Purchase ──
+    await runTest(
+      "11. Checkout logs skipped/retry/permanent-failed CAPI outcomes clearly and never fires false Purchase",
+      async () => {
+        const { submitCodOrderAction } = await import("../../src/app/actions/checkout");
+        const warnLogs: string[] = [];
+        const errLogs: string[] = [];
+        const origWarn = console.warn;
+        const origErr = console.error;
+        console.warn = (...args: unknown[]) => warnLogs.push(args.map((a) => String(a)).join(" "));
+        console.error = (...args: unknown[]) => errLogs.push(args.map((a) => String(a)).join(" "));
+
+        try {
+          // 11a. HTTP 400 permanent failure during checkout Lead dispatch
+          mockGraphStatus = 400;
+          mockGraphBody = { error: { message: "Invalid access token format", fbtrace_id: "fb_chk_400" } };
+          const chk400 = await submitCodOrderAction({
+            customerName: "Amir Checkout Fail",
+            customerPhone: "0556123456",
+            wilayaCode: 16,
+            wilayaName: "Alger",
+            communeName: "Hydra",
+            deliveryAddress: "Rue 1",
+            deliveryType: "DOMICILE",
+            packId: "PACK1",
+            productName: "Pack 1",
+            productPrice: 4950,
+            shippingFee: 500,
+            totalPayable: 5450,
+            idempotencyKey: `chk-perm-fail-${Date.now()}`,
+          });
+          assert.equal(chk400.success, true);
+          assert.equal(
+            errLogs.some((l) => l.includes("[Meta CAPI Checkout Lead Permanent Failure]") && l.includes(chk400.orderNumber!)),
+            true,
+          );
+
+          // Ensure ZERO Purchase events were created by checkout
+          const falsePurchases = (
+            await pg.query<{ cnt: string }>(
+              "SELECT count(*) AS cnt FROM public.meta_conversion_events WHERE event_name = 'Purchase' AND order_id = $1",
+              [chk400.orderNumber],
+            )
+          ).rows[0].cnt;
+          assert.equal(Number(falsePurchases), 0, "Checkout submit must NEVER fire Purchase");
+
+          // 11b. HTTP 500 retry-scheduled outcome during checkout Lead dispatch
+          mockGraphStatus = 500;
+          mockGraphBody = { error: { message: "Graph temporary 500", fbtrace_id: "fb_chk_500" } };
+          const chk500 = await submitCodOrderAction({
+            customerName: "Bilal Checkout Retry",
+            customerPhone: "0668123456",
+            wilayaCode: 16,
+            wilayaName: "Alger",
+            communeName: "Hydra",
+            deliveryAddress: "Rue 2",
+            deliveryType: "DOMICILE",
+            packId: "PACK1",
+            productName: "Pack 1",
+            productPrice: 4950,
+            shippingFee: 500,
+            totalPayable: 5450,
+            idempotencyKey: `chk-retry-${Date.now()}`,
+          });
+          assert.equal(chk500.success, true);
+          assert.equal(
+            warnLogs.some((l) => l.includes("[Meta CAPI Checkout Lead Deferred/Retry]") && l.includes(chk500.orderNumber!)),
+            true,
+          );
+        } finally {
+          console.warn = origWarn;
+          console.error = origErr;
+          mockGraphStatus = 200;
+          mockGraphBody = { events_received: 1, fbtrace_id: "fbtrace_default_ok" };
+        }
+      },
+    );
+
+    // ── 12. Delayed Status Transitions, Stale Event Marking & Delayed Outbox Retries ──
+    await runTest(
+      "12. Delayed status transitions use true occurrence timestamps, mark >7d stale safely, and block delayed outbox retries past 7d",
+      async () => {
+        mockGraphStatus = 200;
+        mockGraphBody = { events_received: 1, fbtrace_id: "fb_delayed_truth_ok" };
+        graphCalls.length = 0;
+
+        await pg.exec(`ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS delivery_verified_at TIMESTAMPTZ;`);
+
+        const nowSec = Math.floor(Date.now() / 1000);
+        const twoDaysAgoSec = nowSec - 2 * 24 * 60 * 60;
+        const twoDaysAgoIso = new Date(twoDaysAgoSec * 1000).toISOString();
+        const nineDaysAgoSec = nowSec - 9 * 24 * 60 * 60;
+        const nineDaysAgoIso = new Date(nineDaysAgoSec * 1000).toISOString();
+
+        // 12a. Delayed CONFIRMED transition (occurred 2 days ago, within window) sends exact -2d confirmation timestamp
+        const ordConf2d = "ORV-TRANS-CONF-2D";
+        await pg.query(
+          `INSERT INTO public.orders (order_id, order_number, customer_name, full_name, customer_phone, phone, wilaya_code, wilaya_name, commune_name, pack_id, product_name, subtotal, delivery_fee, total, total_payable, status, created_at)
+           VALUES ($1, $1, 'Yacine TwoDays', 'Yacine TwoDays', '0550102030', '0550102030', 16, 'Alger', 'Hydra', 'PACK1', 'Pack 1', 4950, 500, 5450, 5450, 'PENDING', now() - interval '4 days')`,
+          [ordConf2d],
+        );
+        await notifyOrderLifecycleStatusChange({
+          orderId: ordConf2d,
+          previousStatus: "PENDING",
+          nextStatus: "CONFIRMED",
+          occurredAt: twoDaysAgoIso,
+        });
+        const conf2dPayload = ((graphCalls[graphCalls.length - 1].body.data as Array<Record<string, unknown>>) ?? [])[0];
+        assert.equal(Number(conf2dPayload?.event_time), twoDaysAgoSec, "CONFIRMED must send exact historical confirmation time");
+
+        // 12b. SHIPPED transition uses qualifying purchase confirmation timestamp (confirmed_at), not ship time
+        const ordShipConfirmed = "ORV-TRANS-SHIP-QUAL-2D";
+        await pg.query(
+          `INSERT INTO public.orders (order_id, order_number, customer_name, full_name, customer_phone, phone, wilaya_code, wilaya_name, commune_name, pack_id, product_name, subtotal, delivery_fee, total, total_payable, status, created_at)
+           VALUES ($1, $1, 'Samira ShipQual', 'Samira ShipQual', '0661203040', '0661203040', 16, 'Alger', 'Kouba', 'PACK2', 'Pack 2', 12950, 500, 13450, 13450, 'PENDING', now() - interval '4 days')`,
+          [ordShipConfirmed],
+        );
+        await onOrderStatusChangedMetaCapi({
+          orderId: ordShipConfirmed,
+          previousStatus: "PENDING",
+          nextStatus: "SHIPPED",
+          occurredAt: new Date(nowSec * 1000).toISOString(),
+          orderSnapshot: { confirmed_at: twoDaysAgoIso },
+        });
+        const shipPayload = ((graphCalls[graphCalls.length - 1].body.data as Array<Record<string, unknown>>) ?? [])[0];
+        assert.equal(
+          Number(shipPayload?.event_time),
+          twoDaysAgoSec,
+          "SHIPPED must use qualifying purchase confirmation timestamp when available",
+        );
+
+        // 12c. DELIVERED uses actual delivery_verified_at timestamp for OrderDelivered (within window: -36h)
+        const thirtySixHoursAgoSec = nowSec - 36 * 60 * 60;
+        const thirtySixHoursAgoIso = new Date(thirtySixHoursAgoSec * 1000).toISOString();
+        const ordDeliv36h = "ORV-TRANS-DELIV-36H";
+        await pg.query(
+          `INSERT INTO public.orders (order_id, order_number, customer_name, full_name, customer_phone, phone, wilaya_code, wilaya_name, commune_name, pack_id, product_name, subtotal, delivery_fee, total, total_payable, status, delivery_verified_at)
+           VALUES ($1, $1, 'Nora Delivered', 'Nora Delivered', '0772304050', '0772304050', 16, 'Alger', 'Cheraga', 'PACK1', 'Pack 1', 4950, 500, 5450, 5450, 'DELIVERED', $2)`,
+          [ordDeliv36h, thirtySixHoursAgoIso],
+        );
+        await notifyOrderLifecycleStatusChange({
+          orderId: ordDeliv36h,
+          previousStatus: "SHIPPED",
+          nextStatus: "DELIVERED",
+        });
+        const delivOrderDeliveredCall = graphCalls.find((call) => {
+          const ev = ((call.body.data as Array<Record<string, unknown>>) ?? [])[0];
+          return ev?.event_id === `delivered:${ordDeliv36h}`;
+        });
+        assert.ok(delivOrderDeliveredCall, "OrderDelivered must dispatch when within 7d");
+        const delivEv = ((delivOrderDeliveredCall!.body.data as Array<Record<string, unknown>>) ?? [])[0];
+        assert.equal(Number(delivEv?.event_time), thirtySixHoursAgoSec, "OrderDelivered must preserve delivery_verified_at");
+
+        // 12d. Delayed transition >7d ago (9 days ago) must be marked stale (SKIPPED), preserve -9d event_time, make ZERO Graph calls, and reject manual retry
+        const ordStale9d = "ORV-STALE-CONF-9D";
+        await pg.query(
+          `INSERT INTO public.orders (order_id, order_number, customer_name, full_name, customer_phone, phone, wilaya_code, wilaya_name, commune_name, pack_id, product_name, subtotal, delivery_fee, total, total_payable, status, created_at)
+           VALUES ($1, $1, 'Tariq NineDays', 'Tariq NineDays', '0558405060', '0558405060', 16, 'Alger', 'Hydra', 'PACK1', 'Pack 1', 4950, 500, 5450, 5450, 'PENDING', now() - interval '12 days')`,
+          [ordStale9d],
+        );
+        const callsBeforeStale = graphCalls.length;
+        const stalePurchaseRes = await onOrderStatusChangedMetaCapi({
+          orderId: ordStale9d,
+          previousStatus: "PENDING",
+          nextStatus: "CONFIRMED",
+          occurredAt: nineDaysAgoIso,
+        });
+        assert.equal(stalePurchaseRes.skipped, true);
+        assert.equal(stalePurchaseRes.stale, true);
+        assert.equal(stalePurchaseRes.status, "SKIPPED");
+        assert.equal(stalePurchaseRes.reason, "stale_outside_meta_window");
+        assert.equal(graphCalls.length, callsBeforeStale, "Stale >7d event must make ZERO Meta Graph calls");
+
+        const staleDbRow = (
+          await pg.query<{ id: string; status: string; event_time: string; error_message: string }>(
+            "SELECT id, status, event_time, error_message FROM public.meta_conversion_events WHERE event_id = $1",
+            [`purchase:${ordStale9d}`],
+          )
+        ).rows[0];
+        assert.equal(staleDbRow.status, "SKIPPED");
+        assert.equal(Number(staleDbRow.event_time), nineDaysAgoSec, "Stale row must preserve true -9d timestamp");
+        assert.ok(staleDbRow.error_message.includes("stale_outside_meta_window"));
+
+        const manualRetryStale = await retryMetaOutboxEvent(staleDbRow.id);
+        assert.equal(manualRetryStale.success, false, "Manual retry must refuse stale SKIPPED event");
+        assert.equal(graphCalls.length, callsBeforeStale);
+
+        // Stale delayed OrderDelivered (9d old delivery_verified_at) also marks SKIPPED cleanly with 0 Graph calls
+        const ordStaleDeliv9d = "ORV-STALE-DELIV-9D";
+        await pg.query(
+          `INSERT INTO public.orders (order_id, order_number, customer_name, full_name, customer_phone, phone, wilaya_code, wilaya_name, commune_name, pack_id, product_name, subtotal, delivery_fee, total, total_payable, status, delivery_verified_at)
+           VALUES ($1, $1, 'Lina NineDaysDeliv', 'Lina NineDaysDeliv', '0669405060', '0669405060', 16, 'Alger', 'Hydra', 'PACK1', 'Pack 1', 4950, 500, 5450, 5450, 'SHIPPED', $2)`,
+          [ordStaleDeliv9d, nineDaysAgoIso],
+        );
+        const staleDelivRes = await onOrderDeliveredMetaCapi({
+          orderId: ordStaleDeliv9d,
+          occurredAt: nineDaysAgoIso,
+        });
+        assert.equal(staleDelivRes.status, "SKIPPED");
+        assert.equal(staleDelivRes.stale, true);
+        assert.equal(graphCalls.length, callsBeforeStale);
+
+        // 12e. Delayed outbox retry (RETRY_SCHEDULED row that stayed queued until 7.5d after original event_time) expires as PERMANENT_FAILED with 0 Graph calls and unmutated event_time
+        const sevenHalfDaysAgoSec = nowSec - Math.floor(7.5 * 24 * 60 * 60);
+        await pg.query(
+          `INSERT INTO public.meta_conversion_events (event_name, event_id, pixel_id, event_time, status, attempt_count, next_attempt_at)
+           VALUES ('Purchase', 'purchase:ORV-DELAYED-RETRY-7D5', $1, $2, 'RETRY_SCHEDULED', 3, now() - interval '1 minute')`,
+          [TEST_PIXEL_ID, sevenHalfDaysAgoSec],
+        );
+        const callsBeforeDelayedRetryFlush = graphCalls.length;
+        const flushRetryExpired = await claimAndFlushMetaCapiOutbox({ limit: 10 });
+        assert.ok(flushRetryExpired.permanentFailed >= 1);
+
+        const newCallsDuringFlush = graphCalls.slice(callsBeforeDelayedRetryFlush);
+        const sentExpiredOrStale = newCallsDuringFlush.some((call) => {
+          const ev = ((call.body.data as Array<Record<string, unknown>>) ?? [])[0];
+          const eid = String(ev?.event_id ?? "");
+          return (
+            eid === "purchase:ORV-DELAYED-RETRY-7D5" ||
+            eid.includes("ORV-STALE-CONF-9D") ||
+            eid.includes("ORV-STALE-DELIV-9D")
+          );
+        });
+        assert.equal(sentExpiredOrStale, false, "Expired RETRY_SCHEDULED and stale SKIPPED rows must never call Meta Graph API");
+
+        const expiredRetryRow = (
+          await pg.query<{ status: string; attempt_count: number; event_time: string }>(
+            "SELECT status, attempt_count, event_time FROM public.meta_conversion_events WHERE event_id = 'purchase:ORV-DELAYED-RETRY-7D5'",
+          )
+        ).rows[0];
+        assert.equal(expiredRetryRow.status, "PERMANENT_FAILED");
+        assert.equal(expiredRetryRow.attempt_count, 4);
+        assert.equal(Number(expiredRetryRow.event_time), sevenHalfDaysAgoSec, "Delayed outbox retry must never mutate event_time");
+      },
+    );
   } finally {
     globalThis.fetch = originalFetch;
     if (originalWindow === undefined) delete (globalThis as Record<string, unknown>).window;

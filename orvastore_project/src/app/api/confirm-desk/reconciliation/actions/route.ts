@@ -15,7 +15,8 @@ export async function POST(request: NextRequest) {
   if (!staff) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
   }
-  const res = await runReconciliationActionsPost(request, `Staff:${staff.username}`, { skipAdSignals: true });
+  // Trigger server-side Meta/TikTok lifecycle signals while stripAdSourceFields below shields ad metadata from staff UI
+  const res = await runReconciliationActionsPost(request, `Staff:${staff.username}`);
   const data = await res.json().catch(() => ({ success: false }));
   return NextResponse.json(stripAdSourceFields(data), { status: res.status });
 }

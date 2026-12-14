@@ -1260,6 +1260,14 @@ async function executeCodOrderSubmission(
 
     // 4. Shadow Quarantine Gate vs Reliable External Alerts (Telegram & Meta CAPI)
     if (riskAssessment.isSpam) {
+      console.info(
+        "[Meta CAPI Checkout Lead Skipped]",
+        JSON.stringify({
+          orderNumber: finalOrderNumber,
+          eventId: `lead:${finalOrderNumber}`,
+          reason: "spam_quarantined",
+        }),
+      );
       try {
         await updateCustomerRiskReputation({
           phone: normalizedPhone,
@@ -1321,7 +1329,56 @@ async function executeCodOrderSubmission(
         console.warn("[Telegram Alert Failed Non-Blocking]:", alertResults[0].reason);
       }
       if (alertResults[1].status === "rejected") {
-        console.warn("[Meta CAPI Dispatch Failed Non-Blocking]:", alertResults[1].reason);
+        const rawErr =
+          alertResults[1].reason instanceof Error
+            ? alertResults[1].reason.message
+            : String(alertResults[1].reason ?? "unknown");
+        console.error(
+          "[Meta CAPI Checkout Lead Rejected]",
+          JSON.stringify({
+            orderNumber: finalOrderNumber,
+            eventId: `lead:${finalOrderNumber}`,
+            error: rawErr.replace(/EAA[A-Za-z0-9_-]{8,}/g, "[REDACTED_TOKEN]"),
+          }),
+        );
+      } else {
+        const metaRes = alertResults[1].value;
+        if (metaRes.skipped) {
+          console.warn(
+            "[Meta CAPI Checkout Lead Skipped]",
+            JSON.stringify({
+              orderNumber: finalOrderNumber,
+              eventId: metaRes.eventId ?? `lead:${finalOrderNumber}`,
+              reason: metaRes.reason ?? "unknown",
+              ...(metaRes.error ? { error: metaRes.error } : {}),
+            }),
+          );
+        } else if (metaRes.status === "PERMANENT_FAILED") {
+          console.error(
+            "[Meta CAPI Checkout Lead Permanent Failure]",
+            JSON.stringify({
+              orderNumber: finalOrderNumber,
+              eventId: metaRes.eventId,
+              outboxId: metaRes.outboxId,
+              httpStatus: metaRes.httpStatus,
+              fbtraceId: metaRes.fbtraceId,
+              error: metaRes.error ?? metaRes.reason,
+            }),
+          );
+        } else if (metaRes.status === "RETRY_SCHEDULED" || metaRes.status === "PENDING") {
+          console.warn(
+            "[Meta CAPI Checkout Lead Deferred/Retry]",
+            JSON.stringify({
+              orderNumber: finalOrderNumber,
+              eventId: metaRes.eventId,
+              outboxId: metaRes.outboxId,
+              status: metaRes.status,
+              httpStatus: metaRes.httpStatus,
+              reason: metaRes.reason,
+              error: metaRes.error,
+            }),
+          );
+        }
       }
     }
 

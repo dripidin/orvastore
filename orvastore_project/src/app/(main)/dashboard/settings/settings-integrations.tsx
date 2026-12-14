@@ -187,6 +187,32 @@ interface MetaTestDiagnostic {
   testEventCode?: string;
 }
 
+interface MetaInspectorDiagnostics {
+  configSummary?: {
+    pixelId?: string;
+    hasCapiToken?: boolean;
+    tokenSource?: string;
+    tokenDecryptionHealth?: string;
+    tokenDecryptionError?: string | null;
+    encryptionKeyConfigured?: boolean;
+    encryptionKeyStatus?: string;
+    testEventCode?: string;
+    capiEnabled?: boolean;
+  };
+  outboxHealth?: {
+    available?: boolean;
+    totalSampled?: number;
+    byStatus?: Record<string, number>;
+    dueRetryCount?: number;
+    expiredLeaseCount?: number;
+    lastSentAt?: string | null;
+  };
+  cronHealth?: {
+    cronSecretConfigured?: boolean;
+    endpoint?: string;
+  };
+}
+
 function StatusBadge({ status, label }: { status: IntegrationStatus | string; label: string }) {
   switch (status) {
     case "connected":
@@ -332,6 +358,7 @@ export function SettingsIntegrations() {
   const [metaFeedback, setMetaFeedback] = React.useState<ActionFeedback | null>(null);
   const [metaTestDiagnostic, setMetaTestDiagnostic] = React.useState<MetaTestDiagnostic | null>(null);
   const [metaOutboxEvents, setMetaOutboxEvents] = React.useState<MetaOutboxRow[]>([]);
+  const [metaInspectorDiag, setMetaInspectorDiag] = React.useState<MetaInspectorDiagnostics | null>(null);
   const [metaOutboxLoading, setMetaOutboxLoading] = React.useState<boolean>(false);
   const [metaOutboxBusyId, setMetaOutboxBusyId] = React.useState<string | null>(null);
   const [metaOutboxFeedback, setMetaOutboxFeedback] = React.useState<ActionFeedback | null>(null);
@@ -885,6 +912,11 @@ export function SettingsIntegrations() {
       const data = await res.json().catch(() => null);
       if (data?.success && Array.isArray(data.events)) {
         setMetaOutboxEvents(data.events as MetaOutboxRow[]);
+        setMetaInspectorDiag({
+          configSummary: data.configSummary,
+          outboxHealth: data.outboxHealth,
+          cronHealth: data.cronHealth,
+        });
       }
     } catch {
       // Non-fatal in offline/demo environments
@@ -2212,6 +2244,20 @@ export function SettingsIntegrations() {
                           </div>
 
                           <div role="status" aria-live="polite">
+                            {metaInspectorDiag?.configSummary?.tokenDecryptionHealth &&
+                              metaInspectorDiag.configSummary.tokenDecryptionHealth !== "healthy" &&
+                              metaInspectorDiag.configSummary.tokenDecryptionHealth !== "not_configured" && (
+                                <Alert variant="destructive" className="mb-2 py-2">
+                                  <AlertCircle className="size-4" />
+                                  <AlertTitle className="font-bold text-xs">
+                                    تعذر فك تشفير رمز Meta CAPI ({metaInspectorDiag.configSummary.tokenDecryptionHealth})
+                                  </AlertTitle>
+                                  <AlertDescription className="text-[11px]">
+                                    {metaInspectorDiag.configSummary.tokenDecryptionError ||
+                                      "تحقق من META_TOKEN_ENCRYPTION_KEY في متغيرات الخادم."}
+                                  </AlertDescription>
+                                </Alert>
+                              )}
                             {metaOutboxFeedback && (
                               <Alert
                                 variant={metaOutboxFeedback.type === "error" ? "destructive" : "default"}
@@ -2221,6 +2267,40 @@ export function SettingsIntegrations() {
                               </Alert>
                             )}
                           </div>
+
+                          {metaInspectorDiag?.configSummary && (
+                            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border bg-background/70 p-2 font-mono text-[10px]">
+                              <Badge variant="outline">
+                                CAPI: {metaInspectorDiag.configSummary.capiEnabled ? "ON" : "OFF"}
+                              </Badge>
+                              <Badge variant="outline">
+                                Source: {metaInspectorDiag.configSummary.tokenSource || "none"}
+                              </Badge>
+                              <Badge
+                                variant={
+                                  metaInspectorDiag.configSummary.tokenDecryptionHealth === "healthy"
+                                    ? "outline"
+                                    : "secondary"
+                                }
+                              >
+                                Decrypt: {metaInspectorDiag.configSummary.tokenDecryptionHealth || "unknown"}
+                              </Badge>
+                              <Badge variant="outline">
+                                TestCode: {metaInspectorDiag.configSummary.testEventCode || "—"}
+                              </Badge>
+                              <Badge variant="outline">
+                                CronKey: {metaInspectorDiag.cronHealth?.cronSecretConfigured ? "SET" : "MISSING"}
+                              </Badge>
+                              {metaInspectorDiag.outboxHealth?.byStatus && (
+                                <Badge variant="outline">
+                                  SENT:{metaInspectorDiag.outboxHealth.byStatus.SENT ?? 0} · PEND:
+                                  {metaInspectorDiag.outboxHealth.byStatus.PENDING ?? 0} · RETRY:
+                                  {metaInspectorDiag.outboxHealth.byStatus.RETRY_SCHEDULED ?? 0} · FAIL:
+                                  {metaInspectorDiag.outboxHealth.byStatus.PERMANENT_FAILED ?? 0}
+                                </Badge>
+                              )}
+                            </div>
+                          )}
 
                           {metaOutboxEvents.length === 0 ? (
                             <div className="rounded-lg border bg-background/60 py-3 text-center text-[11px] text-muted-foreground">

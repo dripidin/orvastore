@@ -3,6 +3,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { getVerifiedAdminSession } from "@/lib/auth/admin-auth";
 import {
   claimAndFlushMetaCapiOutbox,
+  getMetaCapiOutboxHealth,
   getServerMetaConfig,
   listMetaOutboxEvents,
   retryMetaOutboxEvent,
@@ -37,7 +38,13 @@ export async function GET(request: NextRequest) {
   const rawLimit = Number(request.nextUrl.searchParams.get("limit") ?? 20);
   const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, Math.floor(rawLimit))) : 20;
 
-  const [events, config] = await Promise.all([listMetaOutboxEvents(limit), getServerMetaConfig()]);
+  const [events, config, outboxHealth] = await Promise.all([
+    listMetaOutboxEvents(limit),
+    getServerMetaConfig(),
+    getMetaCapiOutboxHealth(),
+  ]);
+
+  const cronSecretConfigured = Boolean((process.env.CRON_SECRET || process.env.ADMIN_SESSION_SECRET || "").trim());
 
   return jsonNoStore({
     success: true,
@@ -46,10 +53,23 @@ export async function GET(request: NextRequest) {
       pixelId: config.pixelId,
       hasCapiToken: config.hasCapiToken,
       capiTokenMask: config.capiTokenMask,
+      tokenSource: config.tokenSource,
+      hasEncryptedTokenInDb: config.hasEncryptedTokenInDb,
+      encryptionKeyConfigured: config.encryptionKeyConfigured,
+      encryptionKeyStatus: config.encryptionKeyStatus,
+      tokenDecryptionHealth: config.tokenDecryptionStatus,
+      tokenDecryptionError: config.tokenDecryptionError,
       apiVersion: config.apiVersion,
       usdToDzdRate: config.usdToDzdRate,
+      testEventCode: config.testEventCode,
+      hasTestEventCode: Boolean(config.testEventCode),
       capiEnabled: config.capiEnabled,
       isDemoMode: config.isDemoMode,
+    },
+    outboxHealth,
+    cronHealth: {
+      cronSecretConfigured,
+      endpoint: "/api/cron/reconcile-couriers/",
     },
   });
 }

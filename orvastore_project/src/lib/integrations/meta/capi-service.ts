@@ -47,16 +47,32 @@ const API_VERSION_REGEX = /^v\d{2,3}\.\d$/;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RETRY_BACKOFF_SECONDS = [60, 300, 900, 3600, 21600, 21600, 21600];
 
-const PURCHASE_TARGET_STATUSES = new Set(["CONFIRMED", "PUSHED"]);
+const PURCHASE_TARGET_STATUSES = new Set(["CONFIRMED", "PUSHED", "SHIPPED"]);
 const PRE_CONFIRMATION_STATUSES = new Set(["PENDING", "NEW", "UNCONFIRMED", "WAITING", ""]);
+
+export type MetaEncryptionErrorCode =
+  | "EMPTY_TOKEN"
+  | "MISSING_KEY"
+  | "INVALID_KEY"
+  | "MALFORMED_ENVELOPE"
+  | "DECRYPT_FAILED";
+
+export type MetaTokenDecryptionStatus =
+  | "healthy"
+  | "not_configured"
+  | "missing_encryption_key"
+  | "invalid_encryption_key"
+  | "decrypt_failed";
 
 export class MetaEncryptionConfigError extends Error {
   public readonly causeError?: unknown;
+  public readonly code: MetaEncryptionErrorCode;
 
-  constructor(message: string, causeError?: unknown) {
+  constructor(message: string, causeError?: unknown, code: MetaEncryptionErrorCode = "DECRYPT_FAILED") {
     super(message);
     this.name = "MetaEncryptionConfigError";
     this.causeError = causeError;
+    this.code = code;
   }
 }
 
@@ -74,6 +90,11 @@ export interface ServerMetaConfig {
   pages: string[];
   isDemoMode: boolean;
   tokenSource: "encrypted_db" | "legacy_db" | "env" | "none";
+  hasEncryptedTokenInDb: boolean;
+  encryptionKeyConfigured: boolean;
+  encryptionKeyStatus: "env" | "dev_fallback" | "missing" | "invalid";
+  tokenDecryptionStatus: MetaTokenDecryptionStatus;
+  tokenDecryptionError: string | null;
 }
 
 export interface MetaOrderCreatedInput {
@@ -107,6 +128,7 @@ export interface MetaOrderStatusChangedInput {
   orderId: string;
   previousStatus?: string | null;
   nextStatus: string;
+  occurredAt?: string | Date | number | null;
   orderSnapshot?: Partial<MetaOrderCreatedInput> & Record<string, unknown>;
 }
 
@@ -119,13 +141,32 @@ export interface MetaEnqueueResult {
   enqueued: boolean;
   duplicate?: boolean;
   skipped?: boolean;
+  stale?: boolean;
   reason?: string;
+  error?: string;
   eventName?: string;
   eventId?: string;
   outboxId?: string;
   status?: MetaOutboxStatus;
   httpStatus?: number;
   fbtraceId?: string | null;
+}
+
+export interface ResolvedEventTiming {
+  eventTime: number;
+  stale: boolean;
+  adjusted: boolean;
+  reason?: string;
+}
+
+export interface MetaOutboxHealthSummary {
+  available: boolean;
+  totalSampled: number;
+  byStatus: Record<MetaOutboxStatus, number>;
+  dueRetryCount: number;
+  expiredLeaseCount: number;
+  oldestPendingAt: string | null;
+  lastSentAt: string | null;
 }
 
 export interface MetaOutboxFlushOptions {
@@ -221,11 +262,15 @@ function decodeEncryptionKeyMaterial(raw: string): Buffer {
   if (!keyBuf || keyBuf.length !== REQUIRED_KEY_BYTES) {
     throw new MetaEncryptionConfigError(
       "META_TOKEN_ENCRYPTION_KEY must decode to exactly 32 bytes (64 hex chars or 32-byte base64).",
+      undefined,
+      "INVALID_KEY",
     );
   }
   if (!hasSufficientKeyEntropy(keyBuf)) {
     throw new MetaEncryptionConfigError(
       "META_TOKEN_ENCRYPTION_KEY failed entropy validation (trivial or repeated-byte key rejected).",
+      undefined,
+      "INVALID_KEY",
     );
   }
   return keyBuf;
@@ -255,14 +300,45 @@ export function resolveMetaEncryptionKey(explicitKey?: string): Buffer {
 
   throw new MetaEncryptionConfigError(
     "META_TOKEN_ENCRYPTION_KEY (or TIKTOK_TOKEN_ENCRYPTION_KEY) is required in production.",
+    undefined,
+    "MISSING_KEY",
   );
+}
+
+/** Inspects Meta encryption key readiness without returning or logging any key bytes. */
+export function inspectMetaEncryptionKeyStatus(): {
+  configured: boolean;
+  status: "env" | "dev_fallback" | "missing" | "invalid";
+  error: string | null;
+} {
+  const raw = (process.env.META_TOKEN_ENCRYPTION_KEY || process.env.TIKTOK_TOKEN_ENCRYPTION_KEY || "").trim();
+  if (!raw) {
+    if (process.env.NODE_ENV !== "production") {
+      return { configured: true, status: "dev_fallback", error: null };
+    }
+    return {
+      configured: false,
+      status: "missing",
+      error: "META_TOKEN_ENCRYPTION_KEY (or TIKTOK_TOKEN_ENCRYPTION_KEY) is missing in production.",
+    };
+  }
+  try {
+    decodeEncryptionKeyMaterial(raw);
+    return { configured: true, status: "env", error: null };
+  } catch (err) {
+    return {
+      configured: false,
+      status: "invalid",
+      error: err instanceof Error ? err.message : "Invalid encryption key format.",
+    };
+  }
 }
 
 /** Encrypts a Meta CAPI token using AES-256-GCM (`v1:<iv>:<tag>:<ciphertext>`). */
 export function encryptMetaToken(plaintext: string, explicitKey?: string): string {
   const clean = typeof plaintext === "string" ? plaintext.trim() : "";
   if (!clean) {
-    throw new MetaEncryptionConfigError("Cannot encrypt an empty Meta CAPI token.");
+    throw new MetaEncryptionConfigError("Cannot encrypt an empty Meta CAPI token.", undefined, "EMPTY_TOKEN");
   }
 
   const key = resolveMetaEncryptionKey(explicitKey);
@@ -285,17 +361,25 @@ export function encryptMetaToken(plaintext: string, explicitKey?: string): strin
 /** Decrypts and authenticates an AES-256-GCM Meta CAPI token envelope. */
 export function decryptMetaToken(envelope: string, explicitKey?: string): string {
   if (!envelope || typeof envelope !== "string") {
-    throw new MetaEncryptionConfigError("Encrypted Meta token envelope is missing or invalid.");
+    throw new MetaEncryptionConfigError(
+      "Encrypted Meta token envelope is missing or invalid.",
+      undefined,
+      "MALFORMED_ENVELOPE",
+    );
   }
 
   const parts = envelope.trim().split(":");
   if (parts.length !== 4 || parts[0] !== ENVELOPE_PREFIX) {
-    throw new MetaEncryptionConfigError("Unsupported or malformed Meta encrypted token envelope.");
+    throw new MetaEncryptionConfigError(
+      "Unsupported or malformed Meta encrypted token envelope.",
+      undefined,
+      "MALFORMED_ENVELOPE",
+    );
   }
 
   const [, ivPart, tagPart, dataPart] = parts;
   if (!ivPart || !tagPart || !dataPart) {
-    throw new MetaEncryptionConfigError("Incomplete Meta encrypted token envelope.");
+    throw new MetaEncryptionConfigError("Incomplete Meta encrypted token envelope.", undefined, "MALFORMED_ENVELOPE");
   }
 
   const key = resolveMetaEncryptionKey(explicitKey);
@@ -304,7 +388,11 @@ export function decryptMetaToken(envelope: string, explicitKey?: string): string
   const ciphertext = Buffer.from(dataPart, "base64url");
 
   if (iv.length !== IV_BYTE_LENGTH || authTag.length !== AUTH_TAG_BYTE_LENGTH || ciphertext.length === 0) {
-    throw new MetaEncryptionConfigError("Invalid IV, authentication tag, or ciphertext length in token envelope.");
+    throw new MetaEncryptionConfigError(
+      "Invalid IV, authentication tag, or ciphertext length in token envelope.",
+      undefined,
+      "MALFORMED_ENVELOPE",
+    );
   }
 
   try {
@@ -321,6 +409,7 @@ export function decryptMetaToken(envelope: string, explicitKey?: string): string
     throw new MetaEncryptionConfigError(
       "Failed to decrypt or authenticate stored Meta CAPI token (key mismatch or tampering).",
       err,
+      "DECRYPT_FAILED",
     );
   }
 }
@@ -448,15 +537,29 @@ export async function getServerMetaConfig(): Promise<ServerMetaConfig> {
 
   let capiToken = "";
   let tokenSource: ServerMetaConfig["tokenSource"] = "none";
+  const keyStatus = inspectMetaEncryptionKeyStatus();
 
   const encryptedEnvelope =
     typeof row?.meta_capi_token_encrypted === "string" ? row.meta_capi_token_encrypted.trim() : "";
+  const hasEncryptedTokenInDb = Boolean(encryptedEnvelope);
+  let tokenDecryptionStatus: MetaTokenDecryptionStatus = "not_configured";
+  let tokenDecryptionError: string | null = null;
+
   if (encryptedEnvelope) {
     try {
       capiToken = decryptMetaToken(encryptedEnvelope);
       tokenSource = "encrypted_db";
-    } catch {
+      tokenDecryptionStatus = "healthy";
+    } catch (err) {
       capiToken = "";
+      if (err instanceof MetaEncryptionConfigError) {
+        if (err.code === "MISSING_KEY") tokenDecryptionStatus = "missing_encryption_key";
+        else if (err.code === "INVALID_KEY") tokenDecryptionStatus = "invalid_encryption_key";
+        else tokenDecryptionStatus = "decrypt_failed";
+      } else {
+        tokenDecryptionStatus = "decrypt_failed";
+      }
+      tokenDecryptionError = sanitizeErrorMessage(err instanceof Error ? err.message : "Meta CAPI token decrypt failed");
     }
   }
 
@@ -465,6 +568,7 @@ export async function getServerMetaConfig(): Promise<ServerMetaConfig> {
     if (legacyPlain && !isMaskedMetaToken(legacyPlain)) {
       capiToken = legacyPlain;
       tokenSource = "legacy_db";
+      if (!hasEncryptedTokenInDb) tokenDecryptionStatus = "healthy";
     }
   }
 
@@ -473,6 +577,7 @@ export async function getServerMetaConfig(): Promise<ServerMetaConfig> {
     if (fallbackPlain && !isMaskedMetaToken(fallbackPlain)) {
       capiToken = fallbackPlain;
       tokenSource = "env";
+      if (!hasEncryptedTokenInDb) tokenDecryptionStatus = "healthy";
     }
   }
 
@@ -481,7 +586,22 @@ export async function getServerMetaConfig(): Promise<ServerMetaConfig> {
     if (envToken) {
       capiToken = envToken;
       tokenSource = "env";
+      if (!hasEncryptedTokenInDb) tokenDecryptionStatus = "healthy";
     }
+  }
+
+  if (hasEncryptedTokenInDb && tokenDecryptionStatus !== "healthy") {
+    console.error(
+      "[Meta CAPI Config Error]",
+      JSON.stringify({
+        event: "meta_capi_token_decrypt_failed",
+        tokenDecryptionStatus,
+        encryptionKeyStatus: keyStatus.status,
+        hasFallbackToken: Boolean(capiToken),
+        fallbackTokenSource: tokenSource,
+        message: tokenDecryptionError,
+      }),
+    );
   }
 
   const testEventCode = pickNonEmptyString(
@@ -533,6 +653,11 @@ export async function getServerMetaConfig(): Promise<ServerMetaConfig> {
     pages,
     isDemoMode: isServerDemoMode(),
     tokenSource,
+    hasEncryptedTokenInDb,
+    encryptionKeyConfigured: keyStatus.configured,
+    encryptionKeyStatus: keyStatus.status,
+    tokenDecryptionStatus,
+    tokenDecryptionError,
   };
 }
 
@@ -583,6 +708,49 @@ function toUnixSeconds(value?: string | Date | number | null): number {
     if (Number.isFinite(parsed)) return Math.floor(parsed / 1000);
   }
   return Math.floor(Date.now() / 1000);
+}
+
+/**
+ * Resolves a Meta CAPI `event_time` (Unix seconds) representing the actual conversion occurrence time.
+ * Preserves historical conversion timestamps verbatim and marks events older than Meta's 6.8-day
+ * acceptance window as `stale: true` instead of replacing old timestamps with `nowSec`.
+ */
+export function resolvePurchaseEventTimeSeconds(
+  candidateTimestamp?: string | Date | number | null,
+  nowSec = Math.floor(Date.now() / 1000),
+): ResolvedEventTiming {
+  const safeNow = Math.floor(nowSec);
+  if (candidateTimestamp === null || candidateTimestamp === undefined || candidateTimestamp === "") {
+    return { eventTime: safeNow, stale: false, adjusted: false };
+  }
+
+  let parsedSec: number | null = null;
+  if (candidateTimestamp instanceof Date && Number.isFinite(candidateTimestamp.getTime())) {
+    parsedSec = Math.floor(candidateTimestamp.getTime() / 1000);
+  } else if (typeof candidateTimestamp === "number" && Number.isFinite(candidateTimestamp) && candidateTimestamp > 0) {
+    parsedSec =
+      candidateTimestamp > 1_000_000_000_000
+        ? Math.floor(candidateTimestamp / 1000)
+        : Math.floor(candidateTimestamp);
+  } else if (typeof candidateTimestamp === "string" && candidateTimestamp.trim()) {
+    const ms = Date.parse(candidateTimestamp);
+    if (Number.isFinite(ms)) parsedSec = Math.floor(ms / 1000);
+  }
+
+  if (parsedSec === null || !Number.isFinite(parsedSec) || parsedSec <= 0) {
+    return { eventTime: 0, stale: true, adjusted: false, reason: "invalid_event_time" };
+  }
+
+  if (parsedSec > safeNow) {
+    return { eventTime: safeNow, stale: false, adjusted: true, reason: "clamped_future_timestamp" };
+  }
+
+  const ageSec = safeNow - parsedSec;
+  if (ageSec > META_MAX_EVENT_AGE_SECONDS) {
+    return { eventTime: parsedSec, stale: true, adjusted: false, reason: "stale_outside_meta_window" };
+  }
+
+  return { eventTime: parsedSec, stale: false, adjusted: false };
 }
 
 function isUniqueViolationError(err: DbQueryError | null | undefined): boolean {
@@ -638,8 +806,10 @@ interface OutboxEnqueueInput {
 async function insertOutboxEvent(
   supabase: DbClient,
   input: OutboxEnqueueInput,
+  initialOverrides?: { status?: MetaOutboxStatus; errorMessage?: string | null },
 ): Promise<{ row: MetaConversionEvent | null; duplicate: boolean; error?: string }> {
   const nowIso = new Date().toISOString();
+  const initialStatus: MetaOutboxStatus = initialOverrides?.status ?? "PENDING";
   const basePayload = {
     event_name: input.eventName,
     event_id: input.eventId,
@@ -651,7 +821,8 @@ async function insertOutboxEvent(
     user_data: input.userData as unknown as Json,
     custom_data: input.customData as unknown as Json,
     test_event_code: input.testEventCode ?? null,
-    status: "PENDING" as MetaOutboxStatus,
+    status: initialStatus,
+    error_message: initialOverrides?.errorMessage ?? null,
     attempt_count: 0,
     max_attempts: META_MAX_ATTEMPTS,
     next_attempt_at: nowIso,
@@ -744,24 +915,54 @@ async function dispatchClaimedEvent(
   const nextAttemptCount = Number(row.attempt_count ?? 0) + 1;
   const maxAttempts = Number(row.max_attempts ?? META_MAX_ATTEMPTS);
 
-  if (nowSec - Number(row.event_time) > META_MAX_EVENT_AGE_SECONDS) {
-    const msg = "Event exceeded Meta CAPI 6.8-day age window (7-day limit).";
+  const eventTimeNum = Number(row.event_time);
+  if (!Number.isFinite(eventTimeNum) || eventTimeNum <= 0 || nowSec - eventTimeNum > META_MAX_EVENT_AGE_SECONDS) {
+    const msg =
+      !Number.isFinite(eventTimeNum) || eventTimeNum <= 0
+        ? "Event has an invalid event_time and cannot be dispatched."
+        : "Event exceeded Meta CAPI 6.8-day age window (7-day limit).";
+    const reason = !Number.isFinite(eventTimeNum) || eventTimeNum <= 0 ? "invalid_event_time" : "event_time_expired";
     await finalizeOutboxOutcome(supabase, row, {
       status: "PERMANENT_FAILED",
       attempt_count: nextAttemptCount,
       error_message: msg,
     });
+    console.error(
+      "[Meta CAPI Dispatch Permanent Failure]",
+      JSON.stringify({
+        eventName: row.event_name,
+        eventId: row.event_id,
+        orderId: row.order_id,
+        reason,
+        attemptCount: nextAttemptCount,
+        message: msg,
+      }),
+    );
     return { status: "PERMANENT_FAILED", error: msg };
   }
 
   const pixelId = sanitizeMetaPixelId(row.pixel_id || config.pixelId);
   if (!pixelId || !config.capiToken) {
-    const msg = !pixelId ? "Invalid Meta Pixel ID." : "Meta CAPI token is missing.";
+    const msg = !pixelId
+      ? "Invalid Meta Pixel ID."
+      : config.tokenDecryptionStatus !== "healthy" && config.tokenDecryptionStatus !== "not_configured"
+        ? `Meta CAPI token unavailable (${config.tokenDecryptionStatus}): ${config.tokenDecryptionError ?? "decryption failed"}`
+        : "Meta CAPI token is missing.";
     await finalizeOutboxOutcome(supabase, row, {
       status: "RETRY_SCHEDULED",
       next_attempt_at: computeNextRetryIso(Math.max(1, Number(row.attempt_count ?? 0) || 1)),
       error_message: msg,
     });
+    console.warn(
+      "[Meta CAPI Dispatch Retry Scheduled]",
+      JSON.stringify({
+        eventName: row.event_name,
+        eventId: row.event_id,
+        orderId: row.order_id,
+        reason: !pixelId ? "invalid_pixel_id" : config.tokenDecryptionStatus,
+        message: msg,
+      }),
+    );
     return { status: "RETRY_SCHEDULED", error: msg };
   }
 
@@ -827,6 +1028,18 @@ async function dispatchClaimedEvent(
         meta_fbtrace_id: fbtraceId,
         error_message: errMsg,
       });
+      console.error(
+        "[Meta CAPI Dispatch Permanent Failure]",
+        JSON.stringify({
+          eventName: row.event_name,
+          eventId: row.event_id,
+          orderId: row.order_id,
+          httpStatus: res.status,
+          fbtraceId,
+          attemptCount: nextAttemptCount,
+          error: errMsg,
+        }),
+      );
       return { status: "PERMANENT_FAILED", httpStatus: res.status, fbtraceId, error: errMsg };
     }
 
@@ -839,6 +1052,18 @@ async function dispatchClaimedEvent(
       meta_fbtrace_id: fbtraceId,
       error_message: errMsg,
     });
+    console.warn(
+      "[Meta CAPI Dispatch Retry Scheduled]",
+      JSON.stringify({
+        eventName: row.event_name,
+        eventId: row.event_id,
+        orderId: row.order_id,
+        httpStatus: res.status,
+        fbtraceId,
+        attemptCount: nextAttemptCount,
+        error: errMsg,
+      }),
+    );
     return { status: "RETRY_SCHEDULED", httpStatus: res.status, fbtraceId, error: errMsg };
   } catch (err) {
     const errMsg = sanitizeErrorMessage(err instanceof Error ? err.message : "Network error or timeout");
@@ -850,6 +1075,17 @@ async function dispatchClaimedEvent(
       ...(finalStatus === "RETRY_SCHEDULED" ? { next_attempt_at: computeNextRetryIso(nextAttemptCount) } : {}),
       error_message: errMsg,
     });
+    console.warn(
+      "[Meta CAPI Dispatch Network Outcome]",
+      JSON.stringify({
+        eventName: row.event_name,
+        eventId: row.event_id,
+        orderId: row.order_id,
+        status: finalStatus,
+        attemptCount: nextAttemptCount,
+        error: errMsg,
+      }),
+    );
     return { status: finalStatus, error: errMsg };
   }
 }
@@ -861,6 +1097,10 @@ async function enqueueAndMaybeDispatch(
 ): Promise<MetaEnqueueResult> {
   const supabase = getSafeSupabaseClient();
   if (!supabase) {
+    console.warn(
+      "[Meta CAPI Outbox Skipped]",
+      JSON.stringify({ eventName: input.eventName, eventId: input.eventId, reason: "db_unavailable" }),
+    );
     return {
       enqueued: false,
       skipped: true,
@@ -870,7 +1110,20 @@ async function enqueueAndMaybeDispatch(
     };
   }
 
-  const inserted = await insertOutboxEvent(supabase, input);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const eventTimeNum = Number(input.eventTime);
+  const isValidEventTime = Number.isFinite(eventTimeNum) && eventTimeNum > 0;
+  const isStaleEvent = !isValidEventTime || nowSec - eventTimeNum > META_MAX_EVENT_AGE_SECONDS;
+  const staleReason = !isValidEventTime ? "invalid_event_time" : "stale_outside_meta_window";
+  const staleMsg = !isValidEventTime
+    ? "invalid_event_time: Conversion timestamp is invalid; marked stale without fabricating event_time."
+    : "stale_outside_meta_window: Conversion timestamp exceeded Meta CAPI 6.8-day age window (7-day limit); preserved actual timestamp and marked stale.";
+
+  const inserted = await insertOutboxEvent(
+    supabase,
+    input,
+    isStaleEvent ? { status: "SKIPPED", errorMessage: staleMsg } : undefined,
+  );
   if (inserted.duplicate) {
     return {
       enqueued: false,
@@ -880,18 +1133,70 @@ async function enqueueAndMaybeDispatch(
     };
   }
   if (!inserted.row) {
+    const reason = inserted.error ?? "outbox_insert_failed";
+    console.error(
+      "[Meta CAPI Outbox Insert Failed]",
+      JSON.stringify({ eventName: input.eventName, eventId: input.eventId, orderNumber: input.orderNumber, reason }),
+    );
     return {
       enqueued: false,
       skipped: true,
-      reason: inserted.error ?? "outbox_insert_failed",
+      reason,
+      error: reason,
       eventName: input.eventName,
       eventId: input.eventId,
     };
   }
 
-  if (options?.immediateDispatch === false || !config.capiToken) {
+  if (isStaleEvent) {
+    console.warn(
+      "[Meta CAPI Event Stale]",
+      JSON.stringify({
+        eventName: input.eventName,
+        eventId: input.eventId,
+        orderNumber: input.orderNumber,
+        outboxId: inserted.row.id,
+        eventTime: input.eventTime,
+        reason: staleReason,
+      }),
+    );
     return {
       enqueued: true,
+      skipped: true,
+      stale: true,
+      reason: staleReason,
+      error: staleMsg,
+      eventName: input.eventName,
+      eventId: input.eventId,
+      outboxId: inserted.row.id,
+      status: inserted.row.status,
+    };
+  }
+
+  if (options?.immediateDispatch === false || !config.capiToken) {
+    const deferredReason =
+      options?.immediateDispatch === false
+        ? "deferred_immediate_dispatch"
+        : config.tokenDecryptionStatus !== "healthy" && config.tokenDecryptionStatus !== "not_configured"
+          ? config.tokenDecryptionStatus
+          : "missing_capi_token";
+    if (!config.capiToken) {
+      console.warn(
+        "[Meta CAPI Outbox Deferred]",
+        JSON.stringify({
+          eventName: input.eventName,
+          eventId: input.eventId,
+          orderNumber: input.orderNumber,
+          outboxId: inserted.row.id,
+          reason: deferredReason,
+          tokenDecryptionError: config.tokenDecryptionError,
+        }),
+      );
+    }
+    return {
+      enqueued: true,
+      reason: deferredReason,
+      ...(config.tokenDecryptionError ? { error: config.tokenDecryptionError } : {}),
       eventName: input.eventName,
       eventId: input.eventId,
       outboxId: inserted.row.id,
@@ -903,6 +1208,7 @@ async function enqueueAndMaybeDispatch(
   if (!claimed) {
     return {
       enqueued: true,
+      reason: "lease_not_acquired",
       eventName: input.eventName,
       eventId: input.eventId,
       outboxId: inserted.row.id,
@@ -919,6 +1225,7 @@ async function enqueueAndMaybeDispatch(
     status: outcome.status,
     httpStatus: outcome.httpStatus,
     fbtraceId: outcome.fbtraceId,
+    ...(outcome.error ? { error: outcome.error } : {}),
   };
 }
 
@@ -1154,13 +1461,32 @@ export async function onOrderStatusChangedMetaCapi(
     order_id: orderNumber,
   };
 
+  const occurredAtCandidate =
+    next === "SHIPPED"
+      ? (order.confirmed_at ?? order.confirmedAt ?? input.occurredAt ?? order.shipped_at ?? order.shippedAt ?? null)
+      : (input.occurredAt ?? order.confirmed_at ?? order.confirmedAt ?? null);
+  const purchaseTiming = resolvePurchaseEventTimeSeconds(
+    occurredAtCandidate as string | Date | number | null | undefined,
+  );
+  if (purchaseTiming.adjusted) {
+    console.info(
+      "[Meta CAPI Purchase Timing Clamped]",
+      JSON.stringify({
+        eventId,
+        orderNumber,
+        reason: purchaseTiming.reason,
+        resolvedEventTime: purchaseTiming.eventTime,
+      }),
+    );
+  }
+
   return enqueueAndMaybeDispatch(
     {
       eventName: "Purchase",
       eventId,
       orderNumber,
       pixelId: config.pixelId,
-      eventTime: toUnixSeconds(createdAt),
+      eventTime: purchaseTiming.eventTime,
       eventSourceUrl,
       userData,
       customData,
@@ -1178,7 +1504,7 @@ export async function onOrderStatusChangedMetaCapi(
  * `CONFIRMED/PUSHED` (e.g. rescued from Spams and delivered).
  */
 export async function onOrderDeliveredMetaCapi(
-  input: { orderId: string; orderSnapshot?: Record<string, unknown> },
+  input: { orderId: string; occurredAt?: string | Date | number | null; orderSnapshot?: Record<string, unknown> },
   options?: MetaDispatchOptions,
 ): Promise<MetaEnqueueResult> {
   if (isServerDemoMode()) {
@@ -1230,6 +1556,38 @@ export async function onOrderDeliveredMetaCapi(
   const packId = order.packId ?? order.pack_id ?? metadata.packId;
   const productName = order.productName ?? order.product_name ?? order.product_title;
 
+  const deliveryOccurredCandidate =
+    input.occurredAt ??
+    order.delivery_verified_at ??
+    order.deliveryVerifiedAt ??
+    order.delivered_at ??
+    order.deliveredAt ??
+    null;
+  const deliveredTiming = resolvePurchaseEventTimeSeconds(
+    deliveryOccurredCandidate as string | Date | number | null | undefined,
+  );
+  const purchaseBackfillCandidate =
+    order.confirmed_at ??
+    order.confirmedAt ??
+    order.shipped_at ??
+    order.shippedAt ??
+    deliveryOccurredCandidate ??
+    null;
+  const deliveryPurchaseTiming = resolvePurchaseEventTimeSeconds(
+    purchaseBackfillCandidate as string | Date | number | null | undefined,
+  );
+  if (deliveryPurchaseTiming.adjusted) {
+    console.info(
+      "[Meta CAPI Delivery Purchase Timing Clamped]",
+      JSON.stringify({
+        eventId: `purchase:${orderNumber}`,
+        orderNumber,
+        reason: deliveryPurchaseTiming.reason,
+        resolvedEventTime: deliveryPurchaseTiming.eventTime,
+      }),
+    );
+  }
+
   // Idempotent Purchase backfill in case the order skipped CONFIRMED/PUSHED
   await enqueueAndMaybeDispatch(
     {
@@ -1237,7 +1595,7 @@ export async function onOrderDeliveredMetaCapi(
       eventId: `purchase:${orderNumber}`,
       orderNumber,
       pixelId: config.pixelId,
-      eventTime: toUnixSeconds(createdAt),
+      eventTime: deliveryPurchaseTiming.eventTime,
       eventSourceUrl,
       userData,
       customData: {
@@ -1252,7 +1610,25 @@ export async function onOrderDeliveredMetaCapi(
     },
     config,
     options,
-  ).catch(() => null);
+  ).catch((err) => {
+    console.warn(
+      "[Meta CAPI Purchase Backfill Warning]",
+      sanitizeErrorMessage(err instanceof Error ? err.message : err),
+    );
+    return null;
+  });
+
+  if (deliveredTiming.adjusted) {
+    console.info(
+      "[Meta CAPI OrderDelivered Timing Clamped]",
+      JSON.stringify({
+        eventId: `delivered:${orderNumber}`,
+        orderNumber,
+        reason: deliveredTiming.reason,
+        resolvedEventTime: deliveredTiming.eventTime,
+      }),
+    );
+  }
 
   return enqueueAndMaybeDispatch(
     {
@@ -1260,7 +1636,7 @@ export async function onOrderDeliveredMetaCapi(
       eventId: `delivered:${orderNumber}`,
       orderNumber,
       pixelId: config.pixelId,
-      eventTime: Math.floor(Date.now() / 1000),
+      eventTime: deliveredTiming.eventTime,
       eventSourceUrl,
       userData,
       customData: {
@@ -1306,7 +1682,15 @@ export async function claimAndFlushMetaCapiOutbox(options?: MetaOutboxFlushOptio
     return { ...result, skippedReason: "capi_disabled" };
   }
   if (!config.capiToken) {
-    return { ...result, skippedReason: "missing_capi_token" };
+    const skippedReason =
+      config.tokenDecryptionStatus !== "healthy" && config.tokenDecryptionStatus !== "not_configured"
+        ? config.tokenDecryptionStatus
+        : "missing_capi_token";
+    console.warn(
+      "[Meta CAPI Cron Flush Skipped]",
+      JSON.stringify({ skippedReason, tokenDecryptionError: config.tokenDecryptionError }),
+    );
+    return { ...result, skippedReason };
   }
 
   const supabase = getSafeSupabaseClient();
@@ -1544,6 +1928,93 @@ export async function listMetaOutboxEvents(limit = 20): Promise<MetaOutboxEventD
   return data.map((row) => toMetaOutboxEventDto(row as unknown as MetaConversionEvent));
 }
 
+/** Summarizes outbox queue & cron processing health without exposing PII or credentials. */
+export async function getMetaCapiOutboxHealth(): Promise<MetaOutboxHealthSummary> {
+  const empty: MetaOutboxHealthSummary = {
+    available: false,
+    totalSampled: 0,
+    byStatus: {
+      PENDING: 0,
+      PROCESSING: 0,
+      RETRY_SCHEDULED: 0,
+      SENT: 0,
+      PERMANENT_FAILED: 0,
+      SKIPPED: 0,
+    },
+    dueRetryCount: 0,
+    expiredLeaseCount: 0,
+    oldestPendingAt: null,
+    lastSentAt: null,
+  };
+
+  const supabase = getSafeSupabaseClient();
+  if (!supabase) return empty;
+
+  try {
+    const { data, error } = await supabase
+      .from("meta_conversion_events")
+      .select("status, next_attempt_at, lease_expires_at, sent_at, created_at")
+      .order("created_at", { ascending: false })
+      .limit(500);
+
+    if (error || !Array.isArray(data)) return empty;
+
+    const nowMs = Date.now();
+    const byStatus: Record<MetaOutboxStatus, number> = {
+      PENDING: 0,
+      PROCESSING: 0,
+      RETRY_SCHEDULED: 0,
+      SENT: 0,
+      PERMANENT_FAILED: 0,
+      SKIPPED: 0,
+    };
+    let dueRetryCount = 0;
+    let expiredLeaseCount = 0;
+    let oldestPendingAt: string | null = null;
+    let lastSentAt: string | null = null;
+
+    for (const row of data) {
+      const status = String(row.status ?? "") as MetaOutboxStatus;
+      if (status in byStatus) {
+        byStatus[status] += 1;
+      }
+      if (status === "PENDING" || status === "RETRY_SCHEDULED") {
+        const nextMs = typeof row.next_attempt_at === "string" ? Date.parse(row.next_attempt_at) : Number.NaN;
+        if (Number.isFinite(nextMs) && nextMs <= nowMs) {
+          dueRetryCount += 1;
+        }
+        const createdAt = typeof row.created_at === "string" ? row.created_at : null;
+        if (createdAt && (!oldestPendingAt || Date.parse(createdAt) < Date.parse(oldestPendingAt))) {
+          oldestPendingAt = createdAt;
+        }
+      }
+      if (status === "PROCESSING") {
+        const leaseMs = typeof row.lease_expires_at === "string" ? Date.parse(row.lease_expires_at) : Number.NaN;
+        if (Number.isFinite(leaseMs) && leaseMs < nowMs) {
+          expiredLeaseCount += 1;
+        }
+      }
+      if (status === "SENT" && typeof row.sent_at === "string") {
+        if (!lastSentAt || Date.parse(row.sent_at) > Date.parse(lastSentAt)) {
+          lastSentAt = row.sent_at;
+        }
+      }
+    }
+
+    return {
+      available: true,
+      totalSampled: data.length,
+      byStatus,
+      dueRetryCount,
+      expiredLeaseCount,
+      oldestPendingAt,
+      lastSentAt,
+    };
+  } catch {
+    return empty;
+  }
+}
+
 /** Re-queues and dispatches a failed/pending Meta CAPI outbox event by ID. */
 export async function retryMetaOutboxEvent(id: string, options?: MetaDispatchOptions): Promise<RetryMetaOutboxResult> {
   const cleanId = String(id).trim();
@@ -1572,6 +2043,20 @@ export async function retryMetaOutboxEvent(id: string, options?: MetaDispatchOpt
   const typed = existing as unknown as MetaConversionEvent;
   if (typed.status === "SENT") {
     return { success: true, alreadySent: true, event: toMetaOutboxEventDto(typed) };
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  const existingEventTime = Number(typed.event_time);
+  if (
+    typed.status === "SKIPPED" &&
+    (!Number.isFinite(existingEventTime) ||
+      existingEventTime <= 0 ||
+      nowSec - existingEventTime > META_MAX_EVENT_AGE_SECONDS)
+  ) {
+    return {
+      success: false,
+      error: typed.error_message || "Event is stale outside Meta's 7-day window and cannot be re-sent.",
+      event: toMetaOutboxEventDto(typed),
+    };
   }
 
   const nowIso = new Date().toISOString();
