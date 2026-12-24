@@ -1944,7 +1944,7 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
   if (mode === "gateways") {
     return (
       <div className="space-y-4" dir="rtl">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/80 px-3.5 py-2.5 backdrop-blur-md">
           <div className="text-muted-foreground text-xs">
             مساحة موحّدة لكل بوابات الربط الخارجية — WhatsApp، Telegram، Meta، TikTok، شركات التوصيل، والذكاء الاصطناعي.
           </div>

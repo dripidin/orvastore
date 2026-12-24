@@ -15,7 +15,7 @@ export default function Page() {
       <header className="space-y-1 pb-1">
         <h1 className="font-semibold text-2xl tracking-tight">إعدادات المتجر</h1>
         <p className="text-muted-foreground text-sm">
-          إعدادات الهوية والمظهر وعروض التحويل فقط — ولربط المنصات والشحن افتح صفحة البوابات والربط.
+          إعدادات الهوية والمظهر وعروض التحويل فقط — ولربط المنصات والشحن افتح صفحة البوبات الزمنية.
         </p>
       </header>
 

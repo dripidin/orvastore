@@ -169,7 +169,7 @@ export const sidebarItems: NavGroup[] = [
     items: [
       {
         id: "gateways",
-        title: "البوابات والربط",
+        title: "البوبات الزمنية",
         url: "/dashboard/gateways",
         icon: Cable,
         badge: "new",

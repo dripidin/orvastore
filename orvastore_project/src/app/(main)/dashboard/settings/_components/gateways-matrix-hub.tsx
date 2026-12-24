@@ -22,6 +22,7 @@ import {
   type GatewayHealthState,
   GatewayStatusBadge,
 } from "@/components/dashboard/expressive-status-icon";
+import { ThemedSpecularButton } from "@/components/reactbits/themed-specular-button";
 import { Badge as ReuiBadge } from "@/components/reui/badge";
 import { Frame, FramePanel } from "@/components/reui/frame";
 import { Button } from "@/components/ui/button";
@@ -112,13 +113,14 @@ export function GatewaysMatrixHub({
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start">
           <aside className="hidden lg:block lg:sticky lg:top-20">
             <Frame spacing="xs" className="w-full">
-              <FramePanel className="space-y-3 p-3">
-                <Button
+              <FramePanel className="space-y-3 bg-card/85 p-3 backdrop-blur-md">
+                <ThemedSpecularButton
                   type="button"
                   size="sm"
-                  variant="outline"
+                  radius={12}
+                  tone="accent"
                   onClick={() => onOpenGateway(null)}
-                  className="w-full justify-between gap-2"
+                  className="w-full justify-between gap-2 px-3 py-2 text-xs"
                 >
                   <span className="flex items-center gap-2">
                     <ArrowRight className="size-3.5" />
@@ -127,7 +129,7 @@ export function GatewaysMatrixHub({
                   <ReuiBadge variant="outline" size="xs">
                     {gateways.length}
                   </ReuiBadge>
-                </Button>
+                </ThemedSpecularButton>
 
                 <div className="flex flex-col gap-1.5 border-t pt-2.5" role="tablist" aria-label="قائمة البوابات">
                   {gateways.map((gw) => {
@@ -164,7 +166,7 @@ export function GatewaysMatrixHub({
           {/* مساحة العمل الكاملة للبوابة النشطة */}
           <div className="min-w-0 flex-1 space-y-4">
             <Frame spacing="xs">
-              <FramePanel className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <FramePanel className="flex flex-col gap-3 bg-card/85 backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 items-start gap-3">
                   <FeatureIconTile icon={selected.icon} tone={selected.tone} size="default" />
                   <div className="min-w-0 space-y-1">
@@ -180,16 +182,17 @@ export function GatewaysMatrixHub({
                     <p className="text-xs text-muted-foreground leading-relaxed">{selected.subtitle}</p>
                   </div>
                 </div>
-                <Button
+                <ThemedSpecularButton
                   type="button"
                   size="sm"
-                  variant="outline"
+                  radius={12}
+                  tone="default"
                   onClick={() => onOpenGateway(null)}
-                  className="shrink-0 gap-1.5 self-start sm:self-center"
+                  className="shrink-0 gap-1.5 self-start px-3 py-2 text-xs sm:self-center"
                 >
                   <LayoutGrid className="size-3.5" />
                   <span>كل البوابات</span>
-                </Button>
+                </ThemedSpecularButton>
               </FramePanel>
             </Frame>
 
@@ -243,7 +246,7 @@ export function GatewaysMatrixHub({
 
       {filteredGateways.length === 0 ? (
         <Frame spacing="sm">
-          <FramePanel className="py-10 text-center text-muted-foreground text-sm">
+          <FramePanel className="bg-card/85 py-10 text-center text-muted-foreground text-sm backdrop-blur-md">
             لا توجد بوابة مطابقة لبحثك «{searchQuery}».
           </FramePanel>
         </Frame>
@@ -253,7 +256,7 @@ export function GatewaysMatrixHub({
             {filteredGateways.map((gw) => (
               <FramePanel
                 key={gw.id}
-                className="flex cursor-pointer flex-col justify-between gap-4 transition-colors hover:bg-muted/30"
+                className="flex cursor-pointer flex-col justify-between gap-4 bg-card/85 backdrop-blur-md transition-colors hover:bg-card/95"
                 onClick={() => onOpenGateway(gw.id)}
               >
                 <div className="space-y-3">
@@ -274,19 +277,20 @@ export function GatewaysMatrixHub({
                   </div>
                 </div>
 
-                <Button
+                <ThemedSpecularButton
                   type="button"
                   size="sm"
-                  variant="outline"
+                  radius={12}
+                  tone="accent"
                   onClick={(e) => {
                     e.stopPropagation();
                     onOpenGateway(gw.id);
                   }}
-                  className="w-full justify-between"
+                  className="w-full justify-between px-3.5 py-2.5 text-xs"
                 >
                   <span>فتح وضبط البوابة</span>
                   <ArrowRight className="size-3.5" />
-                </Button>
+                </ThemedSpecularButton>
               </FramePanel>
             ))}
           </div>

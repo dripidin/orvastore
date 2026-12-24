@@ -275,7 +275,7 @@ export function HeaderQuickDock() {
               className="gap-1.5"
             >
               <Settings2 className="size-3.5" />
-              <span>فتح مركز البوابات الكامل</span>
+              <span>فتح البوبات الزمنية</span>
             </Button>
             <Button
               type="button"
