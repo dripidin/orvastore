@@ -329,7 +329,39 @@ export function MetaSettingsSection({
   const [adsLastSync, setAdsLastSync] = React.useState<string | null>(null);
   const [showAdsToken, setShowAdsToken] = React.useState<boolean>(false);
   const [showAppSecret, setShowAppSecret] = React.useState<boolean>(false);
+  const [probeLoading, setProbeLoading] = React.useState<boolean>(false);
+  const [probeResult, setProbeResult] = React.useState<{
+    ok: boolean;
+    hasAdsRead: boolean;
+    grantedPermissions: string[];
+    adAccounts: Array<{ adAccountId: string; name: string; currency: string; accountStatus: number }>;
+    useCases: Array<{ useCase: string; ready: boolean; noteAr: string; missingPermissions: string[] }>;
+    error?: string;
+  } | null>(null);
   const [eventFilter, setEventFilter] = React.useState<MetaOutboxEventFilter>("all");
+
+  const handleProbeAdsCapabilities = React.useCallback(async () => {
+    setProbeLoading(true);
+    try {
+      const res = await orvaFetch("/api/integrations/meta-ads/probe", {
+        method: "GET",
+        headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
+      });
+      const json = await res.json().catch(() => null);
+      if (json) setProbeResult(json);
+    } catch {
+      setProbeResult({
+        ok: false,
+        hasAdsRead: false,
+        grantedPermissions: [],
+        adAccounts: [],
+        useCases: [],
+        error: "تعذر فحص صلاحيات Meta.",
+      });
+    } finally {
+      setProbeLoading(false);
+    }
+  }, []);
   const [rowsPerTable, setRowsPerTable] = React.useState<number>(DEFAULT_META_OUTBOX_ROWS_PER_TABLE);
   const tokenInputRef = React.useRef<HTMLInputElement | null>(null);
 
@@ -1196,12 +1228,82 @@ export function MetaSettingsSection({
 
           <Separator />
 
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void handleProbeAdsCapabilities()}
+              disabled={probeLoading || (!hasSavedAdsToken && !metaAdsToken.trim())}
+              className="gap-1.5"
+            >
+              {probeLoading && <Loader2 className="size-3.5 animate-spin" />}
+              <span>فحص صلاحية ads_read والحسابات المتاحة ($0)</span>
+            </Button>
             <Button type="button" size="sm" onClick={onSave} disabled={saving} className="gap-1.5">
               {saving && <Loader2 className="size-3.5 animate-spin" />}
               <span>حفظ بيانات الإعلانات والتطبيق</span>
             </Button>
           </div>
+
+          {probeResult && (
+            <div className="space-y-3 rounded-lg border bg-muted/20 p-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <StatusDotText
+                  tone={probeResult.hasAdsRead ? "success" : "destructive"}
+                  label={
+                    probeResult.hasAdsRead
+                      ? `ads_read مفعّل (${probeResult.adAccounts.length} حساب إعلاني)`
+                      : (probeResult.error ?? "صلاحية ads_read غير مفعّلة")
+                  }
+                />
+                {probeResult.grantedPermissions.length > 0 && (
+                  <span className="font-mono text-[11px] text-muted-foreground" dir="ltr">
+                    {probeResult.grantedPermissions.join(", ")}
+                  </span>
+                )}
+              </div>
+
+              {probeResult.adAccounts.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="font-semibold text-foreground">
+                    الحسابات الإعلانية المكتشفة (اضغط لاختيار المعرّف):
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {probeResult.adAccounts.map((acc) => (
+                      <Button
+                        key={acc.adAccountId}
+                        type="button"
+                        size="xs"
+                        variant={metaAdAccountId.trim() === acc.adAccountId ? "default" : "outline"}
+                        onClick={() => onMetaAdAccountIdChange(acc.adAccountId)}
+                        className="font-mono text-[11px]"
+                        dir="ltr"
+                      >
+                        {acc.adAccountId} · {acc.name} ({acc.currency})
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {probeResult.useCases.length > 0 && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {probeResult.useCases.map((uc) => (
+                    <div key={uc.useCase} className="rounded-md border bg-background p-2">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-medium text-[11px]" dir="ltr">
+                          {uc.useCase}
+                        </span>
+                        <StatusDotText tone={uc.ready ? "success" : "muted"} label={uc.ready ? "جاهز" : "ناقص"} />
+                      </div>
+                      <p className="mt-1 text-[11px] text-muted-foreground">{uc.noteAr}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </SettingsGroup>
 

@@ -22,6 +22,7 @@ const EPHEMERAL_FALLBACK_KEY = crypto.randomBytes(32).toString("hex");
 function getSigningSecret(): string {
   const candidates = [
     process.env.ADMIN_SESSION_SECRET,
+    process.env.ADMIN_JWT_SECRET,
     process.env.META_TOKEN_ENCRYPTION_KEY,
     process.env.META_APP_SECRET,
   ];
@@ -284,6 +285,48 @@ async function discoverPrimaryAdAccount(
   };
 }
 
+function mapMetaOAuthErrorReason(httpStatus: number, metaErr?: { message?: string; code?: number }): string {
+  const lowerMsg = String(metaErr?.message ?? "").toLowerCase();
+  if (lowerMsg.includes("client secret") || lowerMsg.includes("appsecret")) {
+    return "invalid_app_secret";
+  }
+  if (lowerMsg.includes("redirect_uri") || lowerMsg.includes("redirect uri")) {
+    return "redirect_uri_mismatch";
+  }
+  if (lowerMsg.includes("authorization code") || lowerMsg.includes("has expired") || lowerMsg.includes("been used")) {
+    return "authorization_code_expired";
+  }
+  return `meta_graph_error_${metaErr?.code ?? httpStatus}`;
+}
+
+export async function exchangeForLongLivedMetaToken(params: {
+  shortLivedToken: string;
+  appId: string;
+  appSecret: string;
+  fetchImpl?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+}): Promise<string> {
+  const cleanToken = params.shortLivedToken.trim();
+  if (!cleanToken || !params.appId.trim() || !params.appSecret.trim()) return cleanToken;
+
+  const url = new URL("https://graph.facebook.com/v25.0/oauth/access_token");
+  url.searchParams.set("grant_type", "fb_exchange_token");
+  url.searchParams.set("client_id", params.appId.trim());
+  url.searchParams.set("client_secret", params.appSecret.trim());
+  url.searchParams.set("fb_exchange_token", cleanToken);
+  await assertSafeExternalHttpsUrl(`${url.origin}${url.pathname}`);
+
+  try {
+    const fetcher = params.fetchImpl ?? fetch;
+    const res = await fetcher(url.toString(), { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return cleanToken;
+    const json = (await res.json().catch(() => null)) as { access_token?: string } | null;
+    const longLived = json?.access_token?.trim();
+    return longLived || cleanToken;
+  } catch {
+    return cleanToken;
+  }
+}
+
 export async function completeMetaOAuthExchange(params: {
   target: MetaOAuthTarget;
   code: string;
@@ -324,23 +367,10 @@ export async function completeMetaOAuthExchange(params: {
     error?: { message?: string; type?: string; code?: number; error_subcode?: number };
   } | null;
 
-  const accessToken = tokenJson?.access_token?.trim() ?? "";
-  if (!tokenRes.ok || !accessToken) {
+  const shortAccessToken = tokenJson?.access_token?.trim() ?? "";
+  if (!tokenRes.ok || !shortAccessToken) {
     const metaErr = tokenJson?.error;
-    const rawMsg = String(metaErr?.message ?? "");
-    const lowerMsg = rawMsg.toLowerCase();
-    let reasonCode = `meta_graph_error_${metaErr?.code ?? tokenRes.status}`;
-    if (lowerMsg.includes("client secret") || lowerMsg.includes("appsecret")) {
-      reasonCode = "invalid_app_secret";
-    } else if (lowerMsg.includes("redirect_uri") || lowerMsg.includes("redirect uri")) {
-      reasonCode = "redirect_uri_mismatch";
-    } else if (
-      lowerMsg.includes("authorization code") ||
-      lowerMsg.includes("has expired") ||
-      lowerMsg.includes("been used")
-    ) {
-      reasonCode = "authorization_code_expired";
-    }
+    const reasonCode = mapMetaOAuthErrorReason(tokenRes.status, metaErr);
     console.warn("[meta-oauth] token exchange rejected:", {
       target: params.target,
       httpStatus: tokenRes.status,
@@ -349,8 +379,14 @@ export async function completeMetaOAuthExchange(params: {
       subcode: metaErr?.error_subcode ?? null,
       reasonCode,
     });
-    throw new MetaOAuthDiagnosticError(reasonCode, rawMsg || "تعذر استلام رمز الوصول من Meta.");
+    throw new MetaOAuthDiagnosticError(reasonCode, String(metaErr?.message ?? "") || "تعذر استلام رمز الوصول من Meta.");
   }
+
+  const accessToken = await exchangeForLongLivedMetaToken({
+    shortLivedToken: shortAccessToken,
+    appId: readiness.appId,
+    appSecret,
+  });
 
   if (params.target === "whatsapp") {
     let assets: DiscoveredWhatsappAssets = {
