@@ -4,80 +4,86 @@ import * as React from "react";
 
 import Link from "next/link";
 
-import {
-  Bot,
-  Calculator,
-  Check,
-  Copy,
-  Link2,
-  Megaphone,
-  RefreshCw,
-  RotateCcw,
-  Sparkles,
-  TrendingDown,
-  TrendingUp,
-} from "lucide-react";
+import { AlertTriangle, BarChart3, Bot, CheckCircle2, Coins, ExternalLink, RefreshCw, TrendingUp } from "lucide-react";
 
+import type { MetaAdCampaignSummary, MetaAdsDiagnostics } from "@/app/api/integrations/meta-ads/route";
+import { Badge as ReuiBadge } from "@/components/reui/badge";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
-import { META_ADS_URL_PARAMS_TEMPLATE } from "@/lib/analytics/attribution-tracker";
 import {
-  type AdSpendSourceType,
   type CampaignCostInput,
+  type CampaignProfitabilityRow,
   computeCampaignProfitability,
-  formatAttributionSourceLabel,
+  type LiveMetaEntityInsight,
+  type ProfitabilityGroupingLevel,
+  type ProfitabilityTimeRange,
 } from "@/lib/analytics/campaign-profitability";
+import {
+  DEFAULT_PROFITABILITY_SETTINGS,
+  type ProfitabilitySettingsConfig,
+  sanitizeProfitabilitySettings,
+} from "@/lib/analytics/profitability-config";
 import { formatDzd, type OrvaOrder, orvaFetch } from "@/lib/orva-api";
 import { getApiProductsRepository } from "@/lib/repository/api-products-repository";
 import type { Product } from "@/lib/repository/product-types";
 
 import { AiMarketingAdvisorDialog } from "./ai-marketing-advisor-dialog";
+import { ProfitabilityCostsBar } from "./profitability-costs-bar";
 
-const STORAGE_KEY = "orva_campaign_costs_v2";
+const LEGACY_LOCALSTORAGE_COSTS_KEY = "orva_campaign_costs_v2";
 
-interface StoredCostsState {
-  defaultUnitCogsDzd: number;
-  defaultReturnShippingLossDzd: number;
-  defaultEstimatedMetaCpaDzd: number;
-  campaigns: Record<string, Partial<CampaignCostInput>>;
+export interface MetaAdsPayloadSnapshot {
+  timeRange?: ProfitabilityTimeRange;
+  liveApiConnected?: boolean;
+  adAccountConfigured?: boolean;
+  adAccountId?: string | null;
+  adAccountCurrency?: string;
+  eurToDzdRate?: number;
+  usdToDzdRate?: number;
+  liveFetchError?: string | null;
+  diagnostics?: MetaAdsDiagnostics;
+  lastSyncedAt?: string | null;
+  message?: string;
+  campaigns?: MetaAdCampaignSummary[];
+  liveSpendByKey?: Record<string, number>;
+  liveMetaMetaByKey?: Record<string, LiveMetaEntityInsight>;
+  returnFeesByWilaya?: Record<number, number>;
 }
 
-const DEFAULT_STORED_COSTS: StoredCostsState = {
-  defaultUnitCogsDzd: 0,
-  defaultReturnShippingLossDzd: 450,
-  defaultEstimatedMetaCpaDzd: 850,
-  campaigns: {},
+interface CampaignProfitabilitySectionProps {
+  orders: OrvaOrder[];
+  isLoading?: boolean;
+  initialMetaAdsPayload?: MetaAdsPayloadSnapshot | null;
+  initialProfitabilitySettings?: ProfitabilitySettingsConfig | null;
+  timeRange?: ProfitabilityTimeRange;
+  onTimeRangeChange?: (range: ProfitabilityTimeRange) => void;
+}
+
+const TIME_RANGE_LABELS: Record<ProfitabilityTimeRange, string> = {
+  today: "اليوم",
+  yesterday: "أمس",
+  last_7d: "آخر 7 أيام",
+  last_14d: "آخر 14 يوماً",
+  last_30d: "آخر 30 يوماً",
+  this_month: "هذا الشهر",
+  all: "كل الفترة",
 };
 
-function getDeliveryRateBadgeClass(ratePct: number): string {
-  if (ratePct >= 70) return "border-emerald-500/30 text-emerald-600";
-  if (ratePct > 0) return "border-amber-500/30 text-amber-600";
-  return "";
-}
-
-function renderAdSpendSourceBadge(source: AdSpendSourceType) {
+function AdSpendSourceBadge({ source }: { source: CampaignProfitabilityRow["adSpendSource"] }) {
   if (source === "meta_api") {
-    return (
-      <Badge
-        variant="outline"
-        className="border-blue-500/30 bg-blue-500/10 text-[10px] text-blue-700 dark:text-blue-300"
-      >
-        مزامنة Meta API
-      </Badge>
-    );
-  }
-  if (source === "product_link") {
     return (
       <Badge
         variant="outline"
         className="border-emerald-500/30 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300"
       >
-        تلقائي (مربوط بالمنتج)
+        Meta API
       </Badge>
     );
   }
@@ -85,572 +91,682 @@ function renderAdSpendSourceBadge(source: AdSpendSourceType) {
     return (
       <Badge
         variant="outline"
+        className="border-blue-500/30 bg-blue-500/10 text-[10px] text-blue-700 dark:text-blue-300"
+      >
+        يدوي محفوظ
+      </Badge>
+    );
+  }
+  if (source === "product_link") {
+    return (
+      <Badge
+        variant="outline"
         className="border-amber-500/30 bg-amber-500/10 text-[10px] text-amber-700 dark:text-amber-300"
       >
-        معدّل يدوياً
+        ربط المنتج
+      </Badge>
+    );
+  }
+  if (source === "meta_estimate") {
+    return (
+      <Badge variant="outline" className="text-[10px] text-muted-foreground">
+        CPA المنتج
       </Badge>
     );
   }
   return (
-    <Badge variant="outline" className="border-primary/30 bg-primary/5 text-[10px] text-primary">
-      تقدير Meta Ads تلقائي
+    <Badge variant="secondary" className="text-[10px] text-muted-foreground">
+      غير مربوط
     </Badge>
   );
 }
 
 export function CampaignProfitabilitySection({
   orders,
-  isLoading,
-  returnFeesByWilaya,
-  defaultTimeRange = "last_7d",
-}: {
-  orders: OrvaOrder[];
-  isLoading: boolean;
-  returnFeesByWilaya?: Record<number, number>;
-  defaultTimeRange?: string;
-}) {
-  const [costs, setCosts] = React.useState<StoredCostsState>(DEFAULT_STORED_COSTS);
+  isLoading = false,
+  initialMetaAdsPayload = null,
+  initialProfitabilitySettings = null,
+  timeRange: controlledTimeRange,
+  onTimeRangeChange,
+}: CampaignProfitabilitySectionProps) {
+  const [internalTimeRange, setInternalTimeRange] = React.useState<ProfitabilityTimeRange>("last_7d");
+  const activeTimeRange = controlledTimeRange ?? internalTimeRange;
+  const [groupLevel, setGroupLevel] = React.useState<ProfitabilityGroupingLevel>("campaign");
+
   const [products, setProducts] = React.useState<Product[]>([]);
-  const [syncedReturnFees, setSyncedReturnFees] = React.useState<Record<number, number>>(returnFeesByWilaya ?? {});
+  const [returnFeesByWilaya, setReturnFeesByWilaya] = React.useState<Record<number, number>>(
+    initialMetaAdsPayload?.returnFeesByWilaya ?? {},
+  );
+  const [settings, setSettings] = React.useState<ProfitabilitySettingsConfig>(
+    initialProfitabilitySettings ?? DEFAULT_PROFITABILITY_SETTINGS,
+  );
+  const [metaAds, setMetaAds] = React.useState<MetaAdsPayloadSnapshot | null>(initialMetaAdsPayload);
   const [isSyncingMeta, setIsSyncingMeta] = React.useState(false);
-  const [copiedTemplate, setCopiedTemplate] = React.useState(false);
+  const [isSavingSettings, setIsSavingSettings] = React.useState(false);
   const [advisorOpen, setAdvisorOpen] = React.useState(false);
+  const [editingKey, setEditingKey] = React.useState<string | null>(null);
+  const [editingSpendValue, setEditingSpendValue] = React.useState("");
 
   React.useEffect(() => {
-    if (returnFeesByWilaya && Object.keys(returnFeesByWilaya).length > 0) {
-      setSyncedReturnFees(returnFeesByWilaya);
+    if (initialMetaAdsPayload) {
+      setMetaAds(initialMetaAdsPayload);
+      if (initialMetaAdsPayload.returnFeesByWilaya) {
+        setReturnFeesByWilaya(initialMetaAdsPayload.returnFeesByWilaya);
+      }
     }
-  }, [returnFeesByWilaya]);
+  }, [initialMetaAdsPayload]);
 
-  const loadProductsAndMeta = React.useCallback(async () => {
-    try {
-      const repo = getApiProductsRepository();
-      const [prods, metaRes] = await Promise.all([
-        repo.getProducts().catch(() => []),
-        orvaFetch(`/api/integrations/meta-ads?timeRange=${encodeURIComponent(defaultTimeRange)}&limit=10`)
-          .then((r) => r.json())
-          .catch(() => null),
-      ]);
-      if (Array.isArray(prods) && prods.length > 0) {
-        setProducts(prods);
+  React.useEffect(() => {
+    if (initialProfitabilitySettings) {
+      setSettings(initialProfitabilitySettings);
+    }
+  }, [initialProfitabilitySettings]);
+
+  const persistProfitabilitySettings = React.useCallback(
+    async (nextConfig: ProfitabilitySettingsConfig, silent = false) => {
+      setIsSavingSettings(true);
+      try {
+        const res = await orvaFetch("/api/admin-settings/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ profitability: nextConfig }),
+        });
+        const json = (await res.json()) as {
+          success?: boolean;
+          message?: string;
+          settings?: { profitability?: ProfitabilitySettingsConfig };
+        };
+        if (json.success && json.settings?.profitability) {
+          setSettings(sanitizeProfitabilitySettings(json.settings.profitability));
+          if (!silent) toast.add({ title: "تم حفظ إعدادات وتكاليف الربحية في قاعدة البيانات.", type: "success" });
+        } else if (!silent) {
+          toast.add({ title: json.message ?? "تعذر حفظ إعدادات الربحية.", type: "error" });
+        }
+      } catch {
+        if (!silent) toast.add({ title: "حدث خطأ أثناء الاتصال بالخادم.", type: "error" });
+      } finally {
+        setIsSavingSettings(false);
       }
-      if (metaRes?.returnFeesByWilaya && typeof metaRes.returnFeesByWilaya === "object") {
-        setSyncedReturnFees(metaRes.returnFeesByWilaya);
-      }
-      if (metaRes?.success && Array.isArray(metaRes.campaigns)) {
-        setCosts((prev) => {
-          const nextCampaigns = { ...prev.campaigns };
-          for (const c of metaRes.campaigns) {
-            if (c.source === "meta_graph_api" && Number(c.spendDzd) > 0) {
-              nextCampaigns[c.campaignKey] = {
-                ...nextCampaigns[c.campaignKey],
-                metaApiSpendDzd: Number(c.spendDzd),
-              };
+    },
+    [],
+  );
+
+  // Load products, synced courier return tariffs & persisted profitability settings + legacy localStorage migration
+  React.useEffect(() => {
+    let active = true;
+
+    getApiProductsRepository()
+      .getProducts()
+      .then((prods) => {
+        if (active && Array.isArray(prods)) {
+          setProducts(prods);
+        }
+      })
+      .catch(() => undefined);
+
+    if (!initialProfitabilitySettings) {
+      orvaFetch("/api/admin-settings/")
+        .then((r) => r.json())
+        .then((json) => {
+          if (!active || !json?.success) return;
+          const dbProf = sanitizeProfitabilitySettings(json.settings?.profitability);
+
+          // One-time migration from legacy localStorage key if DB campaigns map is still empty
+          if (typeof window !== "undefined" && Object.keys(dbProf.campaigns).length === 0) {
+            try {
+              const legacyRaw = window.localStorage.getItem(LEGACY_LOCALSTORAGE_COSTS_KEY);
+              if (legacyRaw) {
+                const parsed = JSON.parse(legacyRaw) as Record<string, Partial<CampaignCostInput>>;
+                const migrated = sanitizeProfitabilitySettings({ ...dbProf, campaigns: parsed });
+                setSettings(migrated);
+                window.localStorage.removeItem(LEGACY_LOCALSTORAGE_COSTS_KEY);
+                void persistProfitabilitySettings(migrated, true);
+                return;
+              }
+            } catch {
+              // ignore corrupt legacy storage
             }
           }
-          return { ...prev, campaigns: nextCampaigns };
-        });
-      }
-    } catch {
-      // Ignore catalog fetch errors
-    }
-  }, [defaultTimeRange]);
 
-  React.useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<StoredCostsState>;
-        setCosts({
-          defaultUnitCogsDzd: Number(parsed.defaultUnitCogsDzd ?? 0) || 0,
-          defaultReturnShippingLossDzd: Number(parsed.defaultReturnShippingLossDzd ?? 450) || 450,
-          defaultEstimatedMetaCpaDzd: Number(parsed.defaultEstimatedMetaCpaDzd ?? 850) || 850,
-          campaigns: parsed.campaigns && typeof parsed.campaigns === "object" ? parsed.campaigns : {},
-        });
-      }
-    } catch {
-      // ignore storage errors
+          setSettings(dbProf);
+        })
+        .catch(() => undefined);
     }
-    void loadProductsAndMeta();
 
-    const handleCatalogUpdate = () => void loadProductsAndMeta();
-    window.addEventListener("orva:catalog-updated", handleCatalogUpdate);
-    window.addEventListener("orva:products-updated", handleCatalogUpdate);
     return () => {
-      window.removeEventListener("orva:catalog-updated", handleCatalogUpdate);
-      window.removeEventListener("orva:products-updated", handleCatalogUpdate);
+      active = false;
     };
-  }, [loadProductsAndMeta]);
+  }, [initialProfitabilitySettings, persistProfitabilitySettings]);
 
-  const persistCosts = React.useCallback((next: StoredCostsState) => {
-    setCosts(next);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
-
-  const updateAdSpend = (campaignKey: string, valueStr: string) => {
-    const trimmed = valueStr.trim();
-    if (!trimmed) {
-      // Reset to automatic Meta Ads estimation
-      resetCampaignToAutoMeta(campaignKey);
-      return;
-    }
-    const num = Math.max(0, Number(trimmed.replace(/[^\d.]/g, "")) || 0);
-    persistCosts({
-      ...costs,
-      campaigns: {
-        ...costs.campaigns,
-        [campaignKey]: {
-          ...costs.campaigns[campaignKey],
-          adSpendDzd: num,
-          isManualOverride: true,
-        },
-      },
-    });
-  };
-
-  const resetCampaignToAutoMeta = (campaignKey: string) => {
-    const nextCampaigns = { ...costs.campaigns };
-    if (nextCampaigns[campaignKey]) {
-      const { adSpendDzd: _removed, isManualOverride: _removedFlag, ...rest } = nextCampaigns[campaignKey]!;
-      nextCampaigns[campaignKey] = { ...rest, isManualOverride: false };
-    }
-    persistCosts({
-      ...costs,
-      campaigns: nextCampaigns,
-    });
-  };
-
-  const handleSyncMetaEstimates = async () => {
-    setIsSyncingMeta(true);
-    try {
-      await loadProductsAndMeta();
-      // Reset all non-locked campaigns to fresh Meta Ads automatic calculation
-      const nextCampaigns: Record<string, Partial<CampaignCostInput>> = {};
-      for (const [k, v] of Object.entries(costs.campaigns)) {
-        if (v?.metaApiSpendDzd) {
-          nextCampaigns[k] = { metaApiSpendDzd: v.metaApiSpendDzd, isManualOverride: false };
+  const fetchMetaAdsSnapshot = React.useCallback(
+    async (range: ProfitabilityTimeRange, eurRate?: number, usdRate?: number) => {
+      setIsSyncingMeta(true);
+      try {
+        const params = new URLSearchParams({ timeRange: range });
+        if (eurRate && eurRate > 0) params.set("eurToDzdRate", String(eurRate));
+        if (usdRate && usdRate > 0) params.set("usdToDzdRate", String(usdRate));
+        const res = await orvaFetch(`/api/integrations/meta-ads/?${params.toString()}`);
+        const json = (await res.json()) as MetaAdsPayloadSnapshot & { success?: boolean };
+        if (json?.success) {
+          setMetaAds(json);
+          if (json.returnFeesByWilaya && typeof json.returnFeesByWilaya === "object") {
+            setReturnFeesByWilaya(json.returnFeesByWilaya);
+          }
         }
+      } catch {
+        // non-blocking
+      } finally {
+        setIsSyncingMeta(false);
       }
-      persistCosts({
-        ...costs,
-        campaigns: nextCampaigns,
-      });
-      toast.add({
-        title: "تم تحديث تقديرات تكلفة إعلانات Meta Ads تلقائياً",
-        description: "تم احتساب تكلفة الإعلان وصافي الربح لكل حملة بناءً على ربط المنتجات ومعايير Meta Ads.",
-        type: "success",
-      });
-    } finally {
-      setIsSyncingMeta(false);
+    },
+    [],
+  );
+
+  // Sync Meta Ads insights whenever standalone section mounts or timeRange changes
+  React.useEffect(() => {
+    if (initialMetaAdsPayload && initialMetaAdsPayload.timeRange === activeTimeRange) return;
+    void fetchMetaAdsSnapshot(activeTimeRange, settings.eurToDzdRate, settings.usdToDzdRate);
+  }, [activeTimeRange, fetchMetaAdsSnapshot, initialMetaAdsPayload, settings.eurToDzdRate, settings.usdToDzdRate]);
+
+  const handleTimeRangeChange = (next: string) => {
+    const casted = next as ProfitabilityTimeRange;
+    if (onTimeRangeChange) {
+      onTimeRangeChange(casted);
+    } else {
+      setInternalTimeRange(casted);
     }
   };
+
+  const costConfigs = React.useMemo(() => {
+    const out: Record<string, Partial<CampaignCostInput>> = {};
+    for (const [k, v] of Object.entries(settings.campaigns)) {
+      out[k] = {
+        ...v,
+        isManualOverride: typeof v.adSpendDzd === "number",
+      };
+    }
+    return out;
+  }, [settings.campaigns]);
 
   const rows = React.useMemo(
     () =>
       computeCampaignProfitability(
         orders,
-        costs.campaigns,
+        costConfigs,
         {
-          unitCogsDzd: costs.defaultUnitCogsDzd,
-          returnShippingLossDzd: costs.defaultReturnShippingLossDzd,
-          estimatedMetaCpaDzd: costs.defaultEstimatedMetaCpaDzd,
+          unitCogsDzd: settings.defaultUnitCogsDzd,
+          packagingCostDzd: settings.defaultPackagingCostDzd,
+          confirmationCommissionDzd: settings.confirmationCommissionDzd,
+          returnShippingLossDzd: settings.defaultReturnShippingLossDzd,
+          estimatedMetaCpaDzd: 0,
         },
         products,
-        syncedReturnFees,
+        returnFeesByWilaya,
+        {
+          timeRange: activeTimeRange,
+          groupLevel,
+          liveMetaSpendByKey: metaAds?.liveSpendByKey,
+          liveMetaMetaByKey: metaAds?.liveMetaMetaByKey,
+          packagingCostDzd: settings.defaultPackagingCostDzd,
+          confirmationCommissionDzd: settings.confirmationCommissionDzd,
+          defaultUnitCogsDzd: settings.defaultUnitCogsDzd,
+          defaultReturnShippingLossDzd: settings.defaultReturnShippingLossDzd,
+        },
       ),
-    [orders, costs, products, syncedReturnFees],
+    [
+      orders,
+      costConfigs,
+      settings,
+      products,
+      returnFeesByWilaya,
+      activeTimeRange,
+      groupLevel,
+      metaAds?.liveSpendByKey,
+      metaAds?.liveMetaMetaByKey,
+    ],
   );
 
   const totals = React.useMemo(() => {
-    return rows.reduce(
-      (acc, r) => {
-        acc.revenue += r.deliveredProductRevenueDzd;
-        acc.adSpend += r.adSpendDzd;
-        acc.cogs += r.totalCogsDzd;
-        acc.returnLoss += r.totalReturnLossDzd;
-        acc.netProfit += r.netProfitDzd;
-        acc.delivered += r.deliveredOrders;
-        acc.returned += r.returnedOrders;
-        acc.redexMatched += r.redexMatchedOrders;
-        return acc;
-      },
+    const base = rows.reduce(
+      (acc, r) => ({
+        orders: acc.orders + r.totalOrders,
+        confirmed: acc.confirmed + r.confirmedOrders,
+        inFlight: acc.inFlight + r.inFlightOrders,
+        redexMatched: acc.redexMatched + r.redexMatchedOrders,
+        delivered: acc.delivered + r.deliveredOrders,
+        returned: acc.returned + r.returnedOrders,
+        revenue: acc.revenue + r.deliveredProductRevenueDzd,
+        adSpend: acc.adSpend + r.adSpendDzd,
+        cogs: acc.cogs + r.totalCogsDzd,
+        packaging: acc.packaging + r.totalPackagingCostDzd,
+        confirmation: acc.confirmation + r.totalConfirmationCostDzd,
+        returnLoss: acc.returnLoss + r.totalReturnLossDzd,
+        realizedNetProfit: acc.realizedNetProfit + r.realizedNetProfitDzd,
+        projectedNetProfit: acc.projectedNetProfit + r.projectedNetProfitDzd,
+        missingCogsCount: acc.missingCogsCount + r.missingCogsCount,
+      }),
       {
+        orders: 0,
+        confirmed: 0,
+        inFlight: 0,
+        redexMatched: 0,
+        delivered: 0,
+        returned: 0,
         revenue: 0,
         adSpend: 0,
         cogs: 0,
+        packaging: 0,
+        confirmation: 0,
         returnLoss: 0,
-        netProfit: 0,
-        delivered: 0,
-        returned: 0,
-        redexMatched: 0,
+        realizedNetProfit: 0,
+        projectedNetProfit: 0,
+        missingCogsCount: 0,
       },
     );
+    const confirmationRatePct = base.orders > 0 ? Math.round((base.confirmed / base.orders) * 100) : 0;
+    const outcomes = base.delivered + base.returned;
+    const deliveryRatePct = outcomes > 0 ? Math.round((base.delivered / outcomes) * 100) : 0;
+    const roas = base.adSpend > 0 ? Number((base.revenue / base.adSpend).toFixed(2)) : null;
+    const cpd = base.adSpend > 0 && base.delivered > 0 ? Math.round(base.adSpend / base.delivered) : null;
+    return { ...base, confirmationRatePct, deliveryRatePct, roas, cpd };
   }, [rows]);
 
-  const copyMetaTemplate = async () => {
-    try {
-      await navigator.clipboard.writeText(META_ADS_URL_PARAMS_TEMPLATE);
-      setCopiedTemplate(true);
-      toast.add({
-        title: "تم نسخ قالب معلمات Meta Ads",
-        description: "ألصقه في خانة URL Parameters في مدير إعلانات فيسبوك لتعبئة الحقول تلقائياً.",
-        type: "success",
-      });
-      setTimeout(() => setCopiedTemplate(false), 2000);
-    } catch {
-      toast.add({ title: "تعذر النسخ", type: "error" });
-    }
+  const handleSaveManualRowSpend = async (campaignKey: string) => {
+    const parsed = Math.max(0, Math.round(Number(editingSpendValue || 0)));
+    const nextConfig: ProfitabilitySettingsConfig = {
+      ...settings,
+      campaigns: {
+        ...settings.campaigns,
+        [campaignKey]: {
+          ...settings.campaigns[campaignKey],
+          adSpendDzd: parsed,
+        },
+      },
+    };
+    setSettings(nextConfig);
+    setEditingKey(null);
+    await persistProfitabilitySettings(nextConfig);
   };
 
+  const handleClearManualRowSpend = async (campaignKey: string) => {
+    const nextCampaigns = { ...settings.campaigns };
+    if (nextCampaigns[campaignKey]) {
+      const { adSpendDzd: _, ...rest } = nextCampaigns[campaignKey];
+      if (Object.keys(rest).length === 0) {
+        delete nextCampaigns[campaignKey];
+      } else {
+        nextCampaigns[campaignKey] = rest;
+      }
+    }
+    const nextConfig: ProfitabilitySettingsConfig = { ...settings, campaigns: nextCampaigns };
+    setSettings(nextConfig);
+    setEditingKey(null);
+    await persistProfitabilitySettings(nextConfig);
+  };
+
+  const adCurrency = metaAds?.adAccountCurrency || "EUR";
+  const diag = metaAds?.diagnostics;
+
   return (
-    <Card className="border-emerald-500/20 shadow-xs" dir="rtl">
-      <CardHeader className="space-y-3 border-b pb-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <CardTitle className="flex flex-wrap items-center gap-2 font-bold text-base">
-              <Calculator className="size-4 text-emerald-500" />
-              <span>محرك ربحية الحملات التلقائي (Meta Ads &amp; Redex)</span>
-              <Badge
-                variant="outline"
-                className="border-emerald-500/30 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300"
-              >
-                حساب تلقائي لتكلفة الإعلان وصافي الربح
-              </Badge>
-            </CardTitle>
-            <CardDescription className="text-xs">
-              يحتسب تكلفة الإعلان تلقائياً حسب تقدير Meta Ads وربط الإعلانات بالمنتجات، ويخصم تكلفة البضاعة والمرتجعات
-              لإعطاء صافي الربح النهائي تلقائياً.
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <ReuiBadge variant="primary-light" size="lg" className="gap-1.5">
+            <BarChart3 className="size-3" />
+            <span>ربحية الحملات (Meta Ads &amp; COD)</span>
+          </ReuiBadge>
+          <p className="text-muted-foreground text-xs leading-relaxed">
+            مطابقة زمنية كاملة ({TIME_RANGE_LABELS[activeTimeRange]}) بين صرف Meta والطلبيات وتكاليف التوصيل والمرتجعات.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            value={activeTimeRange}
+            onValueChange={(val) => {
+              if (val) handleTimeRangeChange(val);
+            }}
+          >
+            <SelectTrigger className="h-8 w-full text-xs sm:w-40">
+              <SelectValue placeholder="الفترة الزمنية" />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(TIME_RANGE_LABELS).map(([val, label]) => (
+                <SelectItem key={val} value={val} className="text-xs">
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isSyncingMeta}
+            onClick={() => void fetchMetaAdsSnapshot(activeTimeRange, settings.eurToDzdRate, settings.usdToDzdRate)}
+            className="h-8 gap-1.5 text-xs"
+          >
+            <RefreshCw className={`size-3.5 ${isSyncingMeta ? "animate-spin" : ""}`} />
+            <span>تحديث Meta Ads</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => setAdvisorOpen(true)}
+            className="h-8 gap-1.5 text-xs"
+          >
+            <Bot className="size-3.5" />
+            <span>المستشار الإعلاني</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* Missing Purchase Cost Warning */}
+      {totals.missingCogsCount > 0 && (
+        <Alert className="border-amber-500/40 bg-amber-500/10 text-right">
+          <AlertTriangle className="size-4 text-amber-600" />
+          <AlertTitle className="text-xs font-bold text-amber-800 dark:text-amber-300">
+            تنبيه: توجد {totals.missingCogsCount} طلبية بدون تكلفة شراء للمنتج (purchaseCost = 0)
+          </AlertTitle>
+          <AlertDescription className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800/90 dark:text-amber-200/80">
+            <span>
+              الربح الظاهر لتلك الطلبيات لا يخصم رأس مال السلعة بعد. أدخل تكلفة الشراء في صفحة المنتجات أو ضع COGS
+              افتراضي أدناه.
+            </span>
+            <Link
+              href="/dashboard/products"
+              className={`${buttonVariants({ size: "xs", variant: "outline" })} gap-1 border-amber-500/40`}
+            >
+              <span>تعديل تكلفة المنتجات</span>
+              <ExternalLink className="size-3" />
+            </Link>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {/* Meta Ads Marketing API Credential Status */}
+      {diag && !metaAds?.liveApiConnected && (
+        <Alert className="border-border bg-muted/40 text-right">
+          <Coins className="size-4 text-muted-foreground" />
+          <AlertTitle className="text-xs font-semibold">
+            {diag.tokenConfigStatus === "permission_denied"
+              ? "تعذر قراءة صرف Meta Ads API (صلاحية ads_read)"
+              : "بيانات الصرف الحية من Meta Marketing API غير متصلة"}
+          </AlertTitle>
+          <AlertDescription className="text-xs text-muted-foreground">
+            {diag.missingEnvVars.length > 0
+              ? `أضف المتغيرات التالية في إعدادات الخادم لتفعيل السحب التلقائي بعملة الحساب (${adCurrency}): ${diag.missingEnvVars.join(" • ")}. يمكنك إدخال صرف كل حملة يدوياً في الجدول أدناه.`
+              : metaAds?.liveFetchError || "تحقق من صلاحية الرمز (ads_read) ومعرّف الحساب الإعلاني."}
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {/* Cost & FX Configuration Bar */}
+      <ProfitabilityCostsBar
+        settings={settings}
+        adAccountCurrency={adCurrency}
+        isSaving={isSavingSettings}
+        onChange={setSettings}
+        onSave={(cfg) => persistProfitabilitySettings(cfg)}
+      />
+
+      {/* KPI Summary Strip: Realized vs Projected separated */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Card className="min-w-0 shadow-xs">
+          <CardHeader className="pb-1.5">
+            <CardDescription className="flex items-center justify-between text-xs">
+              <span>الربح الصافي المحقق (Realized)</span>
+              <CheckCircle2 className="size-4 text-emerald-600" />
             </CardDescription>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => setAdvisorOpen(true)}
-              className="h-8 gap-1.5 bg-emerald-600 text-xs text-white hover:bg-emerald-700"
-            >
-              <Bot className="size-3.5" />
-              <span>مستشار التسويق الذكي (AI Media Buyer)</span>
-            </Button>
-
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => void handleSyncMetaEstimates()}
-              disabled={isSyncingMeta}
-              className="h-8 gap-1.5 text-xs"
-              title="إعادة احتساب ومزامنة تقديرات تكلفة الإعلان تلقائياً من Meta Ads والمنتجات المربوطة"
-            >
-              <RefreshCw className={`size-3.5 ${isSyncingMeta ? "animate-spin" : ""}`} />
-              <span>مزامنة تقدير Meta Ads</span>
-            </Button>
-
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => void copyMetaTemplate()}
-              className="h-8 shrink-0 gap-1.5 border-emerald-500/30 text-xs hover:bg-emerald-500/10"
-            >
-              {copiedTemplate ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
-              نسخ قالب URL لمدير إعلانات Meta
-            </Button>
-          </div>
-        </div>
-
-        {/* Dynamic URL Parameters Helper + Default Cost Inputs */}
-        <div className="grid gap-3 pt-1 md:grid-cols-4">
-          <div className="min-w-0 rounded-lg border bg-muted/30 p-2.5 text-xs">
-            <div className="mb-1 flex items-center justify-between gap-1.5 font-semibold text-foreground">
-              <span className="flex items-center gap-1.5">
-                <Link2 className="size-3.5 text-blue-500" />
-                قالب تتبع الحملات التلقائي
-              </span>
-              <Link href="/dashboard/products" className="text-[10px] text-primary hover:underline">
-                ربط إعلان بمنتج ←
-              </Link>
-            </div>
-            <p
-              className="truncate font-mono text-[11px] text-muted-foreground"
-              dir="ltr"
-              title={META_ADS_URL_PARAMS_TEMPLATE}
-            >
-              {META_ADS_URL_PARAMS_TEMPLATE}
-            </p>
-          </div>
-
-          <div className="space-y-1">
-            <Label htmlFor="default-meta-cpa" className="text-xs">
-              تقدير Meta Ads الافتراضي للطلب (CPA د.ج)
-            </Label>
-            <Input
-              id="default-meta-cpa"
-              type="number"
-              min={0}
-              value={costs.defaultEstimatedMetaCpaDzd}
-              onChange={(e) =>
-                persistCosts({
-                  ...costs,
-                  defaultEstimatedMetaCpaDzd: Math.max(0, Number(e.target.value) || 0),
-                })
-              }
-              className="h-8 font-mono text-xs"
-              dir="ltr"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <Label htmlFor="default-unit-cogs" className="text-xs">
-              تكلفة البضاعة الافتراضية (0 = تلقائي من المنتج)
-            </Label>
-            <Input
-              id="default-unit-cogs"
-              type="number"
-              min={0}
-              value={costs.defaultUnitCogsDzd}
-              onChange={(e) =>
-                persistCosts({
-                  ...costs,
-                  defaultUnitCogsDzd: Math.max(0, Number(e.target.value) || 0),
-                })
-              }
-              className="h-8 font-mono text-xs"
-              dir="ltr"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <Label htmlFor="default-return-loss" className="text-xs">
-              خسارة الشحن لكل طلب مرتجع (د.ج)
-            </Label>
-            <Input
-              id="default-return-loss"
-              type="number"
-              min={0}
-              value={costs.defaultReturnShippingLossDzd}
-              onChange={(e) =>
-                persistCosts({
-                  ...costs,
-                  defaultReturnShippingLossDzd: Math.max(0, Number(e.target.value) || 0),
-                })
-              }
-              className="h-8 font-mono text-xs"
-              dir="ltr"
-            />
-          </div>
-        </div>
-      </CardHeader>
-
-      <CardContent className="space-y-4 pt-4">
-        {/* Global Profitability Totals */}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-lg border bg-card p-3">
-            <span className="block text-[11px] text-muted-foreground">إيراد المسلّم المحصّل (Redex)</span>
-            <span className="mt-0.5 block font-bold font-mono text-base tabular-nums">
-              {isLoading ? "…" : formatDzd(totals.revenue)}
-            </span>
-            <span className="text-[11px] text-muted-foreground">
-              {totals.delivered} مسلّم / {totals.redexMatched} مربوط بـ Redex
-            </span>
-          </div>
-
-          <div className="rounded-lg border bg-card p-3">
-            <span className="block text-[11px] text-muted-foreground">إجمالي تكلفة الإعلانات (تقدير Meta Ads)</span>
-            <span className="mt-0.5 block font-bold font-mono text-base text-blue-600 tabular-nums dark:text-blue-400">
-              {isLoading ? "…" : formatDzd(totals.adSpend)}
-            </span>
-            <span className="text-[11px] text-muted-foreground">
-              ROAS الإجمالي: {totals.adSpend > 0 ? `${(totals.revenue / totals.adSpend).toFixed(2)}x` : "—"}
-            </span>
-          </div>
-
-          <div className="rounded-lg border bg-card p-3">
-            <span className="block text-[11px] text-muted-foreground">تكلفة البضاعة التلقائية + المرتجعات</span>
-            <span className="mt-0.5 block font-bold font-mono text-amber-600 text-base tabular-nums dark:text-amber-400">
-              {isLoading ? "…" : formatDzd(totals.cogs + totals.returnLoss)}
-            </span>
-            <span className="text-[11px] text-muted-foreground">
-              بضاعة: {formatDzd(totals.cogs)} • مرتجعات ({totals.returned}): {formatDzd(totals.returnLoss)}
-            </span>
-          </div>
-
-          <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-3">
-            <span className="block text-[11px] text-muted-foreground">صافي الربح النهائي التلقائي</span>
-            <span
-              className={`mt-0.5 flex items-center gap-1 font-extrabold font-mono text-base tabular-nums ${
-                totals.netProfit >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
+            <CardTitle
+              className={`font-mono text-xl tabular-nums ${
+                totals.realizedNetProfit >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"
               }`}
             >
-              {totals.netProfit >= 0 ? <TrendingUp className="size-4" /> : <TrendingDown className="size-4" />}
-              {isLoading ? "…" : formatDzd(totals.netProfit)}
+              {formatDzd(totals.realizedNetProfit)}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="text-[11px] text-muted-foreground">
+            إيراد {formatDzd(totals.revenue)} − بضاعة {formatDzd(totals.cogs)} − تشغيل ومرتجع{" "}
+            {formatDzd(totals.packaging + totals.confirmation + totals.returnLoss)}
+          </CardContent>
+        </Card>
+
+        <Card className="min-w-0 shadow-xs">
+          <CardHeader className="pb-1.5">
+            <CardDescription className="flex items-center justify-between text-xs">
+              <span>الربح المتوقع (Projected)</span>
+              <TrendingUp className="size-4 text-primary" />
+            </CardDescription>
+            <CardTitle className="font-mono text-xl tabular-nums">{formatDzd(totals.projectedNetProfit)}</CardTitle>
+          </CardHeader>
+          <CardContent className="text-[11px] text-muted-foreground">
+            يشمل {totals.inFlight} طلبية قيد التأكيد/التوصيل مرجّحة بنسبة التسليم
+          </CardContent>
+        </Card>
+
+        <Card className="min-w-0 shadow-xs">
+          <CardHeader className="pb-1.5">
+            <CardDescription className="text-xs">نسبة التأكيد والتسليم</CardDescription>
+            <CardTitle className="font-mono text-xl tabular-nums">
+              {totals.confirmationRatePct}% تأكيد · {totals.deliveryRatePct}% تسليم
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="text-[11px] text-muted-foreground">
+            {totals.confirmed} مؤكد من {totals.orders} طلبية ({totals.delivered} مسلّم / {totals.returned} مرتجع)
+          </CardContent>
+        </Card>
+
+        <Card className="min-w-0 shadow-xs">
+          <CardHeader className="pb-1.5">
+            <CardDescription className="text-xs">صرف الإعلانات والعائد (ROAS)</CardDescription>
+            <CardTitle className="font-mono text-xl tabular-nums">{formatDzd(totals.adSpend)}</CardTitle>
+          </CardHeader>
+          <CardContent className="text-[11px] text-muted-foreground">
+            ROAS: {totals.roas ? `${totals.roas}x` : "—"} · تكلفة المسلّم: {totals.cpd ? formatDzd(totals.cpd) : "—"}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Grouping Tabs + Breakdown Table */}
+      <Card>
+        <CardHeader className="pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="max-w-full overflow-x-auto">
+              <Tabs value={groupLevel} onValueChange={(v) => setGroupLevel(v as ProfitabilityGroupingLevel)}>
+                <TabsList>
+                  <TabsTrigger value="campaign" className="text-xs">
+                    حسب الحملة (Campaign)
+                  </TabsTrigger>
+                  <TabsTrigger value="adset" className="text-xs">
+                    حسب المجموعة (AdSet)
+                  </TabsTrigger>
+                  <TabsTrigger value="ad" className="text-xs">
+                    حسب الإعلان (Ad)
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+            </div>
+            <span className="text-xs text-muted-foreground">
+              {rows.length} صف مطبق على {TIME_RANGE_LABELS[activeTimeRange]}
             </span>
-            <span className="text-[11px] text-muted-foreground">محسوب تلقائياً بعد خصم الإعلان والبضاعة والمرتجع</span>
           </div>
-        </div>
+        </CardHeader>
 
-        {/* Per-Campaign Breakdown Table */}
-        <div className="overflow-x-auto rounded-lg border">
-          <Table>
-            <TableHeader>
-              <TableRow className="bg-muted/40">
-                <TableHead className="text-right">الحملة / المنتج المربوط</TableHead>
-                <TableHead className="text-center">الطلبات (Redex)</TableHead>
-                <TableHead className="text-center">المسلّم / المرتجع</TableHead>
-                <TableHead className="text-center">نسبة التسليم</TableHead>
-                <TableHead className="text-right">الإيراد المحصّل</TableHead>
-                <TableHead className="w-[185px] text-right">تكلفة الإعلان (Meta Ads د.ج)</TableHead>
-                <TableHead className="text-center">CPA / CPD / ROAS</TableHead>
-                <TableHead className="text-right">صافي الربح التلقائي</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.length === 0 ? (
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={8} className="py-8 text-center text-muted-foreground text-xs">
-                    لا توجد طلبات ضمن الفترة المحددة بعد.
-                  </TableCell>
+                  <TableHead className="text-right">الحملة / العنصر</TableHead>
+                  <TableHead className="text-right">الطلبات والمؤكد</TableHead>
+                  <TableHead className="text-right">المسلّم / المرتجع</TableHead>
+                  <TableHead className="text-right">صرف الإعلان</TableHead>
+                  <TableHead className="text-right">التكاليف (COGS+تشغيل)</TableHead>
+                  <TableHead className="text-right">تكلفة الطلب / المسلّم</TableHead>
+                  <TableHead className="text-right">الربح المحقق / المتوقع</TableHead>
+                  <TableHead className="text-right">ROAS</TableHead>
                 </TableRow>
-              ) : (
-                rows.map((row) => (
-                  <TableRow key={row.campaignKey}>
-                    <TableCell className="space-y-1">
-                      <div className="flex items-center gap-1.5 font-semibold text-foreground text-xs">
-                        <Megaphone className="size-3.5 shrink-0 text-primary" />
-                        <span>{row.campaignName}</span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1">
-                        <Badge variant="outline" className="text-[10px]">
-                          {formatAttributionSourceLabel(row.attributionSource)}
-                        </Badge>
-                        {row.fbCampaignId && (
-                          <Badge variant="secondary" className="font-mono text-[10px]" dir="ltr">
-                            ID: {row.fbCampaignId}
-                          </Badge>
-                        )}
-                        {row.linkedProducts.slice(0, 2).map((lp) => (
-                          <Badge
-                            key={lp.productId}
-                            variant="outline"
-                            className="border-emerald-500/30 bg-emerald-500/5 text-[10px] text-emerald-700 dark:text-emerald-300"
-                            title={`تكلفة التسويق للطلب: ${lp.marketingCostPerOrderDzd} د.ج | تكلفة الشراء: ${lp.purchaseCostDzd} د.ج`}
-                          >
-                            {lp.title} ({lp.marketingCostPerOrderDzd} د.ج/طلب)
-                          </Badge>
-                        ))}
-                      </div>
-                    </TableCell>
-
-                    <TableCell className="text-center font-mono text-xs tabular-nums">
-                      <span className="font-bold">{row.totalOrders}</span>
-                      <span className="block text-[10px] text-muted-foreground">{row.redexMatchedOrders} في Redex</span>
-                    </TableCell>
-
-                    <TableCell className="text-center font-mono text-xs tabular-nums">
-                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                        {row.deliveredOrders}
-                      </span>
-                      {" / "}
-                      <span className="text-orange-600 dark:text-orange-400">{row.returnedOrders}</span>
-                    </TableCell>
-
-                    <TableCell className="text-center">
-                      <Badge
-                        variant="outline"
-                        className={`font-mono text-[11px] ${getDeliveryRateBadgeClass(row.deliveryRatePct)}`}
-                      >
-                        {row.deliveryRatePct}%
-                      </Badge>
-                    </TableCell>
-
-                    <TableCell className="font-mono font-semibold text-xs tabular-nums">
-                      <div>{formatDzd(row.deliveredProductRevenueDzd)}</div>
-                      {row.totalCogsDzd > 0 && (
-                        <div className="text-[10px] text-muted-foreground font-normal">
-                          بضاعة: {formatDzd(row.totalCogsDzd)}
-                        </div>
-                      )}
-                    </TableCell>
-
-                    <TableCell>
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-1">
-                          <Input
-                            type="number"
-                            min={0}
-                            value={row.adSpendDzd}
-                            onChange={(e) => updateAdSpend(row.campaignKey, e.target.value)}
-                            className="h-7 w-28 font-mono text-xs font-semibold text-blue-600 dark:text-blue-400"
-                            dir="ltr"
-                            aria-label={`تكلفة إعلان ${row.campaignName}`}
-                          />
-                          {row.adSpendSource === "manual" && (
-                            <Button
-                              type="button"
-                              size="icon-xs"
-                              variant="ghost"
-                              onClick={() => resetCampaignToAutoMeta(row.campaignKey)}
-                              title={`إعادة للحساب التلقائي من Meta Ads (${formatDzd(row.estimatedMetaSpendDzd)})`}
-                              className="size-6 text-muted-foreground hover:text-primary"
-                            >
-                              <RotateCcw className="size-3" />
-                            </Button>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1">{renderAdSpendSourceBadge(row.adSpendSource)}</div>
-                      </div>
-                    </TableCell>
-
-                    <TableCell className="text-center font-mono text-[11px] tabular-nums">
-                      <div title="تكلفة الطلب الإعلانية (CPA)">
-                        CPA: {row.costPerOrderDzd !== null ? `${row.costPerOrderDzd} د.ج` : "—"}
-                      </div>
-                      <div className="text-muted-foreground" title="تكلفة الطلب المسلّم (CPD)">
-                        CPD: {row.costPerDeliveredDzd !== null ? `${row.costPerDeliveredDzd} د.ج` : "—"}
-                      </div>
-                      <div className="font-semibold text-blue-600 dark:text-blue-400">
-                        {row.roas !== null ? `${row.roas}x ROAS` : "—"}
-                      </div>
-                    </TableCell>
-
-                    <TableCell
-                      className={`font-bold font-mono text-xs tabular-nums ${
-                        row.netProfitDzd >= 0
-                          ? "text-emerald-600 dark:text-emerald-400"
-                          : "text-rose-600 dark:text-rose-400"
-                      }`}
-                    >
-                      <div>{formatDzd(row.netProfitDzd)}</div>
-                      <div className="text-[10px] font-normal text-muted-foreground">
-                        {row.netProfitDzd >= 0 ? "حملة رابحة ✓" : "تحتاج تحسين ⚠"}
-                      </div>
-                      {row.totalReturnLossDzd > 0 && (
-                        <div className="text-[10px] font-normal text-rose-600">
-                          مرتجعات: {formatDzd(row.totalReturnLossDzd)}{" "}
-                          {row.returnLossSource === "courier_synced" ? "(tarif_retour)" : "(تقدير)"}
-                        </div>
-                      )}
+              </TableHeader>
+              <TableBody>
+                {isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-8 text-center text-muted-foreground text-xs">
+                      جاري تحميل وتحليل بيانات الطلبيات...
                     </TableCell>
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-      </CardContent>
+                ) : rows.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-8 text-center text-muted-foreground text-xs">
+                      لا توجد طلبيات مطابقة للفترة الزمنية المحددة.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  rows.map((row) => {
+                    const isEditing = editingKey === row.campaignKey;
+                    const operatingCosts =
+                      row.totalCogsDzd +
+                      row.totalPackagingCostDzd +
+                      row.totalConfirmationCostDzd +
+                      row.totalReturnLossDzd;
+
+                    return (
+                      <TableRow key={row.campaignKey}>
+                        <TableCell className="max-w-[240px] align-top">
+                          <div className="font-semibold text-xs leading-snug">{row.campaignName}</div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            <AdSpendSourceBadge source={row.adSpendSource} />
+                            {row.missingCogsCount > 0 && (
+                              <Badge variant="outline" className="border-amber-500/40 text-[10px] text-amber-700">
+                                بدون تكلفة شراء ({row.missingCogsCount})
+                              </Badge>
+                            )}
+                          </div>
+                        </TableCell>
+
+                        <TableCell className="align-top font-mono text-xs tabular-nums">
+                          <div>{row.totalOrders} طلب</div>
+                          <div className="text-[11px] text-muted-foreground">
+                            مؤكد: {row.confirmedOrders} ({row.confirmationRatePct}%)
+                          </div>
+                        </TableCell>
+
+                        <TableCell className="align-top font-mono text-xs tabular-nums">
+                          <div className="text-emerald-600 dark:text-emerald-400">
+                            مسلّم: {row.deliveredOrders} ({row.deliveryRatePct}%)
+                          </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            مرتجع: {row.returnedOrders} · قيد التوصيل: {row.inFlightOrders}
+                          </div>
+                        </TableCell>
+
+                        <TableCell className="align-top">
+                          {isEditing ? (
+                            <div className="flex items-center gap-1">
+                              <Input
+                                type="number"
+                                min={0}
+                                dir="ltr"
+                                className="h-7 w-24 font-mono text-xs"
+                                value={editingSpendValue}
+                                onChange={(e) => setEditingSpendValue(e.target.value)}
+                              />
+                              <Button
+                                type="button"
+                                size="xs"
+                                onClick={() => void handleSaveManualRowSpend(row.campaignKey)}
+                              >
+                                حفظ
+                              </Button>
+                              {row.adSpendSource === "manual" && (
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="ghost"
+                                  onClick={() => void handleClearManualRowSpend(row.campaignKey)}
+                                >
+                                  مسح
+                                </Button>
+                              )}
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingKey(row.campaignKey);
+                                setEditingSpendValue(String(row.adSpendDzd));
+                              }}
+                              className="cursor-pointer text-right font-mono text-xs tabular-nums underline decoration-dotted underline-offset-4 hover:text-primary"
+                              title="انقر لتعديل الصرف يدوياً وحفظه"
+                            >
+                              {formatDzd(row.adSpendDzd)}
+                            </button>
+                          )}
+                        </TableCell>
+
+                        <TableCell className="align-top font-mono text-xs tabular-nums">
+                          <div>{formatDzd(operatingCosts)}</div>
+                          <div className="text-[10px] text-muted-foreground">
+                            بضاعة {formatDzd(row.totalCogsDzd)} · مرتجع {formatDzd(row.totalReturnLossDzd)}
+                          </div>
+                        </TableCell>
+
+                        <TableCell className="align-top font-mono text-xs tabular-nums">
+                          <div>{row.costPerOrderDzd ? `${formatDzd(row.costPerOrderDzd)} / طلب` : "—"}</div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {row.costPerDeliveredDzd ? `${formatDzd(row.costPerDeliveredDzd)} / مسلّم` : "—"}
+                          </div>
+                        </TableCell>
+
+                        <TableCell className="align-top font-mono text-xs tabular-nums">
+                          <div
+                            className={`font-bold ${
+                              row.realizedNetProfitDzd >= 0
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-destructive"
+                            }`}
+                          >
+                            {formatDzd(row.realizedNetProfitDzd)}
+                          </div>
+                          {row.inFlightOrders > 0 && (
+                            <div className="text-[11px] text-muted-foreground">
+                              متوقع: {formatDzd(row.projectedNetProfitDzd)}
+                            </div>
+                          )}
+                        </TableCell>
+
+                        <TableCell className="align-top font-mono text-xs tabular-nums">
+                          {row.roas ? `${row.roas}x` : "—"}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
 
       <AiMarketingAdvisorDialog
         open={advisorOpen}
         onOpenChange={setAdvisorOpen}
         campaigns={rows}
         products={products}
-        totals={totals}
+        totals={{
+          revenue: totals.revenue,
+          adSpend: totals.adSpend,
+          cogs: totals.cogs,
+          returnLoss: totals.returnLoss,
+          netProfit: totals.realizedNetProfit,
+          delivered: totals.delivered,
+          returned: totals.returned,
+          redexMatched: totals.redexMatched,
+        }}
       />
-    </Card>
+    </section>
   );
 }

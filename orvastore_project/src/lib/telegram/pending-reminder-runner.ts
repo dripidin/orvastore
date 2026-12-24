@@ -81,7 +81,7 @@ function parseState(value: unknown): ReminderState {
 async function readState(): Promise<ReminderState> {
   if (!isDatabaseConfigured()) return memoryState;
   try {
-    const db = getDatabaseClient() as SettingsTable;
+    const db = getDatabaseClient() as unknown as SettingsTable;
     const { data } = await db.from("site_settings").select("integrations").eq("id", 1).maybeSingle();
     const integrations = asRecord(data?.integrations);
     const parsed = parseState(integrations[STATE_KEY]);
@@ -96,7 +96,7 @@ async function writeState(next: ReminderState): Promise<void> {
   memoryState = next;
   if (!isDatabaseConfigured()) return;
   try {
-    const db = getDatabaseClient() as SettingsTable;
+    const db = getDatabaseClient() as unknown as SettingsTable;
     const { data } = await db.from("site_settings").select("integrations").eq("id", 1).maybeSingle();
     const integrations = asRecord(data?.integrations);
     await db
@@ -246,7 +246,11 @@ async function executeReminder(): Promise<ReminderRunResult> {
   const confirmed = await readState();
   if (confirmed.lockId !== lockId) return { sent: false, reason: "locked" };
 
-  const origin = resolvePublicSiteOrigin(process.env);
+  const origin = resolvePublicSiteOrigin({
+    NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
+    NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL,
+    APP_URL: process.env.APP_URL,
+  });
   const text = buildPendingReminderMessage({ ...selection, origin });
   const delivered = await sendTelegram(creds.token, creds.chatId, text).catch(() => false);
   if (!delivered) {

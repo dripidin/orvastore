@@ -39,6 +39,7 @@ import { toast } from "@/components/ui/toast";
 import type { StaffOrderQueueItem } from "@/lib/team/confirmation-team";
 import { STAFF_DISCOUNT_BASE_DZD } from "@/lib/team/staff-discount";
 
+import type { StaffMemberSummary } from "../_data/types";
 import { FIT_DIALOG_CLASS } from "./confirm-desk-fit-dialog";
 import { ConfirmDeskOrdersGrid } from "./confirm-desk-orders-grid";
 import { ConfirmDeskPageSkeleton } from "./confirm-desk-page-skeleton";

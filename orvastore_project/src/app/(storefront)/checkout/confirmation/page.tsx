@@ -18,15 +18,20 @@ import {
   Truck,
 } from "lucide-react";
 
+import { PostPurchaseEmailOptInCard } from "@/components/storefront/checkout/post-purchase-email-optin-card";
 import { PostPurchaseUpsellCard } from "@/components/storefront/checkout/post-purchase-upsell-card";
-import { trackMetaLead } from "@/lib/analytics/meta-pixel";
+import { applyMetaAdvancedMatching, trackMetaPurchase } from "@/lib/analytics/meta-pixel";
 import { trackTikTokCompletePayment } from "@/lib/analytics/tiktok-pixel";
 
 interface ConfirmSummary {
   customerName?: string;
   customerPhone?: string;
+  customerEmail?: string;
+  wilayaCode?: number;
   wilayaName?: string;
   communeName?: string;
+  postalCode?: string;
+  visitorId?: string;
   productName?: string;
 }
 
@@ -51,18 +56,31 @@ function parsePositiveOrZeroParam(raw: string | null, fallback: number): number 
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
+function parseStrictQueryAmount(raw: string | null): number | null {
+  if (raw === null || raw.trim() === "") return null;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
+}
+
 function ConfirmationContent() {
   const searchParams = useSearchParams();
 
-  const orderNumber = searchParams.get("orderNumber") || "ORV-CONFIRM";
+  const rawOrderNumber = searchParams.get("orderNumber")?.trim() || "";
+  const orderNumber = rawOrderNumber || "ORVA-CONFIRM";
   const packId = searchParams.get("pack") || "PACK1";
-  const total = parsePositiveOrZeroParam(searchParams.get("total"), 4950);
-  const subtotal = parsePositiveOrZeroParam(searchParams.get("subtotal"), 4450);
+  const rawTotalParam = searchParams.get("total");
+  const rawSubtotalParam = searchParams.get("subtotal");
+  const total = parsePositiveOrZeroParam(rawTotalParam, 4950);
+  const subtotal = parsePositiveOrZeroParam(rawSubtotalParam, 4450);
+  const strictMetaTotal = parseStrictQueryAmount(rawTotalParam);
+  const strictMetaSubtotal = parseStrictQueryAmount(rawSubtotalParam);
   const shipping = parsePositiveOrZeroParam(searchParams.get("shipping"), 500);
   const urlProductName = searchParams.get("productName")?.trim() || "";
   const isStopDesk = searchParams.get("deliveryType") === "STOP_DESK";
   const isQuarantined = searchParams.get("q") === "1";
+  const isDuplicate = searchParams.get("dup") === "1";
   const upsellToken = searchParams.get("upsell")?.trim() ?? "";
+  const receiptEmailToken = searchParams.get("et")?.trim() ?? "";
   const [upsellTotalOverride, setUpsellTotalOverride] = useState<number | null>(null);
   const displayedTotal = upsellTotalOverride ?? total;
 
@@ -106,16 +124,18 @@ function ConfirmationContent() {
     }
   };
 
-  // Client-Side Meta Pixel Lead (USD subtotal + lead:<orderNumber> dedup) & TikTok CompletePayment
+  // Client-Side Meta Pixel Purchase (USD subtotal + purchase:<orderNumber> dedup) & TikTok CompletePayment
   useEffect(() => {
     if (typeof window === "undefined") return;
 
     let summaryProductName: string | undefined;
+    let parsedSummary: ConfirmSummary | null = null;
     try {
       const raw = window.sessionStorage?.getItem(`orva_confirm_summary_${orderNumber}`);
       if (raw) {
         const parsed = JSON.parse(raw) as ConfirmSummary;
         if (parsed && typeof parsed === "object") {
+          parsedSummary = parsed;
           setSessionSummary(parsed);
           summaryProductName = parsed.productName?.trim() || undefined;
         }
@@ -124,21 +144,40 @@ function ConfirmationContent() {
       // Ignore storage restrictions
     }
 
-    // Shadow Quarantine Gate: suppress browser Meta & TikTok pixel signals for quarantined spams
-    if (isQuarantined) {
+    // Shadow Quarantine Gate, Duplicate Guard & Placeholder Guard:
+    // never emit Purchase when quarantined, duplicate, or missing/placeholder orderNumber
+    if (isQuarantined || isDuplicate || !rawOrderNumber || rawOrderNumber.toUpperCase() === "ORVA-CONFIRM") {
       return;
     }
 
     const trackedProductName = summaryProductName || urlProductName || packLabels[packId]?.ar || packId;
 
-    trackMetaLead({
-      orderNumber,
-      contentId: packId,
-      contentName: trackedProductName,
-      subtotalDzd: subtotal,
-    });
+    void (async () => {
+      if (parsedSummary) {
+        await applyMetaAdvancedMatching({
+          email: parsedSummary.customerEmail,
+          phone: parsedSummary.customerPhone,
+          fullName: parsedSummary.customerName,
+          wilayaCode: parsedSummary.wilayaCode,
+          wilaya: parsedSummary.wilayaName,
+          city: parsedSummary.communeName,
+          postalCode: parsedSummary.postalCode,
+          country: "dz",
+          visitorId: parsedSummary.visitorId,
+          orderNumber: rawOrderNumber,
+        }).catch(() => undefined);
+      }
 
-    const ttDedupKey = `orva_tt_complete_${orderNumber}`;
+      trackMetaPurchase({
+        orderNumber: rawOrderNumber,
+        contentId: packId,
+        contentName: trackedProductName,
+        subtotalDzd: strictMetaSubtotal,
+        totalDzd: strictMetaTotal,
+      });
+    })();
+
+    const ttDedupKey = `orva_tt_complete_${rawOrderNumber}`;
     let shouldFireTikTok = true;
     try {
       if (window.sessionStorage?.getItem(ttDedupKey) === "1") {
@@ -152,13 +191,23 @@ function ConfirmationContent() {
 
     if (shouldFireTikTok) {
       trackTikTokCompletePayment({
-        orderNumber,
+        orderNumber: rawOrderNumber,
         contentId: packId,
         contentName: trackedProductName,
         valueDzd: total,
       });
     }
-  }, [isQuarantined, orderNumber, packId, subtotal, total, urlProductName]);
+  }, [
+    isDuplicate,
+    isQuarantined,
+    orderNumber,
+    packId,
+    rawOrderNumber,
+    strictMetaSubtotal,
+    strictMetaTotal,
+    total,
+    urlProductName,
+  ]);
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
@@ -219,6 +268,11 @@ function ConfirmationContent() {
           token={upsellToken}
           onAccepted={(newTotal) => setUpsellTotalOverride(newTotal)}
         />
+      )}
+
+      {/* ── Optional Post-Purchase Email Marketing Opt-In ─────────────── */}
+      {!isQuarantined && !isDuplicate && receiptEmailToken && rawOrderNumber && (
+        <PostPurchaseEmailOptInCard orderNumber={rawOrderNumber} token={receiptEmailToken} />
       )}
 
       {/* ── Order Pack & Financial Summary ────────────────────────────── */}

@@ -39,6 +39,7 @@ interface AppsExtensionsHubProps {
   onSave: (next: AppsExtensionsConfig) => Promise<void>;
   onTestWebhook: (url: string) => Promise<void>;
   onClearWebhookSecret: () => Promise<void>;
+  showProtectionCard?: boolean;
 }
 
 export function AppsExtensionsHub({
@@ -49,6 +50,7 @@ export function AppsExtensionsHub({
   onSave,
   onTestWebhook,
   onClearWebhookSecret,
+  showProtectionCard = true,
 }: AppsExtensionsHubProps) {
   const [state, setState] = React.useState<AppsExtensionsConfig>(config);
   const [extraMetaInput, setExtraMetaInput] = React.useState(config.extraMetaPixels.join(", "));
@@ -301,123 +303,143 @@ export function AppsExtensionsHub({
                 <span>اختبار إرسال Webhook</span>
               </Button>
             </div>
+            {!showProtectionCard && feedback && (
+              <Alert variant={feedback.type === "error" ? "destructive" : "default"}>
+                <CheckCircle2 className="size-4" aria-hidden="true" />
+                <AlertDescription className="text-xs font-medium">{feedback.message}</AlertDescription>
+              </Alert>
+            )}
+            {!showProtectionCard && (
+              <div className="flex justify-end pt-1">
+                <Button type="button" disabled={saving} onClick={handleSave} className="gap-1.5">
+                  {saving ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Save className="size-4" aria-hidden="true" />
+                  )}
+                  <span>حفظ إعدادات التطبيقات والـ Webhooks</span>
+                </Button>
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>
 
       {/* 3. Risk Security Guardrails + Low Stock + Custom CSS */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 font-bold text-base">
-            <ShieldCheck className="size-4 text-emerald-600" aria-hidden="true" />
-            <span>حماية المتجر، تنبيهات المخزون و CSS المخصص</span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4 text-xs">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <div className="flex items-center justify-between gap-2 rounded-xl border bg-muted/20 p-3">
-              <div>
-                <div className="flex items-center gap-1.5 font-bold">
-                  <ShieldAlert className="size-3.5 text-amber-600" aria-hidden="true" />
-                  <span>حظر/عزل طلبات VPN و Proxy المجهولة</span>
+      {showProtectionCard && (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 font-bold text-base">
+              <ShieldCheck className="size-4 text-emerald-600" aria-hidden="true" />
+              <span>حماية المتجر، تنبيهات المخزون و CSS المخصص</span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div className="flex items-center justify-between gap-2 rounded-xl border bg-muted/20 p-3">
+                <div>
+                  <div className="flex items-center gap-1.5 font-bold">
+                    <ShieldAlert className="size-3.5 text-amber-600" aria-hidden="true" />
+                    <span>حظر/عزل طلبات VPN و Proxy المجهولة</span>
+                  </div>
+                  <p className="mt-0.5 text-[10px] text-muted-foreground">
+                    يحوّل الطلبات المشبوهة لقسم المراجعة (Spams) دون حظر شبكات الهاتف العادية.
+                  </p>
                 </div>
-                <p className="mt-0.5 text-[10px] text-muted-foreground">
-                  يحوّل الطلبات المشبوهة لقسم المراجعة (Spams) دون حظر شبكات الهاتف العادية.
-                </p>
+                <Switch
+                  checked={state.blockVpnProxyCheckouts}
+                  onCheckedChange={(c) => setState((p) => ({ ...p, blockVpnProxyCheckouts: Boolean(c) }))}
+                />
               </div>
-              <Switch
-                checked={state.blockVpnProxyCheckouts}
-                onCheckedChange={(c) => setState((p) => ({ ...p, blockVpnProxyCheckouts: Boolean(c) }))}
-              />
-            </div>
 
-            <div className="flex items-center justify-between gap-2 rounded-xl border bg-muted/20 p-3">
-              <div>
-                <div className="flex items-center gap-1.5 font-bold">
-                  <BellRing className="size-3.5 text-blue-600" aria-hidden="true" />
-                  <span>تنبيه تيليجرام عند انخفاض المخزون</span>
+              <div className="flex items-center justify-between gap-2 rounded-xl border bg-muted/20 p-3">
+                <div>
+                  <div className="flex items-center gap-1.5 font-bold">
+                    <BellRing className="size-3.5 text-blue-600" aria-hidden="true" />
+                    <span>تنبيه تيليجرام عند انخفاض المخزون</span>
+                  </div>
+                  <div className="mt-1 flex items-center gap-2">
+                    <span className="text-[10px] text-muted-foreground">الحد الأدنى:</span>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={state.lowStockThresholdDefault}
+                      onChange={(e) =>
+                        setState((p) => ({
+                          ...p,
+                          lowStockThresholdDefault: Math.max(1, Math.min(100, Number(e.target.value) || 5)),
+                        }))
+                      }
+                      className="h-6 w-16 font-mono text-[11px]"
+                    />
+                  </div>
                 </div>
-                <div className="mt-1 flex items-center gap-2">
-                  <span className="text-[10px] text-muted-foreground">الحد الأدنى:</span>
-                  <Input
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={state.lowStockThresholdDefault}
-                    onChange={(e) =>
-                      setState((p) => ({
-                        ...p,
-                        lowStockThresholdDefault: Math.max(1, Math.min(100, Number(e.target.value) || 5)),
-                      }))
-                    }
-                    className="h-6 w-16 font-mono text-[11px]"
-                  />
+                <Switch
+                  checked={state.lowStockTelegramAlertsEnabled}
+                  onCheckedChange={(c) => setState((p) => ({ ...p, lowStockTelegramAlertsEnabled: Boolean(c) }))}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 rounded-xl border bg-muted/20 p-3">
+                <div>
+                  <div className="font-bold">منع الزر الأيمن على الصور والنصوص</div>
+                  <div className="text-[10px] text-muted-foreground">حماية المحتوى مع استثناء حقول نموذج الطلب.</div>
                 </div>
+                <Switch
+                  checked={state.disableCopyRightClick}
+                  onCheckedChange={(c) => setState((p) => ({ ...p, disableCopyRightClick: Boolean(c) }))}
+                />
               </div>
-              <Switch
-                checked={state.lowStockTelegramAlertsEnabled}
-                onCheckedChange={(c) => setState((p) => ({ ...p, lowStockTelegramAlertsEnabled: Boolean(c) }))}
+
+              <div className="flex items-center justify-between gap-2 rounded-xl border bg-muted/20 p-3">
+                <div>
+                  <div className="font-bold">منع تحديد ونسخ النصوص عشوائياً</div>
+                  <div className="text-[10px] text-muted-foreground">خيار إضافي لحماية أوصاف المنتجات.</div>
+                </div>
+                <Switch
+                  checked={state.disableTextSelection}
+                  onCheckedChange={(c) => setState((p) => ({ ...p, disableTextSelection: Boolean(c) }))}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5 border-t pt-3">
+              <Label htmlFor="app-custom-css" className="flex items-center gap-1.5 font-bold">
+                <Code2 className="size-3.5 text-primary" aria-hidden="true" />
+                <span>CSS مخصّص للمتجر (تُزال أي وسوم أو سكربتات تلقائياً)</span>
+              </Label>
+              <Textarea
+                id="app-custom-css"
+                dir="ltr"
+                rows={4}
+                value={state.customCss}
+                onChange={(e) => setState((p) => ({ ...p, customCss: e.target.value }))}
+                placeholder={"/* مثال */\n.orva-custom-badge { border-radius: 9999px; }"}
+                className="font-mono text-xs"
               />
             </div>
 
-            <div className="flex items-center justify-between gap-2 rounded-xl border bg-muted/20 p-3">
-              <div>
-                <div className="font-bold">منع الزر الأيمن على الصور والنصوص</div>
-                <div className="text-[10px] text-muted-foreground">حماية المحتوى مع استثناء حقول نموذج الطلب.</div>
-              </div>
-              <Switch
-                checked={state.disableCopyRightClick}
-                onCheckedChange={(c) => setState((p) => ({ ...p, disableCopyRightClick: Boolean(c) }))}
-              />
+            {feedback && (
+              <Alert variant={feedback.type === "error" ? "destructive" : "default"}>
+                <CheckCircle2 className="size-4" aria-hidden="true" />
+                <AlertDescription className="text-xs font-medium">{feedback.message}</AlertDescription>
+              </Alert>
+            )}
+
+            <div className="flex justify-end pt-2">
+              <Button type="button" disabled={saving} onClick={handleSave} className="gap-1.5">
+                {saving ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Save className="size-4" aria-hidden="true" />
+                )}
+                <span>حفظ كل إعدادات التطبيقات والإضافات</span>
+              </Button>
             </div>
-
-            <div className="flex items-center justify-between gap-2 rounded-xl border bg-muted/20 p-3">
-              <div>
-                <div className="font-bold">منع تحديد ونسخ النصوص عشوائياً</div>
-                <div className="text-[10px] text-muted-foreground">خيار إضافي لحماية أوصاف المنتجات.</div>
-              </div>
-              <Switch
-                checked={state.disableTextSelection}
-                onCheckedChange={(c) => setState((p) => ({ ...p, disableTextSelection: Boolean(c) }))}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5 border-t pt-3">
-            <Label htmlFor="app-custom-css" className="flex items-center gap-1.5 font-bold">
-              <Code2 className="size-3.5 text-primary" aria-hidden="true" />
-              <span>CSS مخصّص للمتجر (تُزال أي وسوم أو سكربتات تلقائياً)</span>
-            </Label>
-            <Textarea
-              id="app-custom-css"
-              dir="ltr"
-              rows={4}
-              value={state.customCss}
-              onChange={(e) => setState((p) => ({ ...p, customCss: e.target.value }))}
-              placeholder={"/* مثال */\n.orva-custom-badge { border-radius: 9999px; }"}
-              className="font-mono text-xs"
-            />
-          </div>
-
-          {feedback && (
-            <Alert variant={feedback.type === "error" ? "destructive" : "default"}>
-              <CheckCircle2 className="size-4" aria-hidden="true" />
-              <AlertDescription className="text-xs font-medium">{feedback.message}</AlertDescription>
-            </Alert>
-          )}
-
-          <div className="flex justify-end pt-2">
-            <Button type="button" disabled={saving} onClick={handleSave} className="gap-1.5">
-              {saving ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Save className="size-4" aria-hidden="true" />
-              )}
-              <span>حفظ كل إعدادات التطبيقات والإضافات</span>
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

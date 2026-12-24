@@ -1,8 +1,20 @@
 "use client";
 
 import type { ReactNode } from "react";
+import * as React from "react";
 
-import { ArrowRight, Bot, Cable, Globe, LayoutGrid, MessageSquare, Sparkles, Truck, Webhook } from "lucide-react";
+import {
+  ArrowRight,
+  Bot,
+  Cable,
+  Globe,
+  LayoutGrid,
+  MessageSquare,
+  Search,
+  Sparkles,
+  Truck,
+  Webhook,
+} from "lucide-react";
 
 import { IntegrationBeam } from "@/components/affectui/integration-beam";
 import {
@@ -13,9 +25,15 @@ import {
 import { Badge as ReuiBadge } from "@/components/reui/badge";
 import { Frame, FramePanel } from "@/components/reui/frame";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  type GatewayId,
+  resolveGatewayIdFromQuery as resolveGatewayIdFromQueryShared,
+} from "@/lib/navigation/gateways";
 import { cn } from "@/lib/utils";
 
-export type GatewayId = "delivery" | "analytics" | "notifications" | "gemini" | "apps";
+export type { GatewayId };
+export const resolveGatewayIdFromQuery = resolveGatewayIdFromQueryShared;
 
 export interface GatewayCardItem {
   id: GatewayId;
@@ -41,7 +59,20 @@ export function GatewaysMatrixHub({
   onOpenGateway,
   renderGatewayBody,
 }: GatewaysMatrixHubProps) {
+  const [searchQuery, setSearchQuery] = React.useState("");
   const selected = gateways.find((g) => g.id === activeGateway) ?? null;
+
+  const filteredGateways = React.useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return gateways;
+    return gateways.filter(
+      (gw) =>
+        gw.title.toLowerCase().includes(q) ||
+        gw.subtitle.toLowerCase().includes(q) ||
+        (gw.metaLabel?.toLowerCase().includes(q) ?? false) ||
+        gw.id.toLowerCase().includes(q),
+    );
+  }, [gateways, searchQuery]);
 
   if (selected) {
     return (
@@ -130,7 +161,7 @@ export function GatewaysMatrixHub({
             </Frame>
           </aside>
 
-          {/* مساحة العمل الكاملة للبوابة النشطة (دون تداخل Card داخل Frame) */}
+          {/* مساحة العمل الكاملة للبوابة النشطة */}
           <div className="min-w-0 flex-1 space-y-4">
             <Frame spacing="xs">
               <FramePanel className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -138,7 +169,7 @@ export function GatewaysMatrixHub({
                   <FeatureIconTile icon={selected.icon} tone={selected.tone} size="default" />
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-bold text-base text-foreground">{selected.title}</h2>
+                      <h2 className="font-semibold text-base tracking-tight text-foreground">{selected.title}</h2>
                       <GatewayStatusBadge state={selected.state} label={selected.statusLabel} />
                       {selected.metaLabel ? (
                         <ReuiBadge variant="outline" size="xs">
@@ -170,80 +201,97 @@ export function GatewaysMatrixHub({
   }
 
   return (
-    <div className="flex flex-col gap-5" dir="rtl">
-      {/* خريطة اتصال بصرية موجزة توضّح تدفق البيانات من المتجر إلى البوابات */}
-      <Frame spacing="sm">
-        <FramePanel className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-bold text-base text-foreground">مركز البوابات الموحّد</h2>
-              <ReuiBadge variant="info-light" size="sm">
-                {gateways.length} بوابات مرتبطة
-              </ReuiBadge>
-            </div>
-            <p className="max-w-xl text-xs text-muted-foreground leading-relaxed">
-              تظهر كل البوابات الخارجية في بطاقات متساوية الوزن. اضغط على أي بوابة لفتحها في مساحة عمل كاملة العرض دون
-              انضغاط أو تمرير أفقي مزعج.
-            </p>
-          </div>
-          <div className="w-full max-w-md overflow-hidden rounded-xl border bg-background/70 p-2" dir="ltr">
-            <IntegrationBeam
-              center={{ name: "ORVA", logo: <Sparkles className="size-5 text-white" /> }}
-              left={[
-                { name: "المتجر وصفحة المنتج", logo: <Globe className="size-4 text-sky-600" /> },
-                { name: "الذكاء الاصطناعي", logo: <Bot className="size-4 text-emerald-600" /> },
-                { name: "الإعلانات والبكسل", logo: <Cable className="size-4 text-amber-600" /> },
-              ]}
-              right={[
-                { name: "شركات الشحن", logo: <Truck className="size-4 text-slate-700 dark:text-slate-200" /> },
-                { name: "تيليجرام وواتساب", logo: <MessageSquare className="size-4 text-emerald-600" /> },
-                { name: "Webhooks وXML", logo: <Webhook className="size-4 text-sky-600" /> },
-              ]}
-              label="تدفق الربط بين متجر أورفا والبوابات الخارجية"
-            />
-          </div>
-        </FramePanel>
-      </Frame>
+    <div className="flex flex-col gap-4" dir="rtl">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2">
+          <ReuiBadge variant="primary-light" size="lg" className="gap-1.5">
+            <Cable className="size-3" />
+            <span>بوابات المنصة والربط المباشر</span>
+          </ReuiBadge>
+          <span className="text-muted-foreground text-xs">{gateways.length} بوابات مستقلة</span>
+        </div>
 
-      {/* المنطقة الدافئة: مصفوفة البوابات الخمس بوزن بصري متوازن */}
-      <Frame spacing="default" className="w-full">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {gateways.map((gw) => (
-            <FramePanel key={gw.id} className="flex flex-col justify-between gap-4">
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2.5">
+        <div className="relative w-full sm:w-64">
+          <Search className="pointer-events-none absolute start-2.5 top-2.5 size-3.5 text-muted-foreground" />
+          <Input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="ابحث باسم البوابة أو الخدمة..."
+            className="h-8 ps-8 text-xs"
+            aria-label="ابحث باسم البوابة"
+          />
+        </div>
+      </div>
+
+      {/* مخطط الترابط البصري للبوابات */}
+      <IntegrationBeam
+        className="w-full"
+        label="خريطة ارتباط المتجر بالبوابات النشطة"
+        center={{ name: "المتجر", logo: <LayoutGrid className="size-4" /> }}
+        left={[
+          { name: "واتساب", logo: <MessageSquare className="size-4" /> },
+          { name: "تيليجرام", logo: <MessageSquare className="size-4" /> },
+          { name: "Meta & TikTok", logo: <Globe className="size-4" /> },
+        ]}
+        right={[
+          { name: "الشحن 69", logo: <Truck className="size-4" /> },
+          { name: "الذكاء الاصطناعي", logo: <Bot className="size-4" /> },
+          { name: "Webhooks", logo: <Webhook className="size-4" /> },
+        ]}
+      />
+
+      {filteredGateways.length === 0 ? (
+        <Frame spacing="sm">
+          <FramePanel className="py-10 text-center text-muted-foreground text-sm">
+            لا توجد بوابة مطابقة لبحثك «{searchQuery}».
+          </FramePanel>
+        </Frame>
+      ) : (
+        <Frame spacing="sm" className="w-full">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredGateways.map((gw) => (
+              <FramePanel
+                key={gw.id}
+                className="flex cursor-pointer flex-col justify-between gap-4 transition-colors hover:bg-muted/30"
+                onClick={() => onOpenGateway(gw.id)}
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
                     <FeatureIconTile icon={gw.icon} tone={gw.tone} size="default" />
-                    <div className="min-w-0">
-                      <h3 className="truncate font-bold text-sm text-foreground">{gw.title}</h3>
+                    <GatewayStatusBadge state={gw.state} label={gw.statusLabel} />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-semibold text-base text-foreground tracking-tight">{gw.title}</h3>
                       {gw.metaLabel ? (
-                        <ReuiBadge variant="outline" size="xs" className="mt-1">
+                        <ReuiBadge variant="outline" size="xs">
                           {gw.metaLabel}
                         </ReuiBadge>
                       ) : null}
                     </div>
+                    <p className="text-muted-foreground text-xs leading-relaxed">{gw.subtitle}</p>
                   </div>
-                  <GatewayStatusBadge state={gw.state} label={gw.statusLabel} />
                 </div>
 
-                <p className="text-xs text-muted-foreground leading-relaxed">{gw.subtitle}</p>
-              </div>
-
-              <div className="flex items-center justify-end border-t pt-3">
                 <Button
                   type="button"
                   size="sm"
-                  variant={gw.state === "not_configured" ? "default" : "outline"}
-                  onClick={() => onOpenGateway(gw.id)}
-                  className="w-full sm:w-auto"
+                  variant="outline"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenGateway(gw.id);
+                  }}
+                  className="w-full justify-between"
                 >
-                  {gw.state === "not_configured" ? "تهيئة البوابة" : "فتح مساحتها الكاملة"}
+                  <span>فتح وضبط البوابة</span>
+                  <ArrowRight className="size-3.5" />
                 </Button>
-              </div>
-            </FramePanel>
-          ))}
-        </div>
-      </Frame>
+              </FramePanel>
+            ))}
+          </div>
+        </Frame>
+      )}
     </div>
   );
 }

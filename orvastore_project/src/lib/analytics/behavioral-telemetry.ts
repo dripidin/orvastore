@@ -74,9 +74,7 @@ export class StorefrontBehaviorTracker {
   }
 
   recordFocus(nowMs = Date.now()): void {
-    if (this.firstInteractionAtMs === null) {
-      this.firstInteractionAtMs = nowMs;
-    }
+    this.firstInteractionAtMs ??= nowMs;
   }
 
   recordKeystroke(nowMs = Date.now()): void {
@@ -97,12 +95,22 @@ export class StorefrontBehaviorTracker {
   recordPhoneValue(nextValue: string, nowMs = Date.now()): void {
     this.recordFocus(nowMs);
     const digits = nextValue.replace(/\D/g, "");
-    if (digits.length >= 8 && digits !== this.lastPhoneSnapshot) {
-      if (this.lastPhoneSnapshot.length >= 8) {
+    // Only snapshot complete Algerian mobile numbers (10 digits: 05/06/07XXXXXXXX)
+    // so normal key-by-key typing (digits 8 -> 9 -> 10) never increments phoneChangeCount.
+    if (!/^0[567]\d{8}$/.test(digits) || digits === this.lastPhoneSnapshot) {
+      return;
+    }
+    if (this.lastPhoneSnapshot) {
+      // Ignore small typo fixes (1-2 digit edits); only count switching to a different phone number.
+      let diffCount = 0;
+      for (let i = 0; i < 10; i += 1) {
+        if (digits[i] !== this.lastPhoneSnapshot[i]) diffCount += 1;
+      }
+      if (diffCount >= 3) {
         this.phoneChangeCount += 1;
       }
-      this.lastPhoneSnapshot = digits;
     }
+    this.lastPhoneSnapshot = digits;
   }
 
   snapshot(extra?: { ttclid?: string; ttp?: string; nowMs?: number }): BehavioralSignals {

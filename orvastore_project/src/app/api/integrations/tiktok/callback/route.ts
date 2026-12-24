@@ -38,8 +38,8 @@ function buildSettingsRedirect(
   params: { status: "connected" | "error"; errorCode?: string },
 ): NextResponse {
   const origin = resolveCanonicalAppOrigin(request);
-  const url = new URL("/dashboard/settings/", origin);
-  url.searchParams.set("tab", "tiktok");
+  const url = new URL("/dashboard/gateways/", origin);
+  url.searchParams.set("gw", "tiktok");
   url.searchParams.set("tiktok_status", params.status);
   if (params.errorCode) {
     url.searchParams.set("tiktok_error", params.errorCode);
@@ -150,7 +150,7 @@ export async function GET(request: NextRequest) {
       advertiserIds: exchanged.advertiserIds,
       advertisersSynced,
       advertiserSyncWarning,
-      redirectTo: "/dashboard/settings/?tab=tiktok&tiktok_status=connected",
+      redirectTo: "/dashboard/gateways/?gw=tiktok&tiktok_status=connected",
     });
     clearOAuthStateCookie(response, request);
     return response;

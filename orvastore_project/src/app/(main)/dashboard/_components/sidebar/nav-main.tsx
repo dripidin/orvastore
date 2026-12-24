@@ -141,11 +141,18 @@ export function NavMain({ items }: NavMainProps) {
   const matchesUrl = (targetUrl: string) => {
     const [targetPath, targetQuery] = targetUrl.split("?");
     if (targetQuery) {
-      const targetTab = new URLSearchParams(targetQuery).get("tab");
-      return path === targetPath && searchParams.get("tab") === targetTab;
+      const targetParams = new URLSearchParams(targetQuery);
+      const targetTab = targetParams.get("tab");
+      const targetGw = targetParams.get("gw");
+      if (targetTab) {
+        return path === targetPath && searchParams.get("tab") === targetTab;
+      }
+      if (targetGw) {
+        return path === targetPath && searchParams.get("gw") === targetGw;
+      }
     }
     if (targetPath === "/dashboard/settings") {
-      return path === targetPath && !searchParams.get("tab");
+      return path === targetPath && searchParams.get("tab") !== "theme";
     }
     return path === targetPath;
   };

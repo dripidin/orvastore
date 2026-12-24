@@ -1,11 +1,54 @@
+import {
+  containsArabicScript,
+  normalizeEmailForMeta,
+  normalizePhoneForMetaE164,
+  normalizePostalCodeForMeta,
+  resolveAlgeriaGeoForMeta,
+  toAsciiDigitsMeta,
+  transliterateArabicToLatin,
+} from "./algeria-geo-meta";
 import crypto from "node:crypto";
 
-export const DEFAULT_EVENT_SOURCE_URL = "https://orva-store.com/";
+export {
+  containsArabicScript,
+  normalizeEmailForMeta,
+  normalizePhoneForMetaE164,
+  normalizePostalCodeForMeta,
+  resolveAlgeriaGeoForMeta,
+  transliterateArabicToLatin,
+};
+
+export const DEFAULT_EVENT_SOURCE_URL = `${(process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "https://orva-store.com").replace(/\/+$/, "")}/`;
 export const DEFAULT_USD_TO_DZD_RATE = 245;
 
 export const STRICT_META_FBCLID_REGEX = /^[A-Za-z0-9_.=-]+$/;
 export const STRICT_META_FBP_REGEX = /^fb\.[0-2]\.[1-9]\d{9,12}\.[A-Za-z0-9_.-]+$/;
 export const STRICT_META_FBC_REGEX = /^fb\.[0-2]\.[1-9]\d{12}\.[A-Za-z0-9_.=-]+$/;
+export const MIN_META_FBCLID_LENGTH = 7;
+export const MAX_META_FBCLID_LENGTH = 2000;
+export const MAX_META_FBC_LENGTH = 2048;
+export const INVALID_FBCLID_PLACEHOLDERS = new Set([
+  "fbclid",
+  "null",
+  "undefined",
+  "none",
+  "nan",
+  "true",
+  "false",
+  "test",
+  "example",
+  "clickid",
+]);
+
+export type MetaFbcValidationReason =
+  | "missing"
+  | "too_long"
+  | "malformed_format"
+  | "literal_placeholder"
+  | "too_short"
+  | "invalid_fbclid";
+
+export type MetaFbcValidationResult = { ok: true; value: string } | { ok: false; reason: MetaFbcValidationReason };
 
 const PII_QUERY_PARAM_KEYS = new Set([
   "name",
@@ -51,6 +94,7 @@ const PII_QUERY_PARAM_KEYS = new Set([
 ]);
 
 export interface MetaUserDataInput {
+  email?: string | null;
   phone?: string | null;
   phone2?: string | null;
   fullName?: string | null;
@@ -58,8 +102,11 @@ export interface MetaUserDataInput {
   lastName?: string | null;
   city?: string | null;
   wilaya?: string | null;
+  wilayaCode?: number | null;
+  postalCode?: string | null;
   country?: string | null;
   externalId?: string | null;
+  visitorId?: string | null;
   fbp?: string | null;
   fbc?: string | null;
   fbclid?: string | null;
@@ -69,11 +116,13 @@ export interface MetaUserDataInput {
 }
 
 export interface MetaUserData {
+  em?: string[];
   ph?: string[];
   fn?: string[];
   ln?: string[];
   ct?: string[];
   st?: string[];
+  zp?: string[];
   country?: string[];
   external_id?: string[];
   fbp?: string;
@@ -82,50 +131,9 @@ export interface MetaUserData {
   client_user_agent?: string;
 }
 
-function toAsciiDigits(value: string): string {
-  return value
-    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
-    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
-}
-
 /** Returns lowercase 64-char SHA-256 hex digest of a normalized UTF-8 string. */
 export function sha256Hex(value: string): string {
   return crypto.createHash("sha256").update(value, "utf8").digest("hex");
-}
-
-/**
- * Normalizes phone numbers to Meta E.164 digits without leading `+` or `00`.
- * Algerian formats (`0550123456`, `+213 550 12 34 56`, `002130550123456`, etc.)
- * become `213` + 9 digits (e.g. `213550123456`).
- */
-export function normalizePhoneForMetaE164(raw?: string | null): string {
-  if (!raw) return "";
-  const digits = toAsciiDigits(String(raw)).replace(/\D/g, "");
-  if (!digits) return "";
-
-  let match = digits.match(/^002130([1-9]\d{8})$/);
-  if (match) return `213${match[1]}`;
-
-  match = digits.match(/^00213([1-9]\d{8})$/);
-  if (match) return `213${match[1]}`;
-
-  match = digits.match(/^2130([1-9]\d{8})$/);
-  if (match) return `213${match[1]}`;
-
-  match = digits.match(/^213([1-9]\d{8})$/);
-  if (match) return `213${match[1]}`;
-
-  match = digits.match(/^0([567]\d{8})$/);
-  if (match) return `213${match[1]}`;
-
-  match = digits.match(/^0([1-4]\d{8})$/);
-  if (match) return `213${match[1]}`;
-
-  match = digits.match(/^([567]\d{8})$/);
-  if (match) return `213${match[1]}`;
-
-  const stripped = digits.replace(/^00+/, "");
-  return stripped.length >= 6 ? stripped : "";
 }
 
 /** Splits a full name into lowercase trimmed first token (`fn`) and remaining tokens (`ln`). */
@@ -176,7 +184,7 @@ export function normalizeExternalIdForMeta(externalId?: string | null): string {
 function looksLikePiiQueryValue(value: string): boolean {
   if (!value) return false;
   if (value.includes("@")) return true;
-  const ascii = toAsciiDigits(value);
+  const ascii = toAsciiDigitsMeta(value);
   return /(?:^|[^\d])(?:\+?213|00213|0)?[567](?:[\s.-]?\d){8}(?:[^\d]|$)/.test(ascii);
 }
 
@@ -230,25 +238,61 @@ function parseStrictTimestampMs(value?: string | Date | number | null): number |
   return ms;
 }
 
-/** Validates a raw Meta `fbclid` click ID (non-empty, URL-safe, no whitespace or template placeholders). */
+/** Validates a raw Meta `fbclid` click ID without modifying or truncating it. */
 export function isValidMetaFbclid(raw?: string | null): boolean {
-  const clean = String(raw ?? "").trim();
-  return Boolean(clean) && clean.length <= 2000 && !clean.startsWith("{{") && STRICT_META_FBCLID_REGEX.test(clean);
+  if (typeof raw !== "string") return false;
+  const clean = raw.trim();
+  if (!clean || clean.length < MIN_META_FBCLID_LENGTH || clean.length > MAX_META_FBCLID_LENGTH) return false;
+  if (clean.startsWith("{{") || !STRICT_META_FBCLID_REGEX.test(clean)) return false;
+  if (INVALID_FBCLID_PLACEHOLDERS.has(clean.toLowerCase())) return false;
+  if (clean.length < 16 && /^[a-z]+$/.test(clean)) return false;
+  return true;
+}
+
+/** Strictly validates a Meta `fbc` value (`fb.<0-2>.<13-digit-ms>.<fbclid>`) without mutating or slicing it. */
+export function validateMetaFbcPayload(raw?: string | null): MetaFbcValidationResult {
+  if (typeof raw !== "string") return { ok: false, reason: "missing" };
+  const clean = raw.trim();
+  if (!clean) return { ok: false, reason: "missing" };
+  if (clean.length > MAX_META_FBC_LENGTH) return { ok: false, reason: "too_long" };
+  if (!STRICT_META_FBC_REGEX.test(clean)) return { ok: false, reason: "malformed_format" };
+  const parts = clean.split(".");
+  if (parts.length < 4) return { ok: false, reason: "malformed_format" };
+  const clickPart = parts.slice(3).join(".");
+  if (INVALID_FBCLID_PLACEHOLDERS.has(clickPart.toLowerCase())) {
+    return { ok: false, reason: "literal_placeholder" };
+  }
+  if (clickPart.length < MIN_META_FBCLID_LENGTH) {
+    return { ok: false, reason: "too_short" };
+  }
+  if (!isValidMetaFbclid(clickPart)) {
+    return { ok: false, reason: "invalid_fbclid" };
+  }
+  return { ok: true, value: clean };
+}
+
+/**
+ * Checks whether an `fbc` click segment matches a raw `fbclid`, allowing ONLY an exact
+ * match or Meta's official `capi-param-builder-nodejs` appended token (`.AQ...`).
+ */
+export function isMatchingMetaFbcClick(fbcClick: string, rawFbclid: string): boolean {
+  if (!fbcClick || !rawFbclid) return false;
+  if (fbcClick === rawFbclid) return true;
+  if (!fbcClick.startsWith(`${rawFbclid}.`)) return false;
+  const suffix = fbcClick.slice(rawFbclid.length + 1);
+  return /^AQ[A-Za-z0-9_-]{4,32}$/.test(suffix);
 }
 
 /** Extracts verbatim `fbclid` from a strictly valid Meta `fbc` string (`fb.<0-2>.<13-digit-ms>.<fbclid>`). */
 export function extractFbclidFromMetaFbc(raw?: string | null): string | undefined {
-  const clean = String(raw ?? "").trim();
-  if (!clean || clean.length > 2048 || !STRICT_META_FBC_REGEX.test(clean)) return undefined;
-  const parts = clean.split(".");
-  if (parts.length < 4) return undefined;
-  const clickPart = parts.slice(3).join(".");
-  return isValidMetaFbclid(clickPart) ? clickPart : undefined;
+  const checked = validateMetaFbcPayload(raw);
+  if (!checked.ok) return undefined;
+  return checked.value.split(".").slice(3).join(".");
 }
 
 /** Validates official Meta Conversions API `fbc` format (`fb.<0-2>.<13-digit-ms>.<fbclid>`). */
 export function isValidMetaFbc(raw?: string | null): boolean {
-  return Boolean(extractFbclidFromMetaFbc(raw));
+  return validateMetaFbcPayload(raw).ok;
 }
 
 /** Validates official Meta `fbp` format (`fb.<0-2>.<timestamp>.<id>`). */
@@ -260,38 +304,63 @@ export function isValidMetaFbp(raw?: string | null): boolean {
 /**
  * Formats a Meta `fbc` (`fb.1.<unix_ms>.<fbclid>`) ONLY when given an already valid `fbc`
  * or a genuine `fbclid` paired with an explicit valid millisecond click timestamp.
- * Rejects malformed values and never fabricates a timestamp from missing/invalid inputs.
  */
 export function buildMetaFbc(
   fbclidOrFbc?: string | null,
   clickTimestampMs?: string | Date | number | null,
 ): string | undefined {
-  const clean = String(fbclidOrFbc ?? "").trim();
+  if (typeof fbclidOrFbc !== "string") return undefined;
+  const clean = fbclidOrFbc.trim();
   if (!clean) return undefined;
   if (clean.startsWith("fb.")) {
-    return isValidMetaFbc(clean) ? clean.slice(0, 2048) : undefined;
+    return isValidMetaFbc(clean) ? clean : undefined;
   }
   if (!isValidMetaFbclid(clean)) return undefined;
   const resolvedMs = parseStrictTimestampMs(clickTimestampMs);
   if (resolvedMs === undefined) return undefined;
-  return `fb.1.${resolvedMs}.${clean.slice(0, 2000)}`;
+  const candidate = `fb.1.${resolvedMs}.${clean}`;
+  return candidate.length <= MAX_META_FBC_LENGTH ? candidate : undefined;
 }
 
 function normalizeClientIp(raw?: string | null): string | undefined {
-  const first = String(raw ?? "")
-    .split(",")[0]
-    ?.trim();
-  if (!first || first.toLowerCase() === "unknown") return undefined;
-  return first.slice(0, 128);
+  const candidates = String(raw ?? "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part && part.toLowerCase() !== "unknown");
+  if (candidates.length === 0) return undefined;
+  const ipv6 = candidates.find((ip) => ip.includes(":"));
+  return (ipv6 ?? candidates[0]).slice(0, 128);
+}
+
+function buildHashedVariants(rawValues: Array<string | null | undefined>, includeLatin = false): string[] {
+  const hashes = new Set<string>();
+  for (const raw of rawValues) {
+    const clean = String(raw ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/[\s\p{P}\p{S}]+/gu, "");
+    if (!clean) continue;
+    hashes.add(sha256Hex(clean));
+    if (includeLatin && containsArabicScript(raw)) {
+      const latin = transliterateArabicToLatin(raw);
+      if (latin) hashes.add(sha256Hex(latin));
+    }
+  }
+  return Array.from(hashes);
 }
 
 /**
  * Builds a Meta CAPI-compliant `user_data` payload with SHA-256 hashed PII arrays
- * and unhashed browser/click parameters (`fbp`, `fbc`, `client_ip_address`, `client_user_agent`).
- * Never stores plaintext phone, name, city, wilaya, or external_id.
+ * (`em`, `ph`, `fn`, `ln`, `ct`, `st`, `zp`, `country`, `external_id`) and unhashed
+ * browser/click parameters (`fbp`, `fbc`, `client_ip_address`, `client_user_agent`).
  */
 export function buildMetaUserData(input: MetaUserDataInput): MetaUserData {
   const userData: MetaUserData = {};
+
+  const emailNorm = normalizeEmailForMeta(input.email);
+  if (emailNorm) {
+    userData.em = [sha256Hex(emailNorm)];
+  }
 
   const phoneHashes = new Set<string>();
   for (const candidate of [input.phone, input.phone2]) {
@@ -305,45 +374,53 @@ export function buildMetaUserData(input: MetaUserDataInput): MetaUserData {
   const split = splitNameForMeta(input.fullName);
   const fnRaw = input.firstName?.trim().toLowerCase() || split.fn;
   const lnRaw = input.lastName?.trim().toLowerCase() || split.ln;
-  if (fnRaw) userData.fn = [sha256Hex(fnRaw)];
-  if (lnRaw) userData.ln = [sha256Hex(lnRaw)];
+  const fnHashes = buildHashedVariants([fnRaw], true);
+  const lnHashes = buildHashedVariants([lnRaw], true);
+  if (fnHashes.length > 0) userData.fn = fnHashes;
+  if (lnHashes.length > 0) userData.ln = lnHashes;
+
+  const geo = resolveAlgeriaGeoForMeta({
+    wilayaCode: input.wilayaCode,
+    wilayaName: input.wilaya,
+    communeName: input.city,
+    postalCode: input.postalCode,
+  });
 
   const cityNorm = normalizeCityForMeta(input.city);
-  if (cityNorm) userData.ct = [sha256Hex(cityNorm)];
+  const ctHashes = buildHashedVariants([geo.cityFr, cityNorm], true);
+  if (ctHashes.length > 0) userData.ct = ctHashes;
 
   const wilayaNorm = normalizeWilayaForMeta(input.wilaya);
-  if (wilayaNorm) userData.st = [sha256Hex(wilayaNorm)];
+  const stHashes = buildHashedVariants([geo.stateFr, wilayaNorm], true);
+  if (stHashes.length > 0) userData.st = stHashes;
+
+  const zpNorm = normalizePostalCodeForMeta(geo.postalCode ?? input.postalCode);
+  if (zpNorm) userData.zp = [sha256Hex(zpNorm)];
 
   userData.country = [sha256Hex(normalizeCountryForMeta(input.country))];
 
+  const extHashes = new Set<string>();
+  const cleanVisitorId = String(input.visitorId ?? "").trim();
+  if (cleanVisitorId) extHashes.add(sha256Hex(cleanVisitorId));
   const extIdNorm = normalizeExternalIdForMeta(input.externalId);
-  if (extIdNorm) userData.external_id = [sha256Hex(extIdNorm)];
+  if (extIdNorm) extHashes.add(sha256Hex(extIdNorm));
+  if (extHashes.size > 0) {
+    userData.external_id = Array.from(extHashes);
+  }
 
   const cleanFbp = String(input.fbp ?? "").trim();
   if (isValidMetaFbp(cleanFbp)) {
     userData.fbp = cleanFbp.slice(0, 255);
   }
 
-  const explicitFbc = String(input.fbc ?? "").trim();
-  const cleanFbclid = String(input.fbclid ?? "").trim();
+  const explicitFbc = typeof input.fbc === "string" ? input.fbc.trim() : "";
+  const cleanFbclid = typeof input.fbclid === "string" ? input.fbclid.trim() : "";
   if (isValidMetaFbc(explicitFbc)) {
     const cookieFbclid = extractFbclidFromMetaFbc(explicitFbc);
-    if (cookieFbclid) {
-      if (isValidMetaFbclid(cleanFbclid)) {
-        if (cleanFbclid === cookieFbclid) {
-          userData.fbc = explicitFbc.slice(0, 2048);
-        } else if (cleanFbclid.length > cookieFbclid.length && cleanFbclid.startsWith(cookieFbclid)) {
-          // Recover longer exact fbclid while keeping original click timestamp from valid stored _fbc
-          const prefix = explicitFbc.split(".").slice(0, 3).join(".");
-          userData.fbc = `${prefix}.${cleanFbclid.slice(0, 2000)}`.slice(0, 2048);
-        }
-        // If explicitFbc belongs to a different click ID than cleanFbclid, omit mismatched fbc rather than attributing to wrong click
-      } else {
-        userData.fbc = explicitFbc.slice(0, 2048);
-      }
+    if (cookieFbclid && (!cleanFbclid || isMatchingMetaFbcClick(cookieFbclid, cleanFbclid))) {
+      userData.fbc = explicitFbc;
     }
   }
-  // Never fabricate user_data.fbc from createdAt or current time when genuine fbc is absent or invalid
 
   const cleanIp = normalizeClientIp(input.clientIpAddress);
   if (cleanIp) userData.client_ip_address = cleanIp;

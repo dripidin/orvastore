@@ -16,12 +16,7 @@ export type DeliveryOfficesState =
 const clientCache = new Map<number, DeliveryOfficeCommune[] | null>();
 
 function normalizeArabicCommune(value: string): string {
-  return value
-    .replace(/[أإآ]/g, "ا")
-    .replace(/ة/g, "ه")
-    .replace(/ى/g, "ي")
-    .replace(/\s+/g, " ")
-    .trim();
+  return value.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/\s+/g, " ").trim();
 }
 
 /** Loads the communes of a wilaya that have a delivery office (EcoTrack stop-desk). */
@@ -40,7 +35,7 @@ export function useDeliveryOffices(wilayaCode: number): DeliveryOfficesState & {
 
     let cancelled = false;
     setState({ status: "loading", offices: [] });
-    fetch(`/api/delivery-offices?wilaya=${wilayaCode}`)
+    fetch(`/api/delivery-offices/?wilaya=${wilayaCode}`)
       .then((r) => r.json())
       .then((d) => {
         const offices: DeliveryOfficeCommune[] | null = d?.success && Array.isArray(d.offices) ? d.offices : null;

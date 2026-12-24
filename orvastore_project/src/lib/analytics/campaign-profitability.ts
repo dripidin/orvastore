@@ -7,7 +7,9 @@ import {
   type ProductMetaAdLink,
 } from "@/lib/repository/product-types";
 
-export type AdSpendSourceType = "meta_api" | "product_link" | "meta_estimate" | "manual";
+export type AdSpendSourceType = "meta_api" | "product_link" | "meta_estimate" | "manual" | "unlinked";
+export type ProfitabilityTimeRange = "today" | "yesterday" | "last_7d" | "last_14d" | "last_30d" | "this_month" | "all";
+export type ProfitabilityGroupingLevel = "campaign" | "adset" | "ad";
 
 export interface CampaignCostInput {
   adSpendDzd: number;
@@ -16,6 +18,36 @@ export interface CampaignCostInput {
   unitCogsDzd: number;
   returnShippingLossDzd: number;
   estimatedMetaCpaDzd?: number;
+  packagingCostDzd?: number;
+  confirmationCommissionDzd?: number;
+}
+
+export interface LiveMetaEntityInsight {
+  name?: string;
+  campaignId?: string;
+  campaignName?: string;
+  adsetId?: string;
+  adsetName?: string;
+  adId?: string;
+  adName?: string;
+  spendDzd: number;
+  spendOriginal?: number;
+  spendCurrency?: string;
+  impressions?: number;
+  clicks?: number;
+  status?: string;
+}
+
+export interface CampaignProfitabilityOptions {
+  timeRange?: ProfitabilityTimeRange;
+  now?: Date;
+  groupLevel?: ProfitabilityGroupingLevel;
+  liveMetaSpendByKey?: Record<string, number>;
+  liveMetaMetaByKey?: Record<string, LiveMetaEntityInsight>;
+  packagingCostDzd?: number;
+  confirmationCommissionDzd?: number;
+  defaultUnitCogsDzd?: number;
+  defaultReturnShippingLossDzd?: number;
 }
 
 export interface LinkedCampaignProductSummary {
@@ -32,8 +64,11 @@ export interface LinkedCampaignProductSummary {
 export interface CampaignProfitabilityRow {
   campaignKey: string;
   campaignName: string;
+  groupLevel: ProfitabilityGroupingLevel;
   attributionSource: string;
   fbCampaignId: string | null;
+  fbAdsetId?: string | null;
+  fbAdId?: string | null;
   fbAdsetIds: string[];
   fbAdIds: string[];
   utmCampaign: string | null;
@@ -41,6 +76,8 @@ export interface CampaignProfitabilityRow {
   adCount: number;
   totalOrders: number;
   confirmedOrders: number;
+  confirmationRatePct: number;
+  inFlightOrders: number;
   redexMatchedOrders: number;
   deliveredOrders: number;
   returnedOrders: number;
@@ -52,8 +89,13 @@ export interface CampaignProfitabilityRow {
   estimatedMetaSpendDzd: number;
   adSpendSource: AdSpendSourceType;
   totalCogsDzd: number;
+  totalPackagingCostDzd: number;
+  totalConfirmationCostDzd: number;
   totalReturnLossDzd: number;
+  realizedNetProfitDzd: number;
+  projectedNetProfitDzd: number;
   netProfitDzd: number;
+  missingCogsCount: number;
   roas: number | null;
   costPerOrderDzd: number | null;
   costPerDeliveredDzd: number | null;
@@ -84,50 +126,189 @@ const DEFAULT_PRODUCT_COSTS_FALLBACK: Record<
     title: "باك كومبريسار و المفاتيح 4 في 1",
     sku: "ORVA-P1-4950",
     purchaseCost: 2400,
-    marketingCost: 850,
+    marketingCost: 0,
   },
   prod_pack_2_elite: {
     title: "باك الفيسوز كراون CROWN 20V",
     sku: "ORVA-P2-12950",
     purchaseCost: 7200,
-    marketingCost: 1400,
+    marketingCost: 0,
   },
   prod_pack_3_ultra: {
     title: "باك سودير كراون MMA-200 MINI",
     sku: "ORVA-P3-15950",
     purchaseCost: 9200,
-    marketingCost: 1650,
+    marketingCost: 0,
   },
   prod_sac_yamaha: {
     title: "Sac Banane Moto Yamaha",
     sku: "ORVA-SAC-YAM",
     purchaseCost: 1900,
-    marketingCost: 700,
+    marketingCost: 0,
   },
 };
+
+const ALGIERS_DATE_FORMATTER = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Africa/Algiers",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function toAlgiersYmd(value: Date | string): string | null {
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  return ALGIERS_DATE_FORMATTER.format(d);
+}
+
+function shiftYmdDays(ymd: string, deltaDays: number): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const utc = new Date(Date.UTC(y, (m ?? 1) - 1, d ?? 1));
+  utc.setUTCDate(utc.getUTCDate() + deltaDays);
+  return utc.toISOString().slice(0, 10);
+}
+
+/**
+ * Computes inclusive Africa/Algiers (UTC+1) YYYY-MM-DD bounds for a profitability timeRange.
+ * Returns null for `"all"`.
+ */
+export function getAlgiersTimeRangeBounds(
+  timeRange: ProfitabilityTimeRange = "all",
+  now: Date = new Date(),
+): { since: string; until: string; sinceIsoUtc: string; untilExclusiveIsoUtc: string } | null {
+  if (timeRange === "all") return null;
+  const todayYmd = toAlgiersYmd(now) ?? new Date().toISOString().slice(0, 10);
+  let since = todayYmd;
+  let until = todayYmd;
+
+  switch (timeRange) {
+    case "today":
+      since = todayYmd;
+      until = todayYmd;
+      break;
+    case "yesterday": {
+      const yest = shiftYmdDays(todayYmd, -1);
+      since = yest;
+      until = yest;
+      break;
+    }
+    case "last_7d":
+      since = shiftYmdDays(todayYmd, -6);
+      until = todayYmd;
+      break;
+    case "last_14d":
+      since = shiftYmdDays(todayYmd, -13);
+      until = todayYmd;
+      break;
+    case "last_30d":
+      since = shiftYmdDays(todayYmd, -29);
+      until = todayYmd;
+      break;
+    case "this_month":
+      since = `${todayYmd.slice(0, 7)}-01`;
+      until = todayYmd;
+      break;
+  }
+
+  // Algeria uses fixed UTC+1 (no DST): 00:00 Algiers === previous day 23:00Z
+  const nextAfterUntil = shiftYmdDays(until, 1);
+  const sinceIsoUtc = new Date(`${since}T00:00:00+01:00`).toISOString();
+  const untilExclusiveIsoUtc = new Date(`${nextAfterUntil}T00:00:00+01:00`).toISOString();
+  return { since, until, sinceIsoUtc, untilExclusiveIsoUtc };
+}
+
+/** Filters orders to the exact Africa/Algiers window matching the selected profitability range. */
+export function filterOrdersByProfitabilityTimeRange<T extends { createdAt?: string | null }>(
+  orders: T[],
+  timeRange: ProfitabilityTimeRange = "all",
+  now: Date = new Date(),
+): T[] {
+  const bounds = getAlgiersTimeRangeBounds(timeRange, now);
+  if (!bounds) return orders;
+  return orders.filter((order) => {
+    if (!order.createdAt) return false;
+    const orderYmd = toAlgiersYmd(order.createdAt);
+    if (!orderYmd) return false;
+    return orderYmd >= bounds.since && orderYmd <= bounds.until;
+  });
+}
+
+/** Converts Meta Ad Account spend (EUR/USD/DZD) into DZD using configured explicit rates. */
+export function convertAdSpendToDzd(
+  amount: number,
+  currency: string | null | undefined,
+  rates: { eurToDzdRate: number; usdToDzdRate: number },
+): number {
+  if (!Number.isFinite(amount) || amount <= 0) return 0;
+  const code = (currency && currency.trim().length > 0 ? currency : "USD").trim().toUpperCase();
+  if (code === "DZD") return Math.round(amount);
+  if (code === "EUR") {
+    const rate = rates.eurToDzdRate > 0 ? rates.eurToDzdRate : 265;
+    return Math.round(amount * rate);
+  }
+  const usdRate = rates.usdToDzdRate > 0 ? rates.usdToDzdRate : 280;
+  return Math.round(amount * usdRate);
+}
 
 export function formatAttributionSourceLabel(source?: string | null): string {
   const clean = (source ?? "direct").trim().toLowerCase();
   return SOURCE_LABELS_AR[clean] || source || "زيارة مباشرة (Direct)";
 }
 
-export function getOrderCampaignGroup(order: OrvaOrder): {
+export function getOrderCampaignGroup(
+  order: OrvaOrder,
+  groupLevel: ProfitabilityGroupingLevel = "campaign",
+  liveMetaMetaByKey?: Record<string, LiveMetaEntityInsight>,
+): {
   campaignKey: string;
   campaignName: string;
   attributionSource: string;
   fbCampaignId: string | null;
+  fbAdsetId: string | null;
+  fbAdId: string | null;
   utmCampaign: string | null;
 } {
   const attributionSource = (order.attributionSource ?? "direct").trim().toLowerCase() || "direct";
   const fbCampaignId = order.fbCampaignId?.trim() || null;
+  const fbAdsetId = order.fbAdsetId?.trim() || null;
+  const fbAdId = order.fbAdId?.trim() || null;
   const utmCampaign = order.utmCampaign?.trim() || null;
 
-  if (fbCampaignId) {
+  if (groupLevel === "ad" && fbAdId) {
+    const liveName = liveMetaMetaByKey?.[fbAdId]?.adName || liveMetaMetaByKey?.[fbAdId]?.name;
     return {
-      campaignKey: `fb:${fbCampaignId}`,
-      campaignName: utmCampaign || `Meta Campaign #${fbCampaignId}`,
+      campaignKey: `ad:${fbAdId}`,
+      campaignName: liveName || `Ad #${fbAdId}`,
       attributionSource: attributionSource === "direct" ? "facebook_ads" : attributionSource,
       fbCampaignId,
+      fbAdsetId,
+      fbAdId,
+      utmCampaign,
+    };
+  }
+
+  if ((groupLevel === "adset" || groupLevel === "ad") && fbAdsetId) {
+    const liveName = liveMetaMetaByKey?.[fbAdsetId]?.adsetName || liveMetaMetaByKey?.[fbAdsetId]?.name;
+    return {
+      campaignKey: `adset:${fbAdsetId}`,
+      campaignName: liveName || `AdSet #${fbAdsetId}`,
+      attributionSource: attributionSource === "direct" ? "facebook_ads" : attributionSource,
+      fbCampaignId,
+      fbAdsetId,
+      fbAdId: null,
+      utmCampaign,
+    };
+  }
+
+  if (fbCampaignId) {
+    const liveName = liveMetaMetaByKey?.[fbCampaignId]?.campaignName || liveMetaMetaByKey?.[fbCampaignId]?.name;
+    return {
+      campaignKey: `fb:${fbCampaignId}`,
+      campaignName: utmCampaign || liveName || `Meta Campaign #${fbCampaignId}`,
+      attributionSource: attributionSource === "direct" ? "facebook_ads" : attributionSource,
+      fbCampaignId,
+      fbAdsetId: null,
+      fbAdId: null,
       utmCampaign,
     };
   }
@@ -138,6 +319,8 @@ export function getOrderCampaignGroup(order: OrvaOrder): {
       campaignName: utmCampaign,
       attributionSource: attributionSource === "direct" ? "facebook_ads" : attributionSource,
       fbCampaignId: null,
+      fbAdsetId: null,
+      fbAdId: null,
       utmCampaign,
     };
   }
@@ -147,6 +330,8 @@ export function getOrderCampaignGroup(order: OrvaOrder): {
     campaignName: formatAttributionSourceLabel(attributionSource),
     attributionSource,
     fbCampaignId: null,
+    fbAdsetId: null,
+    fbAdId: null,
     utmCampaign: null,
   };
 }
@@ -174,12 +359,11 @@ function resolveProductForOrder(
   const linkMatches = (link: ProductMetaAdLink): boolean =>
     Boolean(link.enabled) &&
     Boolean(
-      (link.campaignId && order.fbCampaignId && link.campaignId.trim() === order.fbCampaignId.trim()) ||
-        (link.adId && order.fbAdId && link.adId.trim() === order.fbAdId.trim()) ||
-        (link.adsetId && order.fbAdsetId && link.adsetId.trim() === order.fbAdsetId.trim()) ||
-        (link.campaignName &&
-          order.utmCampaign &&
-          link.campaignName.trim().toLowerCase() === order.utmCampaign.trim().toLowerCase()),
+      (Boolean(link.campaignId && order.fbCampaignId) && link.campaignId?.trim() === order.fbCampaignId?.trim()) ||
+        (Boolean(link.adId && order.fbAdId) && link.adId?.trim() === order.fbAdId?.trim()) ||
+        (Boolean(link.adsetId && order.fbAdsetId) && link.adsetId?.trim() === order.fbAdsetId?.trim()) ||
+        (Boolean(link.campaignName && order.utmCampaign) &&
+          link.campaignName?.trim().toLowerCase() === order.utmCampaign?.trim().toLowerCase()),
     );
 
   // 1. Score live catalog products: prioritize BOTH name+campaign match (Tier 3) > name match (Tier 2) > campaign link match (Tier 1)
@@ -233,7 +417,7 @@ function resolveProductForOrder(
         ? cpaFromMatchedLink
         : prod.marketingCostPerOrder > 0
           ? prod.marketingCostPerOrder
-          : (fallbackDefaults?.marketingCost ?? 850);
+          : (fallbackDefaults?.marketingCost ?? 0);
     const purchaseCost = prod.purchaseCost > 0 ? prod.purchaseCost : (fallbackDefaults?.purchaseCost ?? 0);
 
     // Total campaign budget spend is attributed per unique campaign bucket (not summed twice)
@@ -251,14 +435,14 @@ function resolveProductForOrder(
       purchaseCostDzd: purchaseCost,
       marketingCostPerOrderDzd: marketingCost,
       linkedAdName: primaryLink?.enabled
-        ? primaryLink.adName || primaryLink.campaignName || primaryLink.campaignId || "Meta Ad"
+        ? (primaryLink.adName ?? primaryLink.campaignName ?? primaryLink.campaignId ?? "Meta Ad")
         : null,
       hasExplicitAdLink: Boolean(primaryLink?.enabled),
       campaignBudgetSpendDzd: budgetSpend,
     };
   }
 
-  // 2. Fallback to known pack mappings if catalog products aren't loaded yet
+  // 2. Fallback to known ORVA pack mappings if catalog products aren't loaded yet
   if (matched.matchedProductId && DEFAULT_PRODUCT_COSTS_FALLBACK[matched.matchedProductId]) {
     const fb = DEFAULT_PRODUCT_COSTS_FALLBACK[matched.matchedProductId];
     return {
@@ -276,16 +460,52 @@ function resolveProductForOrder(
   return null;
 }
 
+function lookupByBucketKeys<T>(
+  map: Record<string, T> | undefined,
+  group: { campaignKey: string; fbCampaignId: string | null; fbAdsetId: string | null; fbAdId: string | null },
+): T | undefined {
+  if (!map) return undefined;
+  const candidates = [group.campaignKey, group.fbAdId, group.fbAdsetId, group.fbCampaignId].filter((k): k is string =>
+    Boolean(k),
+  );
+  for (const key of candidates) {
+    if (map[key] !== undefined) return map[key];
+  }
+  return undefined;
+}
+
 export function computeCampaignProfitability(
   orders: OrvaOrder[],
   costConfigs: Record<string, Partial<CampaignCostInput>> = {},
   defaultCosts: Partial<CampaignCostInput> = {},
   products: Product[] = [],
   returnFeesByWilaya: Record<number, number> = {},
+  options: CampaignProfitabilityOptions = {},
 ): CampaignProfitabilityRow[] {
-  const defaultUnitCogs = Math.max(0, Number(defaultCosts.unitCogsDzd ?? 0));
-  const defaultReturnLoss = Math.max(0, Number(defaultCosts.returnShippingLossDzd ?? 450));
-  const defaultEstimatedMetaCpa = Math.max(0, Number(defaultCosts.estimatedMetaCpaDzd ?? 850));
+  const groupLevel: ProfitabilityGroupingLevel = options.groupLevel ?? "campaign";
+  const scopedOrders = options.timeRange
+    ? filterOrdersByProfitabilityTimeRange(orders, options.timeRange, options.now)
+    : orders;
+
+  const defaultUnitCogs = Math.max(0, Number(options.defaultUnitCogsDzd ?? defaultCosts.unitCogsDzd ?? 0));
+  const defaultReturnLoss = Math.max(
+    0,
+    Number(options.defaultReturnShippingLossDzd ?? defaultCosts.returnShippingLossDzd ?? 450),
+  );
+  const defaultEstimatedMetaCpa = Math.max(0, Number(defaultCosts.estimatedMetaCpaDzd ?? 0));
+  const defaultPackagingCost = Math.max(0, Number(options.packagingCostDzd ?? defaultCosts.packagingCostDzd ?? 0));
+  const defaultConfirmComm = Math.max(
+    0,
+    Number(options.confirmationCommissionDzd ?? defaultCosts.confirmationCommissionDzd ?? 0),
+  );
+
+  interface InFlightOrderProjection {
+    productRevenueDzd: number;
+    quantity: number;
+    unitCogsDzd: number;
+    returnFeeDzd: number;
+    alreadyDispatched: boolean;
+  }
 
   interface Bucket {
     meta: ReturnType<typeof getOrderCampaignGroup>;
@@ -293,8 +513,11 @@ export function computeCampaignProfitability(
     ads: Set<string>;
     totalOrders: number;
     confirmedOrders: number;
+    inFlightOrders: number;
+    dispatchedOrders: number;
     redexMatchedOrders: number;
     deliveredOrders: number;
+    deliveredUnits: number;
     returnedOrders: number;
     cancelledOrders: number;
     deliveredCodTotalDzd: number;
@@ -305,14 +528,16 @@ export function computeCampaignProfitability(
     usedSyncedReturnFee: boolean;
     hasExplicitProductAdLink: boolean;
     explicitCampaignBudgetSpendDzd: number | null;
+    zeroCogsOrderCount: number;
+    inFlightQueue: InFlightOrderProjection[];
     productStats: Map<string, LinkedCampaignProductSummary>;
   }
 
   const buckets = new Map<string, Bucket>();
 
-  for (const order of orders) {
+  for (const order of scopedOrders) {
     if (order.isSpam || order.conversionArchived) continue;
-    const group = getOrderCampaignGroup(order);
+    const group = getOrderCampaignGroup(order, groupLevel, options.liveMetaMetaByKey);
     let bucket = buckets.get(group.campaignKey);
     if (!bucket) {
       bucket = {
@@ -321,8 +546,11 @@ export function computeCampaignProfitability(
         ads: new Set<string>(),
         totalOrders: 0,
         confirmedOrders: 0,
+        inFlightOrders: 0,
+        dispatchedOrders: 0,
         redexMatchedOrders: 0,
         deliveredOrders: 0,
+        deliveredUnits: 0,
         returnedOrders: 0,
         cancelledOrders: 0,
         deliveredCodTotalDzd: 0,
@@ -333,6 +561,8 @@ export function computeCampaignProfitability(
         usedSyncedReturnFee: false,
         hasExplicitProductAdLink: false,
         explicitCampaignBudgetSpendDzd: null,
+        zeroCogsOrderCount: 0,
+        inFlightQueue: [],
         productStats: new Map<string, LinkedCampaignProductSummary>(),
       };
       buckets.set(group.campaignKey, bucket);
@@ -360,7 +590,10 @@ export function computeCampaignProfitability(
         bucket.hasExplicitProductAdLink = true;
       }
       if (matchedProd.campaignBudgetSpendDzd && matchedProd.campaignBudgetSpendDzd > 0) {
-        bucket.explicitCampaignBudgetSpendDzd = matchedProd.campaignBudgetSpendDzd;
+        bucket.explicitCampaignBudgetSpendDzd = Math.max(
+          bucket.explicitCampaignBudgetSpendDzd ?? 0,
+          matchedProd.campaignBudgetSpendDzd,
+        );
       }
       const existingProdStat = bucket.productStats.get(matchedProd.productId) ?? {
         productId: matchedProd.productId,
@@ -379,38 +612,59 @@ export function computeCampaignProfitability(
       bucket.productStats.set(matchedProd.productId, existingProdStat);
     }
 
+    const effectiveProductUnitCogs = matchedProd && matchedProd.purchaseCostDzd > 0 ? matchedProd.purchaseCostDzd : 0;
+    const isCancelled = status === "cancelled" || status === "canceled" || status === "deleted";
+    if (!isCancelled && effectiveProductUnitCogs === 0) {
+      bucket.zeroCogsOrderCount += 1;
+    }
+
+    const wCode = extractWilayaCode69(order.wilaya);
+    const resolvedReturnFee =
+      order.returnFeeDzd && order.returnFeeDzd > 0
+        ? { fee: order.returnFeeDzd, synced: true }
+        : wCode && returnFeesByWilaya[wCode] > 0
+          ? { fee: returnFeesByWilaya[wCode], synced: true }
+          : { fee: defaultReturnLoss, synced: false };
+
     if (status === "confirmed" || status === "pushed" || status === "shipped" || status === "redex_station") {
       bucket.confirmedOrders += 1;
+      bucket.inFlightOrders += 1;
+      const alreadyDispatched = status === "shipped" || status === "redex_station";
+      if (alreadyDispatched) {
+        bucket.dispatchedOrders += 1;
+      }
+      const codTotal = order.grandTotalDzd ?? order.priceDzd ?? 0;
+      const shipping = order.shippingDzd ?? 0;
+      const productRev = order.priceDzd ?? Math.max(0, codTotal - shipping);
+      bucket.inFlightQueue.push({
+        productRevenueDzd: productRev,
+        quantity: qty,
+        unitCogsDzd: effectiveProductUnitCogs,
+        returnFeeDzd: resolvedReturnFee.fee,
+        alreadyDispatched,
+      });
     } else if (status === "delivered") {
       bucket.confirmedOrders += 1;
+      bucket.dispatchedOrders += 1;
       bucket.deliveredOrders += 1;
+      bucket.deliveredUnits += qty;
       const codTotal = order.grandTotalDzd ?? order.priceDzd ?? 0;
       const shipping = order.shippingDzd ?? 0;
       const productRev = order.priceDzd ?? Math.max(0, codTotal - shipping);
       bucket.deliveredCodTotalDzd += codTotal;
       bucket.deliveredProductRevenueDzd += productRev;
 
-      const unitPurchaseCost =
-        defaultUnitCogs > 0
-          ? defaultUnitCogs
-          : matchedProd && matchedProd.purchaseCostDzd > 0
-            ? matchedProd.purchaseCostDzd
-            : 0;
+      const unitPurchaseCost = defaultUnitCogs > 0 ? defaultUnitCogs : effectiveProductUnitCogs;
       bucket.productCalculatedCogsDzd += unitPurchaseCost * qty;
     } else if (status === "returned") {
       bucket.confirmedOrders += 1;
+      bucket.dispatchedOrders += 1;
       bucket.returnedOrders += 1;
-      const wCode = extractWilayaCode69(order.wilaya);
-      if (order.returnFeeDzd && order.returnFeeDzd > 0) {
-        bucket.syncedReturnLossDzd += order.returnFeeDzd;
+      bucket.syncedReturnLossDzd += resolvedReturnFee.fee;
+      if (resolvedReturnFee.synced) {
         bucket.usedSyncedReturnFee = true;
-      } else if (wCode && returnFeesByWilaya[wCode] > 0) {
-        bucket.syncedReturnLossDzd += returnFeesByWilaya[wCode];
-        bucket.usedSyncedReturnFee = true;
-      } else {
-        bucket.syncedReturnLossDzd += defaultReturnLoss;
       }
-    } else if (status === "cancelled" || status === "canceled" || status === "deleted") {
+    } else if (isCancelled) {
       bucket.cancelledOrders += 1;
     }
   }
@@ -418,47 +672,68 @@ export function computeCampaignProfitability(
   const rows: CampaignProfitabilityRow[] = [];
 
   for (const bucket of buckets.values()) {
-    const cfg = costConfigs[bucket.meta.campaignKey] ?? {};
+    const cfg = lookupByBucketKeys(costConfigs, bucket.meta) ?? {};
+    const liveSpendOption = lookupByBucketKeys(options.liveMetaSpendByKey, bucket.meta);
 
-    // Automatic Meta Ads Spend Estimation
+    // Spend resolution: Manual override > Live Meta API insights > Product Campaign Link > 0 (unlinked)
     const estimatedMetaSpendDzd =
       bucket.explicitCampaignBudgetSpendDzd && bucket.explicitCampaignBudgetSpendDzd > 0
         ? bucket.explicitCampaignBudgetSpendDzd
         : Math.round(bucket.estimatedOrderMarketingSpendDzd);
 
     let adSpendDzd = 0;
-    let adSpendSource: AdSpendSourceType = "meta_estimate";
+    let adSpendSource: AdSpendSourceType = "unlinked";
 
     const hasManualOverride =
       cfg.isManualOverride === true ||
       (cfg.isManualOverride === undefined && typeof cfg.adSpendDzd === "number" && cfg.adSpendDzd > 0);
 
+    const apiSpendDzd =
+      typeof cfg.metaApiSpendDzd === "number" && cfg.metaApiSpendDzd > 0
+        ? cfg.metaApiSpendDzd
+        : typeof liveSpendOption === "number" && liveSpendOption > 0
+          ? liveSpendOption
+          : 0;
+
     if (hasManualOverride && typeof cfg.adSpendDzd === "number" && cfg.adSpendDzd >= 0) {
       adSpendDzd = Math.round(cfg.adSpendDzd);
       adSpendSource = "manual";
-    } else if (typeof cfg.metaApiSpendDzd === "number" && cfg.metaApiSpendDzd > 0) {
-      adSpendDzd = Math.round(cfg.metaApiSpendDzd);
+    } else if (apiSpendDzd > 0) {
+      adSpendDzd = Math.round(apiSpendDzd);
       adSpendSource = "meta_api";
-    } else if (bucket.hasExplicitProductAdLink) {
+    } else if (bucket.hasExplicitProductAdLink && estimatedMetaSpendDzd > 0) {
       adSpendDzd = estimatedMetaSpendDzd;
       adSpendSource = "product_link";
-    } else {
+    } else if (estimatedMetaSpendDzd > 0) {
       adSpendDzd = estimatedMetaSpendDzd;
       adSpendSource = "meta_estimate";
+    } else {
+      adSpendDzd = 0;
+      adSpendSource = "unlinked";
     }
 
     const customUnitCogs = cfg.unitCogsDzd !== undefined ? Math.max(0, Number(cfg.unitCogsDzd)) : null;
+    const effectiveFallbackUnitCogs = customUnitCogs !== null && customUnitCogs > 0 ? customUnitCogs : defaultUnitCogs;
+    const missingCogsCount = effectiveFallbackUnitCogs > 0 ? 0 : bucket.zeroCogsOrderCount;
+
+    const packagingCostPerOrder = Math.max(0, Number(cfg.packagingCostDzd ?? defaultPackagingCost));
+    const confirmationCommissionPerOrder = Math.max(0, Number(cfg.confirmationCommissionDzd ?? defaultConfirmComm));
     const returnShippingLossDzd = Math.max(0, Number(cfg.returnShippingLossDzd ?? defaultReturnLoss));
 
     const outcomes = bucket.deliveredOrders + bucket.returnedOrders;
     const deliveryRatePct = outcomes > 0 ? Math.round((bucket.deliveredOrders / outcomes) * 100) : 0;
+    const confirmationRatePct =
+      bucket.totalOrders > 0 ? Math.round((bucket.confirmedOrders / bucket.totalOrders) * 100) : 0;
 
     const totalCogsDzd =
       customUnitCogs !== null && customUnitCogs > 0
-        ? bucket.deliveredOrders * customUnitCogs
+        ? bucket.deliveredUnits * customUnitCogs
         : defaultUnitCogs > 0
-          ? bucket.deliveredOrders * defaultUnitCogs
+          ? bucket.deliveredUnits * defaultUnitCogs
           : Math.round(bucket.productCalculatedCogsDzd);
+
+    const totalPackagingCostDzd = Math.round(bucket.dispatchedOrders * packagingCostPerOrder);
+    const totalConfirmationCostDzd = Math.round(bucket.confirmedOrders * confirmationCommissionPerOrder);
 
     const hasManualReturnOverride = cfg.returnShippingLossDzd !== undefined;
     const totalReturnLossDzd = hasManualReturnOverride
@@ -469,7 +744,28 @@ export function computeCampaignProfitability(
       : bucket.usedSyncedReturnFee
         ? "courier_synced"
         : "fallback_estimate";
-    const netProfitDzd = bucket.deliveredProductRevenueDzd - totalCogsDzd - totalReturnLossDzd - adSpendDzd;
+
+    const realizedNetProfitDzd =
+      bucket.deliveredProductRevenueDzd -
+      totalCogsDzd -
+      totalPackagingCostDzd -
+      totalConfirmationCostDzd -
+      totalReturnLossDzd -
+      adSpendDzd;
+
+    const effectiveDeliveryProb = outcomes > 0 ? bucket.deliveredOrders / outcomes : 0.6;
+    let projectedInFlightDelta = 0;
+    for (const item of bucket.inFlightQueue) {
+      const unitCost = effectiveFallbackUnitCogs > 0 ? effectiveFallbackUnitCogs : item.unitCogsDzd;
+      const orderCogs = unitCost * item.quantity;
+      const retLoss = hasManualReturnOverride ? returnShippingLossDzd : item.returnFeeDzd;
+      const extraPackaging = item.alreadyDispatched ? 0 : packagingCostPerOrder;
+      projectedInFlightDelta +=
+        effectiveDeliveryProb * (item.productRevenueDzd - orderCogs) -
+        (1 - effectiveDeliveryProb) * retLoss -
+        extraPackaging;
+    }
+    const projectedNetProfitDzd = Math.round(realizedNetProfitDzd + projectedInFlightDelta);
 
     const roas = adSpendDzd > 0 ? Number((bucket.deliveredProductRevenueDzd / adSpendDzd).toFixed(2)) : null;
     const costPerOrderDzd =
@@ -480,8 +776,11 @@ export function computeCampaignProfitability(
     rows.push({
       campaignKey: bucket.meta.campaignKey,
       campaignName: bucket.meta.campaignName,
+      groupLevel,
       attributionSource: bucket.meta.attributionSource,
       fbCampaignId: bucket.meta.fbCampaignId,
+      fbAdsetId: bucket.meta.fbAdsetId,
+      fbAdId: bucket.meta.fbAdId,
       fbAdsetIds: Array.from(bucket.adsets),
       fbAdIds: Array.from(bucket.ads),
       utmCampaign: bucket.meta.utmCampaign,
@@ -489,6 +788,8 @@ export function computeCampaignProfitability(
       adCount: bucket.ads.size,
       totalOrders: bucket.totalOrders,
       confirmedOrders: bucket.confirmedOrders,
+      confirmationRatePct,
+      inFlightOrders: bucket.inFlightOrders,
       redexMatchedOrders: bucket.redexMatchedOrders,
       deliveredOrders: bucket.deliveredOrders,
       returnedOrders: bucket.returnedOrders,
@@ -500,8 +801,13 @@ export function computeCampaignProfitability(
       estimatedMetaSpendDzd,
       adSpendSource,
       totalCogsDzd,
+      totalPackagingCostDzd,
+      totalConfirmationCostDzd,
       totalReturnLossDzd,
-      netProfitDzd,
+      realizedNetProfitDzd,
+      projectedNetProfitDzd,
+      netProfitDzd: realizedNetProfitDzd,
+      missingCogsCount,
       roas,
       costPerOrderDzd,
       costPerDeliveredDzd,

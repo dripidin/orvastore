@@ -1,4 +1,5 @@
 import { runWithTrackedOrvaFetch, trackPendingRequest } from "@/lib/network/connection-monitor";
+import { computeOrderStrength, type OrderStrengthBarsLevel } from "@/lib/risk/order-strength";
 
 export type RawOrvaOrder = Record<string, unknown>;
 
@@ -55,6 +56,12 @@ export interface OrvaOrder {
   wilayaWarning?: boolean;
   wilayaDeliveryRate?: number | null;
   aiRiskVerdict?: string | null;
+  customerTrustStatus?: string;
+  customerDeliveredCount?: number;
+  customerReturnedCount?: number;
+  customerCancelledCount?: number;
+  strengthBars?: OrderStrengthBarsLevel;
+  strengthLabelAr?: string;
   deliveryVerifiedAt?: string | null;
   staffDiscountMaxPercent?: number;
   staffDiscountBaseDzd?: number;
@@ -113,7 +120,12 @@ export async function orvaFetch(input: RequestInfo | URL, init: RequestInit = {}
       }),
     );
 
-    if (response.status === 401 && typeof window !== "undefined" && !demoActive && !String(input).includes("/api/auth")) {
+    if (
+      response.status === 401 &&
+      typeof window !== "undefined" &&
+      !demoActive &&
+      !String(input).includes("/api/auth")
+    ) {
       window.dispatchEvent(new CustomEvent("orva:admin-session-expired"));
     }
 
@@ -335,6 +347,38 @@ export function normalizeOrvaOrder(value: unknown): OrvaOrder | null {
       return [];
     })(),
     wilayaWarning: raw.wilayaWarning === true || raw.wilaya_warning === true || raw.wilaya_warning === 1,
+    customerTrustStatus: readOptionalString(raw, "customerTrustStatus", "customer_trust_status") ?? "NEUTRAL",
+    customerDeliveredCount: Number(raw.customerDeliveredCount ?? raw.customer_delivered_count ?? 0) || 0,
+    customerReturnedCount: Number(raw.customerReturnedCount ?? raw.customer_returned_count ?? 0) || 0,
+    customerCancelledCount: Number(raw.customerCancelledCount ?? raw.customer_cancelled_count ?? 0) || 0,
+    ...(() => {
+      const explicitBars = Number(raw.strengthBars ?? raw.strength_bars ?? 0);
+      const customerDeliv = Number(raw.customerDeliveredCount ?? raw.customer_delivered_count ?? 0) || 0;
+      const customerRet = Number(raw.customerReturnedCount ?? raw.customer_returned_count ?? 0) || 0;
+      const customerCanc = Number(raw.customerCancelledCount ?? raw.customer_cancelled_count ?? 0) || 0;
+      const trust = readOptionalString(raw, "customerTrustStatus", "customer_trust_status") ?? "NEUTRAL";
+      const computed = computeOrderStrength({
+        riskScore: Number(raw.riskScore ?? raw.risk_score ?? 0) || 0,
+        riskLevel: readString(raw, "riskLevel", "risk_level") || "LOW",
+        riskDecision: readString(raw, "riskDecision", "risk_decision") || "ALLOW",
+        status: readString(raw, "status").toLowerCase() || "unknown",
+        isSpam:
+          raw.isSpam === true ||
+          raw.is_spam === true ||
+          raw.is_spam === 1 ||
+          String(raw.riskDecision ?? raw.risk_decision ?? "").toUpperCase() === "SPAM" ||
+          String(raw.riskDecision ?? raw.risk_decision ?? "").toUpperCase() === "BLOCK",
+        wilayaWarning: raw.wilayaWarning === true || raw.wilaya_warning === true || raw.wilaya_warning === 1,
+        customerDeliveredCount: customerDeliv,
+        customerReturnedCount: customerRet,
+        customerCancelledCount: customerCanc,
+        customerTrustStatus: trust,
+      });
+      return {
+        strengthBars: explicitBars >= 1 && explicitBars <= 4 ? (explicitBars as OrderStrengthBarsLevel) : computed.bars,
+        strengthLabelAr: readOptionalString(raw, "strengthLabelAr", "strength_label_ar") ?? computed.labelAr,
+      };
+    })(),
     wilayaDeliveryRate: (() => {
       const r = raw.wilayaDeliveryRate ?? raw.wilaya_delivery_rate;
       if (r == null || r === "") return null;

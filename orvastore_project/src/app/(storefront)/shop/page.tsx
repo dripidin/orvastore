@@ -6,7 +6,7 @@ import { listPublishedProducts } from "@/lib/catalog/server";
 import { publicListActiveCategories } from "@/lib/categories/server";
 import { getCachedPublicSettingsSnapshot } from "@/lib/settings/server";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export const metadata: Metadata = {
   title: "كل المنتجات | متجر أورفا ORVA STORE DZ",

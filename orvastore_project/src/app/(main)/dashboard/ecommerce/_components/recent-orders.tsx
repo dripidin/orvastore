@@ -52,6 +52,7 @@ import {
   orvaFetch,
   orvaRequestJson,
 } from "@/lib/orva-api";
+import { matchesOrderStrengthFilter, type OrderStrengthFilterValue } from "@/lib/risk/order-strength";
 import { sanitizeCsvCell } from "@/lib/security/html-csv-sanitize";
 import { getWorkspaceOrdersRepository } from "@/lib/workspace/workspace-api";
 
@@ -193,11 +194,14 @@ function exportOrdersToCsv(ordersToExport: OrderRow[], filenamePrefix = "orva-or
 export function RecentOrders() {
   const [orders, setOrders] = React.useState<OrderRow[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
+  const hasLoadedRef = React.useRef(false);
+  const lastOrdersSignatureRef = React.useRef("");
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [searchQuery, setSearchQuery] = React.useState("");
   const [activeFilter, setActiveFilter] = React.useState<OrderFilter>("All");
   const [selectedWilayaFilter, setSelectedWilayaFilter] = React.useState("ALL");
   const [selectedDateFilter, setSelectedDateFilter] = React.useState("ALL");
+  const [selectedStrengthFilter, setSelectedStrengthFilter] = React.useState<OrderStrengthFilterValue>("ALL");
 
   const [selectedOrderForDetails, setSelectedOrderForDetails] = React.useState<OrderRow | null>(null);
   const [detailsDrawerOpen, setDetailsDrawerOpen] = React.useState(false);
@@ -255,7 +259,9 @@ export function RecentOrders() {
   });
 
   const fetchOrders = React.useCallback(async () => {
-    setIsLoading(true);
+    if (!hasLoadedRef.current) {
+      setIsLoading(true);
+    }
     setLoadError(null);
 
     try {
@@ -273,6 +279,17 @@ export function RecentOrders() {
         (order) => !order.isSpam,
       );
       const sourceOrders = mergedSource;
+      const nextSignature = sourceOrders
+        .map(
+          (o) =>
+            `${o.id}:${o.status}:${o.carrierStatus ?? ""}:${o.redexTrackingCode ?? ""}:${o.customer ?? ""}:${o.grandTotalDzd ?? ""}:${o.strengthBars ?? ""}:${o.riskScore ?? ""}:${o.customerTrustStatus ?? ""}:${o.conversionArchived ? "1" : "0"}`,
+        )
+        .join("\n");
+      if (hasLoadedRef.current && nextSignature === lastOrdersSignatureRef.current) {
+        return;
+      }
+      lastOrdersSignatureRef.current = nextSignature;
+      hasLoadedRef.current = true;
       setOrders(
         sourceOrders.map((order) => {
           const { conversions, isSwitched, count } = extractConversionsFromRemarks(order.remarks);
@@ -327,6 +344,12 @@ export function RecentOrders() {
             wilayaWarning: Boolean(order.wilayaWarning),
             wilayaDeliveryRate: order.wilayaDeliveryRate ?? null,
             aiRiskVerdict: order.aiRiskVerdict ?? null,
+            customerTrustStatus: order.customerTrustStatus ?? "NEUTRAL",
+            customerDeliveredCount: order.customerDeliveredCount ?? 0,
+            customerReturnedCount: order.customerReturnedCount ?? 0,
+            customerCancelledCount: order.customerCancelledCount ?? 0,
+            strengthBars: order.strengthBars ?? 3,
+            strengthLabelAr: order.strengthLabelAr ?? "جيدة (طلبية جديدة)",
             rawOrder: order.raw,
           };
         }),
@@ -413,6 +436,8 @@ export function RecentOrders() {
       const targetOrderId = params.get("orderId");
       if (targetOrderId && targetOrderId.trim()) {
         const cleanTarget = targetOrderId.trim().toLowerCase();
+        if (autoOpenedOrderIdRef.current === cleanTarget) return;
+
         setSearchQuery(targetOrderId.trim());
         setActiveFilter("All");
 
@@ -422,7 +447,7 @@ export function RecentOrders() {
             (o.rawOrder?.order_id && String(o.rawOrder.order_id).toLowerCase() === cleanTarget) ||
             (o.rawOrder?.id && String(o.rawOrder.id).toLowerCase() === cleanTarget),
         );
-        if (match && autoOpenedOrderIdRef.current !== cleanTarget) {
+        if (match) {
           autoOpenedOrderIdRef.current = cleanTarget;
           setSelectedOrderForDetails(match);
           setDetailsDrawerOpen(true);
@@ -468,9 +493,14 @@ export function RecentOrders() {
         return false;
       }
 
+      // 5. 4-Bar Strength Filter
+      if (!matchesOrderStrengthFilter(order, selectedStrengthFilter)) {
+        return false;
+      }
+
       return true;
     });
-  }, [orders, searchQuery, activeFilter, selectedWilayaFilter, selectedDateFilter]);
+  }, [orders, searchQuery, activeFilter, selectedWilayaFilter, selectedDateFilter, selectedStrengthFilter]);
 
   // Dynamic filter counts
   const filterCounts = React.useMemo(() => {
@@ -931,7 +961,6 @@ export function RecentOrders() {
             address: order.commune || order.wilaya || "Centre Ville",
             productName: order.items,
             price: typeof order.priceNum === "number" ? order.priceNum : undefined,
-            baseUrl: activeCourier.baseUrl || undefined,
           });
           pushedCount += 1;
         } catch {
@@ -1085,6 +1114,7 @@ export function RecentOrders() {
     features: dataTableFeatures,
     columns,
     data: filteredOrders,
+    autoResetPageIndex: false,
     state: {
       pagination,
       rowSelection,
@@ -1095,6 +1125,15 @@ export function RecentOrders() {
     onSortingChange: setSorting,
     getRowId: (row) => row.id,
   });
+
+  // Only clamp pageIndex if filtered data shrinks below the active page; never snap back to page 1 on polling/SSE updates.
+  React.useEffect(() => {
+    if (!hasLoadedRef.current) return;
+    const maxPageIndex = Math.max(0, Math.ceil(filteredOrders.length / pagination.pageSize) - 1);
+    if (pagination.pageIndex > maxPageIndex) {
+      setPagination((prev) => (prev.pageIndex > maxPageIndex ? { ...prev, pageIndex: maxPageIndex } : prev));
+    }
+  }, [filteredOrders.length, pagination.pageIndex, pagination.pageSize]);
 
   // Selection is keyed by order id, so it survives pagination, filters and the 30s auto-refresh.
   const selectedIds = React.useMemo(
@@ -1107,13 +1146,15 @@ export function RecentOrders() {
     searchQuery.trim() !== "" ||
     activeFilter !== "All" ||
     selectedWilayaFilter !== "ALL" ||
-    selectedDateFilter !== "ALL";
+    selectedDateFilter !== "ALL" ||
+    selectedStrengthFilter !== "ALL";
 
   const handleResetFilters = () => {
     setSearchQuery("");
     setActiveFilter("All");
     setSelectedWilayaFilter("ALL");
     setSelectedDateFilter("ALL");
+    setSelectedStrengthFilter("ALL");
     table.setPageIndex(0);
   };
 
@@ -1260,7 +1301,7 @@ export function RecentOrders() {
         </div>
 
         {/* Multi-Criteria Search & Dropdown Filters Bar */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2 pt-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-2 pt-3">
           {/* 1. Text Search Input */}
           <div className="relative">
             <Search className="absolute start-2.5 top-2.5 size-3.5 text-muted-foreground" />
@@ -1338,7 +1379,46 @@ export function RecentOrders() {
             </Select>
           </div>
 
-          {/* 4. Reset Filters Button */}
+          {/* 4. 4-Bar Strength Filter Dropdown */}
+          <div>
+            <Select
+              value={selectedStrengthFilter}
+              onValueChange={(val) => {
+                if (!val) return;
+                setSelectedStrengthFilter(val as OrderStrengthFilterValue);
+                table.setPageIndex(0);
+              }}
+            >
+              <SelectTrigger className="h-8 text-xs bg-background">
+                <div className="flex items-center gap-1.5 truncate">
+                  <Filter className="size-3 text-muted-foreground shrink-0" />
+                  <SelectValue placeholder="قوة الطلبية (4 Bars)" />
+                </div>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL" className="text-xs">
+                  كل مستويات القوة (1–4)
+                </SelectItem>
+                <SelectItem value="4" className="text-xs font-semibold">
+                  4/4 — ممتازة / زبون موثوق
+                </SelectItem>
+                <SelectItem value="3" className="text-xs">
+                  3/4 — جيدة (طلبية جديدة)
+                </SelectItem>
+                <SelectItem value="2" className="text-xs">
+                  2/4 — حذرة (تحتاج تأكيد)
+                </SelectItem>
+                <SelectItem value="1" className="text-xs font-semibold text-rose-600">
+                  1/4 — ضعيفة / خطر مرتفع
+                </SelectItem>
+                <SelectItem value="WEAK" className="text-xs font-semibold text-amber-700">
+                  الضعيفة والحذرة (1–2/4)
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* 5. Reset Filters Button */}
           <div>
             {isFiltersActive ? (
               <Button
@@ -1670,6 +1750,7 @@ export function RecentOrders() {
 
           <div className="flex items-center gap-2">
             <Button
+              type="button"
               variant="outline"
               size="xs"
               onClick={() => table.previousPage()}
@@ -1682,6 +1763,7 @@ export function RecentOrders() {
               صفحة {table.state.pagination.pageIndex + 1} من {Math.max(1, table.getPageCount())}
             </span>
             <Button
+              type="button"
               variant="outline"
               size="xs"
               onClick={() => table.nextPage()}

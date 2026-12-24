@@ -318,7 +318,7 @@ export async function POST(request: NextRequest) {
       const res = provider.addRemark
         ? await provider.addRemark(tracking, content, credentials)
         : await getEcoTrackClient().addRemark(tracking, content);
-      return jsonNoStore({ success: Boolean(res?.success), ...stripAdSourceFields(res ?? {}) });
+      return jsonNoStore({ ...stripAdSourceFields(res ?? {}), success: Boolean(res?.success) });
     }
 
     if (action === "validate_order") {
@@ -328,7 +328,7 @@ export async function POST(request: NextRequest) {
       const { provider, credentials } = await getCourierProviderManager().resolveConfiguredProvider(courierId);
       if (provider.validateParcel) {
         const res = await provider.validateParcel(tracking, Number(body.askCollection ?? 0), credentials);
-        return jsonNoStore({ success: true, trackingCode: tracking, ...stripAdSourceFields(res || {}) });
+        return jsonNoStore({ ...stripAdSourceFields(res || {}), success: true, trackingCode: tracking });
       }
       return jsonNoStore({ success: true, trackingCode: tracking, status: "validee" });
     }

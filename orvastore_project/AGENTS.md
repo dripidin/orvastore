@@ -6,6 +6,10 @@ Studio Admin is a responsive admin dashboard built with Next.js 16, React 19, Ty
 
 This repository uses the shadcn `base-nova` style. When the shadcn CLI reports `base: "base"`, it refers to Base UI. Always inspect the local components in `src/components/ui/` because individual wrappers may use different primitives.
 
+## Hard Constraints & Architecture Invariants
+
+- See [CONSTRAINTS.md](./CONSTRAINTS.md) for non-negotiable production floors (Hostinger standalone deploy, Meta Pixel / CAPI integrity, email-free COD checkout defaults, and `@base-ui/react` rules).
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 # This is NOT the Next.js you know

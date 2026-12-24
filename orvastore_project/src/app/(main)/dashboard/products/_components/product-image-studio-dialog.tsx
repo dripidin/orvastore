@@ -182,7 +182,7 @@ export function ProductImageStudioDialog({
                 <p>{notice.text}</p>
                 {needsProviderSetup && (
                   <a
-                    href="/dashboard/settings?tab=gemini"
+                    href="/dashboard/gateways?gw=ai"
                     className="inline-flex items-center font-bold text-primary underline underline-offset-2"
                   >
                     ضبط Cloudflare Workers AI المجاني من الإعدادات ←

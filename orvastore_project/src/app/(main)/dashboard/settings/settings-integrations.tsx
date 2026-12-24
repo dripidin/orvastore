@@ -2,74 +2,81 @@
 
 import * as React from "react";
 
-import { useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import {
-  AlertCircle,
   BarChart3,
-  Bell,
   Bot,
   Cable,
-  Check,
-  CheckCircle2,
-  Copy,
-  Eye,
-  EyeOff,
   Globe,
   Image as ImageIcon,
-  Key,
   Loader2,
   MessageSquare,
-  Palette,
   RefreshCw,
-  RotateCcw,
-  Save,
-  Send,
   ShieldCheck,
-  Sparkles,
   Tag,
-  Trash2,
   Truck,
   Webhook,
-  Zap,
 } from "lucide-react";
 
-import { SegmentedControl } from "@/components/affectui/segmented-control-clean";
+import { confirmAction } from "@/components/confirm-action-host";
 import { MediaPickerDialog } from "@/components/media/media-picker-dialog";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
+import { Badge as ReuiBadge } from "@/components/reui/badge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FileDropzone } from "@/components/uploads/file-dropzone";
 import { DEFAULT_IMAGE_STUDIO_CONFIG, type ImageStudioProviderConfig } from "@/lib/ai/image-studio-config";
 import { DEFAULT_UPSELL_SETTINGS, type UpsellSettingsConfig } from "@/lib/conversion/upsell-config";
 import { DEFAULT_WHATSAPP_SETTINGS, type WhatsAppSettingsConfig } from "@/lib/conversion/whatsapp-config";
 import { type AppsExtensionsConfig, DEFAULT_APPS_EXTENSIONS_CONFIG } from "@/lib/integrations/apps-extensions";
 import { prepareImageForUpload } from "@/lib/media/client-image-compress";
+import { gatewayHref, isLegacyGatewayRouteParam, resolveGatewayIdFromQuery } from "@/lib/navigation/gateways";
 import { getAppRepositoryMode, orvaFetch } from "@/lib/orva-api";
-import type { IntegrationStatus } from "@/lib/settings/integrations-registry";
 import {
   DEFAULT_SPREE_THEME_CONFIG,
   type StorefrontSpreeThemeConfig,
   type StoreThemeTemplateId,
 } from "@/lib/settings/storefront-theme";
 
+import { AiGatewayPanel, type GeminiTestSnapshot } from "./_components/ai-gateway-panel";
 import { AppsExtensionsHub } from "./_components/apps-extensions-hub";
 import { type GatewayCardItem, type GatewayId, GatewaysMatrixHub } from "./_components/gateways-matrix-hub";
-import { ImageStudioProviderCard } from "./_components/image-studio-provider-card";
+import { MetaGatewayPanel } from "./_components/meta-gateway-panel";
+import type {
+  MetaActionFeedback,
+  MetaInspectorDiagnostics,
+  MetaOutboxRow,
+  MetaTestDiagnostic,
+} from "./_components/meta-settings-section";
 import { MultiCourierManagerCard } from "./_components/multi-courier-manager-card";
+import { StoreProtectionCard } from "./_components/store-protection-card";
+import { TelegramGatewayPanel } from "./_components/telegram-gateway-panel";
 import { ThemeFormCustomizerCard } from "./_components/theme-form-customizer-card";
-import { WhatsAppUpsellSettingsCard } from "./_components/whatsapp-upsell-settings-card";
-import { TikTokLeadsIntegrationCard } from "./tiktok-leads-integration-card";
+import { TikTokGatewayPanel } from "./_components/tiktok-gateway-panel";
+import { UpsellSettingsPanel } from "./_components/upsell-settings-panel";
+import { WhatsAppGatewayPanel } from "./_components/whatsapp-gateway-panel";
 import {
   deriveTikTokConnectionUiState,
   TIKTOK_API_ENDPOINTS,
   type TikTokConnectionBadgeSummary,
 } from "./tiktok-leads-types";
+
+const STORE_LANGUAGE_OPTIONS = [
+  { value: "ar", label: "العربية" },
+  { value: "fr", label: "Français" },
+  { value: "en", label: "English" },
+];
+
+const STORE_LANGUAGE_MODE_OPTIONS = [
+  { value: "fixed", label: "الإبقاء على لغة المتجر" },
+  { value: "device", label: "حسب لغة جهاز الزبون" },
+];
 
 interface PublicSettingsPayload {
   redex?: {
@@ -105,10 +112,19 @@ interface PublicSettingsPayload {
     isConfigured: boolean;
     hasCapiToken: boolean;
     capiTokenMask?: string;
+    metaAppId?: string;
+    hasMetaAppSecret?: boolean;
+    metaAppSecretMask?: string;
+    metaAdAccountId?: string;
+    hasMetaAdsToken?: boolean;
+    metaAdsTokenMask?: string;
+    connectedAdsAccountName?: string;
+    adsConnectedVia?: "manual" | "meta_oauth" | "";
     apiVersion?: string;
     usdToDzdRate?: number;
     testEventCode?: string;
     capiEnabled?: boolean;
+    orderDeliveredEnabled?: boolean;
     tokenSource: string;
     scope: string;
     pages: string[];
@@ -160,147 +176,32 @@ interface PublicSettingsPayload {
   imageStudio?: ImageStudioProviderConfig;
 }
 
-interface ActionFeedback {
-  type: "success" | "error" | "info";
-  message: string;
+type ActionFeedback = MetaActionFeedback;
+
+type StoreTabId = "general" | "theme" | "conversion" | "security";
+
+function resolveStoreTabId(tabParam: string | null): StoreTabId {
+  if (tabParam === "theme" || tabParam === "spree" || tabParam === "themes") return "theme";
+  if (tabParam === "conversion" || tabParam === "upsell") return "conversion";
+  if (tabParam === "security") return "security";
+  return "general";
 }
 
-interface MetaOutboxRow {
-  id: string;
-  eventName: string;
-  eventId: string;
-  orderId: string | null;
-  status: string;
-  attemptCount: number;
-  maxAttempts: number;
-  httpStatus: number | null;
-  metaFbtraceId: string | null;
-  errorMessage: string | null;
-  createdAt: string;
+function resolveLegacyGatewayTarget(tabParam: string | null, gwParam: string | null): GatewayId | null {
+  const fromGw = resolveGatewayIdFromQuery(gwParam);
+  if (fromGw) return fromGw;
+  return resolveGatewayIdFromQuery(tabParam);
 }
 
-interface MetaTestDiagnostic {
-  apiVersion?: string;
-  httpStatus?: number;
-  eventsReceived?: number;
-  fbtraceId?: string;
-  testEventCode?: string;
-}
-
-interface MetaInspectorDiagnostics {
-  configSummary?: {
-    pixelId?: string;
-    hasCapiToken?: boolean;
-    tokenSource?: string;
-    tokenDecryptionHealth?: string;
-    tokenDecryptionError?: string | null;
-    encryptionKeyConfigured?: boolean;
-    encryptionKeyStatus?: string;
-    testEventCode?: string;
-    capiEnabled?: boolean;
-  };
-  outboxHealth?: {
-    available?: boolean;
-    totalSampled?: number;
-    byStatus?: Record<string, number>;
-    dueRetryCount?: number;
-    expiredLeaseCount?: number;
-    lastSentAt?: string | null;
-  };
-  cronHealth?: {
-    cronSecretConfigured?: boolean;
-    endpoint?: string;
-  };
-}
-
-function StatusBadge({ status, label }: { status: IntegrationStatus | string; label: string }) {
-  switch (status) {
-    case "connected":
-    case "operational":
-    case "authenticated":
-      return (
-        <Badge className="min-w-0 max-w-full shrink gap-1 whitespace-normal bg-emerald-600 text-center font-bold text-[11px] text-white leading-tight hover:bg-emerald-700 [&_svg]:shrink-0">
-          <CheckCircle2 className="size-3" />
-          {label}
-        </Badge>
-      );
-    case "configured":
-    case "reachable":
-      return (
-        <Badge
-          variant="outline"
-          className="min-w-0 max-w-full shrink gap-1 whitespace-normal border-blue-400 bg-blue-50 text-center font-bold text-[11px] text-blue-700 leading-tight dark:bg-blue-950/40 dark:text-blue-300 [&_svg]:shrink-0"
-        >
-          <ShieldCheck className="size-3" />
-          {label}
-        </Badge>
-      );
-    case "demo_only":
-      return (
-        <Badge
-          variant="outline"
-          className="max-w-full gap-1 whitespace-normal border-amber-400 bg-amber-50 text-center font-bold text-[11px] text-amber-700 leading-tight dark:bg-amber-950/40 dark:text-amber-300"
-        >
-          <Sparkles className="size-3" />
-          {label}
-        </Badge>
-      );
-    case "not_connected":
-    case "not_configured":
-      return (
-        <Badge
-          variant="outline"
-          className="max-w-full whitespace-normal border-slate-300 bg-slate-50 text-center font-bold text-[11px] text-slate-600 leading-tight dark:bg-slate-900 dark:text-slate-400"
-        >
-          {label}
-        </Badge>
-      );
-    default:
-      return (
-        <Badge
-          variant="destructive"
-          className="max-w-full whitespace-normal text-center font-bold text-[11px] leading-tight"
-        >
-          {label}
-        </Badge>
-      );
-  }
-}
-
-type SettingsHubId = "general" | "spree" | "gateways";
-
-const GATEWAY_IDS: ReadonlyArray<GatewayId> = ["delivery", "analytics", "notifications", "gemini", "apps"];
-
-function resolveHubAndGateway(
-  tabParam: string | null,
-  gwParam: string | null,
-): {
-  hub: SettingsHubId;
-  gateway: GatewayId | null;
-} {
-  const validGw = gwParam && GATEWAY_IDS.includes(gwParam as GatewayId) ? (gwParam as GatewayId) : null;
-  if (tabParam === "spree" || tabParam === "themes") {
-    return { hub: "spree", gateway: null };
-  }
-  if (tabParam === "gateways") {
-    return { hub: "gateways", gateway: validGw };
-  }
-  if (tabParam === "tiktok") {
-    return { hub: "gateways", gateway: "analytics" };
-  }
-  if (tabParam && GATEWAY_IDS.includes(tabParam as GatewayId)) {
-    return { hub: "gateways", gateway: tabParam as GatewayId };
-  }
-  return { hub: "general", gateway: null };
-}
-
-export function SettingsIntegrations() {
+export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" | "gateways" }) {
+  const router = useRouter();
   const searchParams = useSearchParams();
-  const requestedTab = searchParams?.get("tab") ?? null;
-  const requestedGw = searchParams?.get("gw") ?? null;
-  const initialSelection = resolveHubAndGateway(requestedTab, requestedGw);
-  const [activeHub, setActiveHub] = React.useState<SettingsHubId>(initialSelection.hub);
-  const [activeGateway, setActiveGateway] = React.useState<GatewayId | null>(initialSelection.gateway);
+  const requestedTab = searchParams.get("tab");
+  const requestedGw = searchParams.get("gw");
+  const [activeStoreTab, setActiveStoreTab] = React.useState<StoreTabId>(() => resolveStoreTabId(requestedTab));
+  const [activeGateway, setActiveGateway] = React.useState<GatewayId | null>(() =>
+    resolveLegacyGatewayTarget(requestedTab, requestedGw),
+  );
   const [tiktokStatusSummary, setTiktokStatusSummary] = React.useState<TikTokConnectionBadgeSummary>({
     state: "not_connected",
     badgeStatus: "not_connected",
@@ -311,10 +212,25 @@ export function SettingsIntegrations() {
   const _repoMode = typeof window !== "undefined" ? getAppRepositoryMode() : "mock";
 
   React.useEffect(() => {
-    const next = resolveHubAndGateway(requestedTab, requestedGw);
-    setActiveHub(next.hub);
-    setActiveGateway(next.gateway);
-  }, [requestedTab, requestedGw]);
+    if (mode === "settings") {
+      if (isLegacyGatewayRouteParam(requestedTab, requestedGw)) {
+        const targetGw = resolveLegacyGatewayTarget(requestedTab, requestedGw);
+        const nextParams = new URLSearchParams();
+        if (targetGw) nextParams.set("gw", targetGw);
+        const metaOAuth = searchParams.get("meta_oauth");
+        const metaReason = searchParams.get("meta_oauth_reason");
+        if (metaOAuth) nextParams.set("meta_oauth", metaOAuth);
+        if (metaReason) nextParams.set("meta_oauth_reason", metaReason);
+        const qs = nextParams.toString();
+        router.replace(qs ? `/dashboard/gateways?${qs}` : "/dashboard/gateways");
+        return;
+      }
+      setActiveStoreTab(resolveStoreTabId(requestedTab));
+      return;
+    }
+
+    setActiveGateway(resolveLegacyGatewayTarget(requestedTab, requestedGw));
+  }, [mode, requestedTab, requestedGw, router, searchParams]);
 
   // Dynamic Settings State loaded from server
   const [loading, setLoading] = React.useState<boolean>(false);
@@ -328,12 +244,15 @@ export function SettingsIntegrations() {
   const [_redexTesting, setRedexTesting] = React.useState<boolean>(false);
   const [_redexFeedback, setRedexFeedback] = React.useState<ActionFeedback | null>(null);
 
-  // Telegram Form State (Telegram Bot Order Alerts as sole alert)
+  // Telegram Form State (ORVA Store Telegram Bot Order Alerts)
   const [tgEnabled, setTgEnabled] = React.useState<boolean>(true);
   const [tgChatId, setTgChatId] = React.useState<string>("");
   const [tgBotToken, setTgBotToken] = React.useState<string>("");
   const [tgSaving, setTgSaving] = React.useState<boolean>(false);
   const [tgTesting, setTgTesting] = React.useState<boolean>(false);
+  const [tgSendingTestAlert, setTgSendingTestAlert] = React.useState<boolean>(false);
+  const [tgAlertPreview, setTgAlertPreview] = React.useState<string | null>(null);
+  const [tgVerifiedReadyToSave, setTgVerifiedReadyToSave] = React.useState<boolean>(false);
   const [tgFeedback, setTgFeedback] = React.useState<ActionFeedback | null>(null);
 
   // Meta Pixel & Conversions API Form State
@@ -346,8 +265,14 @@ export function SettingsIntegrations() {
   ];
   const [metaEnabled, setMetaEnabled] = React.useState<boolean>(true);
   const [metaCapiEnabled, setMetaCapiEnabled] = React.useState<boolean>(true);
+  const [metaOrderDeliveredEnabled, setMetaOrderDeliveredEnabled] = React.useState<boolean>(true);
   const [metaPixelId, setMetaPixelId] = React.useState<string>("");
   const [metaCapiToken, setMetaCapiToken] = React.useState<string>("");
+  const [metaAppId, setMetaAppId] = React.useState<string>("");
+  const [metaAppSecret, setMetaAppSecret] = React.useState<string>("");
+  const [metaAdAccountId, setMetaAdAccountId] = React.useState<string>("");
+  const [metaAdsToken, setMetaAdsToken] = React.useState<string>("");
+  const [adsOAuthBusy, setAdsOAuthBusy] = React.useState<boolean>(false);
   const [metaTestEventCode, setMetaTestEventCode] = React.useState<string>("");
   const [metaUsdToDzdRate, setMetaUsdToDzdRate] = React.useState<string>("245");
   const [showMetaToken, setShowMetaToken] = React.useState<boolean>(false);
@@ -355,6 +280,7 @@ export function SettingsIntegrations() {
   const [metaPages, setMetaPages] = React.useState<string[]>(STOREFRONT_PAGE_OPTIONS.map((p) => p.path));
   const [metaSaving, setMetaSaving] = React.useState<boolean>(false);
   const [metaTesting, setMetaTesting] = React.useState<boolean>(false);
+  const [_metaVerifiedReadyToSave, setMetaVerifiedReadyToSave] = React.useState<boolean>(false);
   const [metaFeedback, setMetaFeedback] = React.useState<ActionFeedback | null>(null);
   const [metaTestDiagnostic, setMetaTestDiagnostic] = React.useState<MetaTestDiagnostic | null>(null);
   const [metaOutboxEvents, setMetaOutboxEvents] = React.useState<MetaOutboxRow[]>([]);
@@ -420,26 +346,11 @@ export function SettingsIntegrations() {
   const [geminiModel, setGeminiModel] = React.useState<string>("auto");
   const [geminiResolvedModel, setGeminiResolvedModel] = React.useState<string | null>(null);
   const [geminiApiKey, setGeminiApiKey] = React.useState<string>("");
-  const [showGeminiKey, setShowGeminiKey] = React.useState<boolean>(false);
   const [geminiSaving, setGeminiSaving] = React.useState<boolean>(false);
   const [geminiTesting, setGeminiTesting] = React.useState<boolean>(false);
   const [geminiFeedback, setGeminiFeedback] = React.useState<ActionFeedback | null>(null);
   const [geminiTestReport, setGeminiTestReport] = React.useState<string | null>(null);
-  const [geminiTestSnapshot, setGeminiTestSnapshot] = React.useState<{
-    totalOrders: number;
-    statusCounts: {
-      pending: number;
-      confirmed: number;
-      shipped: number;
-      delivered: number;
-      returned: number;
-      cancelled: number;
-    };
-    deliveredRevenueDzd: number;
-    totalPipelineDzd: number;
-    redexTrackedCount: number;
-    latencyMs?: number;
-  } | null>(null);
+  const [geminiTestSnapshot, setGeminiTestSnapshot] = React.useState<GeminiTestSnapshot | null>(null);
   const [copiedReport, setCopiedReport] = React.useState<boolean>(false);
 
   const applyServerSettings = React.useCallback((settings: PublicSettingsPayload) => {
@@ -455,7 +366,10 @@ export function SettingsIntegrations() {
     if (settings.metaPixel) {
       setMetaEnabled(Boolean(settings.metaPixel.enabled));
       setMetaCapiEnabled(settings.metaPixel.capiEnabled !== false);
+      setMetaOrderDeliveredEnabled(settings.metaPixel.orderDeliveredEnabled !== false);
       setMetaPixelId(settings.metaPixel.pixelId || "");
+      setMetaAppId(settings.metaPixel.metaAppId ?? "");
+      setMetaAdAccountId(settings.metaPixel.metaAdAccountId ?? "");
       setMetaTestEventCode(settings.metaPixel.testEventCode ?? "");
       setMetaUsdToDzdRate(
         String(
@@ -538,6 +452,46 @@ export function SettingsIntegrations() {
     return () => window.removeEventListener("orva:settings-sync", reloadAfterSystemSync);
   }, [fetchSettings]);
 
+  const metaOAuthParam = searchParams.get("meta_oauth");
+  const metaOAuthReason = searchParams.get("meta_oauth_reason");
+
+  React.useEffect(() => {
+    if (!metaOAuthParam) return;
+    if (metaOAuthParam === "whatsapp_connected") {
+      setWaUpsellFeedback({
+        type: "success",
+        message: metaOAuthReason
+          ? `تم ربط حساب Meta بنجاح (${metaOAuthReason}). يمكنك إكمال الإعداد من الحقول أدناه.`
+          : "تم ربط حساب WhatsApp Business عبر Meta بنجاح وتفعيل Cloud API.",
+      });
+      void fetchSettings();
+    } else if (metaOAuthParam === "ads_connected") {
+      setMetaFeedback({
+        type: "success",
+        message: "تم ربط حساب إعلانات Meta بنجاح وتحديث بيانات المصادقة.",
+      });
+      void fetchSettings();
+    } else if (metaOAuthParam === "error") {
+      const reasonMessages: Record<string, string> = {
+        invalid_app_secret:
+          "رفضت Meta المفتاح السري للتطبيق (META_APP_SECRET لا يطابق App ID #1192130623273217). انسخ App Secret الصحيح من App settings → Basic ثم احفظه.",
+        redirect_uri_mismatch:
+          "رابط العودة (Redirect URI) غير مطابق لما هو محفوظ في Facebook Login for Business → Settings.",
+        authorization_code_expired: "انتهت صلاحية رمز التفويض المؤقت من Meta. اضغط «ربط» من جديد.",
+        save_settings_failed: "نجحت المصادقة مع Meta لكن تعذر حفظ النتيجة في قاعدة البيانات.",
+        meta_network_timeout: "انتهت مهلة الاتصال بخادم Meta. أعد المحاولة الآن.",
+        oauth_denied: "تم إلغاء طلب الصلاحيات من نافذة فيسبوك.",
+      };
+      const reasonKey = metaOAuthReason ?? "";
+      const detail = reasonMessages[reasonKey] ?? `تعذر إكمال ربط Meta OAuth (${reasonKey || "unknown_error"}).`;
+      if (requestedGw === "whatsapp" || requestedTab === "telegram") {
+        setWaUpsellFeedback({ type: "error", message: detail });
+      } else {
+        setMetaFeedback({ type: "error", message: detail });
+      }
+    }
+  }, [metaOAuthParam, metaOAuthReason, requestedGw, requestedTab, fetchSettings]);
+
   // Fetch local TikTok Ads connection summary for the Quick-Jump Strip (zero external TikTok API calls)
   React.useEffect(() => {
     let cancelled = false;
@@ -607,22 +561,46 @@ export function SettingsIntegrations() {
     }
   };
 
-  const handleSaveWaUpsell = async (next: { whatsapp: WhatsAppSettingsConfig; upsell: UpsellSettingsConfig }) => {
+  const [upsellFeedback, setUpsellFeedback] = React.useState<{ type: "success" | "error"; message: string } | null>(
+    null,
+  );
+
+  const handleSaveWhatsappOnly = async (nextWhatsapp: WhatsAppSettingsConfig) => {
     setWaUpsellSaving(true);
     setWaUpsellFeedback(null);
     try {
-      await callSettingsApi({ action: "save", whatsapp: next.whatsapp, upsell: next.upsell });
-      setWhatsappConfig(next.whatsapp);
-      setUpsellConfig(next.upsell);
+      await callSettingsApi({ action: "save", whatsapp: nextWhatsapp });
+      setWhatsappConfig(nextWhatsapp);
       setWaUpsellFeedback({
         type: "success",
-        message: "تم حفظ إعدادات واتساب وقوالب الرسائل وعرض ما بعد الشراء بنجاح.",
+        message: "تم حفظ إعدادات بوابة واتساب وقوالب الرسائل بنجاح.",
       });
       await fetchSettings();
     } catch (err: unknown) {
       setWaUpsellFeedback({
         type: "error",
-        message: err instanceof Error ? err.message : "فشل حفظ إعدادات واتساب و Upsell.",
+        message: err instanceof Error ? err.message : "فشل حفظ إعدادات بوابة واتساب.",
+      });
+    } finally {
+      setWaUpsellSaving(false);
+    }
+  };
+
+  const handleSaveUpsellOnly = async (nextUpsell: UpsellSettingsConfig) => {
+    setWaUpsellSaving(true);
+    setUpsellFeedback(null);
+    try {
+      await callSettingsApi({ action: "save", upsell: nextUpsell });
+      setUpsellConfig(nextUpsell);
+      setUpsellFeedback({
+        type: "success",
+        message: "تم حفظ إعدادات العرض الإضافي بعد الشراء بنجاح.",
+      });
+      await fetchSettings();
+    } catch (err: unknown) {
+      setUpsellFeedback({
+        type: "error",
+        message: err instanceof Error ? err.message : "فشل حفظ إعدادات العرض الإضافي.",
       });
     } finally {
       setWaUpsellSaving(false);
@@ -845,7 +823,11 @@ export function SettingsIntegrations() {
 
       await callSettingsApi({ action: "save", telegram: payload });
       setTgBotToken("");
-      setTgFeedback({ type: "success", message: "تم حفظ إعدادات تيليجرام بنجاح وتحديث معرّف القناة." });
+      setTgVerifiedReadyToSave(false);
+      setTgFeedback({
+        type: "success",
+        message: "تم حفظ وتثبيت إعدادات بوت تيليجرام ORVA Store ومعرّف القناة بنجاح.",
+      });
       await fetchSettings();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "تعذر حفظ إعدادات تيليجرام.";
@@ -859,12 +841,20 @@ export function SettingsIntegrations() {
     setTgTesting(true);
     setTgFeedback(null);
     try {
-      const res = await callSettingsApi({ action: "test", integration: "telegram" });
+      const res = await callSettingsApi({
+        action: "test",
+        integration: "telegram",
+        ...(tgBotToken.trim() ? { token: tgBotToken.trim() } : {}),
+        ...(tgChatId.trim() ? { chatId: tgChatId.trim() } : {}),
+      });
       const test = res.testResult;
       if (test.authenticated) {
+        setTgVerifiedReadyToSave(true);
         setTgFeedback({
           type: "success",
-          message: `تم التحقق بنجاح من البوت @${test.botUsername || "ORVA Bot"} (${test.botName || "Bot"}). لم يتم إرسال أي رسالة في القناة.`,
+          message:
+            test.message ||
+            `تم التحقق بنجاح من بوت ORVA Store @${test.botUsername || "OrvaStoreAlertsBot"} (${test.botName || "ORVA Store"}). يمكنك الآن إرسال إشعار تجريبي أو الضغط على حفظ لتثبيت المتغيرات.`,
         });
       } else {
         setTgFeedback({
@@ -872,12 +862,51 @@ export function SettingsIntegrations() {
           message: test.message || "فشلت المصادقة مع Telegram Bot API. تأكد من صحة الرمز.",
         });
       }
-      await fetchSettings();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "فشل فحص اتصال Telegram.";
       setTgFeedback({ type: "error", message: msg });
     } finally {
       setTgTesting(false);
+    }
+  };
+
+  const handleSendTestTelegramAlert = async () => {
+    setTgSendingTestAlert(true);
+    setTgFeedback(null);
+    try {
+      const res = await orvaFetch("/api/admin-settings/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+        },
+        body: JSON.stringify({
+          action: "test_telegram",
+          ...(tgBotToken.trim() ? { token: tgBotToken.trim() } : {}),
+          chatId: tgChatId.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (typeof data?.alertPreview === "string" && data.alertPreview.trim()) {
+        setTgAlertPreview(data.alertPreview);
+      }
+      if (!res.ok || !data?.success) {
+        setTgFeedback({
+          type: "error",
+          message: data?.message || data?.error || `فشل إرسال الإشعار التجريبي (HTTP ${res.status}).`,
+        });
+        return;
+      }
+      setTgVerifiedReadyToSave(true);
+      setTgFeedback({
+        type: "success",
+        message: `${data.message || "تم إرسال الإشعار التجريبي بنجاح."} — راجع المعاينة أدناه ثم اضغط «حفظ إعدادات تيليجرام بعد الفحص» لتثبيت المتغيرات.`,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "تعذر إرسال الإشعار التجريبي إلى تيليجرام.";
+      setTgFeedback({ type: "error", message: msg });
+    } finally {
+      setTgSendingTestAlert(false);
     }
   };
 
@@ -887,6 +916,7 @@ export function SettingsIntegrations() {
     try {
       await callSettingsApi({ action: "delete", integration: "telegram", field: "botToken" });
       setTgBotToken("");
+      setTgVerifiedReadyToSave(false);
       setTgFeedback({ type: "info", message: "تم مسح رمز Telegram Bot Token بنجاح." });
       await fetchSettings();
     } catch (err: unknown) {
@@ -904,7 +934,7 @@ export function SettingsIntegrations() {
         "Content-Type": "application/json",
         "X-Requested-With": "XMLHttpRequest",
       };
-      const res = await orvaFetch("/api/integrations/meta-capi?limit=20", {
+      const res = await orvaFetch("/api/integrations/meta-capi?limit=100&balanced=1&perEventLimit=35", {
         method: "GET",
         headers,
       });
@@ -926,10 +956,10 @@ export function SettingsIntegrations() {
   }, []);
 
   React.useEffect(() => {
-    if (activeHub === "gateways" && activeGateway === "analytics") {
+    if (mode === "gateways" && activeGateway === "meta") {
       void fetchMetaOutbox();
     }
-  }, [activeHub, activeGateway, fetchMetaOutbox]);
+  }, [mode, activeGateway, fetchMetaOutbox]);
 
   // ── Meta Pixel Handlers ─────────────────────────────────────────────────────
   const handleSaveMeta = async () => {
@@ -953,7 +983,10 @@ export function SettingsIntegrations() {
       const payload: Record<string, unknown> = {
         enabled: metaEnabled,
         capiEnabled: metaCapiEnabled,
+        orderDeliveredEnabled: metaOrderDeliveredEnabled,
         pixelId: metaPixelId.trim(),
+        metaAppId: metaAppId.trim(),
+        metaAdAccountId: metaAdAccountId.trim(),
         testEventCode: metaTestEventCode.trim(),
         usdToDzdRate: parsedRate,
         scope: metaScope,
@@ -962,13 +995,25 @@ export function SettingsIntegrations() {
       if (metaCapiToken.trim()) {
         payload.capiToken = metaCapiToken.trim();
       }
+      if (metaAppSecret.trim()) {
+        payload.metaAppSecret = metaAppSecret.trim();
+      }
+      if (metaAdsToken.trim()) {
+        payload.metaAdsAccessToken = metaAdsToken.trim();
+      }
 
       const saveRes = await callSettingsApi({ action: "save", metaPixel: payload });
       if (saveRes?.success === false) {
         throw new Error(saveRes.message || "تعذر حفظ إعدادات Meta Pixel.");
       }
       setMetaCapiToken("");
-      setMetaFeedback({ type: "success", message: "تم حفظ إعدادات Meta Pixel & CAPI وتحديث النطاق بنجاح." });
+      setMetaAppSecret("");
+      setMetaAdsToken("");
+      setMetaVerifiedReadyToSave(false);
+      setMetaFeedback({
+        type: "success",
+        message: "تم حفظ وتثبيت إعدادات Meta Pixel & CAPI لمتجر ORVA Store بنجاح.",
+      });
       await fetchSettings();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "تعذر حفظ إعدادات Meta Pixel.";
@@ -999,12 +1044,14 @@ export function SettingsIntegrations() {
     setMetaFeedback(null);
     setMetaTestDiagnostic(null);
     try {
+      const parsedUsdRate = Number(metaUsdToDzdRate);
       const res = await callSettingsApi({
         action: "test",
         integration: "metaPixel",
         pixelId: metaPixelId.trim() || undefined,
         ...(metaCapiToken.trim() ? { capiToken: metaCapiToken.trim() } : {}),
         testEventCode: metaTestEventCode.trim(),
+        usdToDzdRate: Number.isFinite(parsedUsdRate) && parsedUsdRate > 0 ? parsedUsdRate : 245,
       });
       const test = res.testResult;
       setMetaTestDiagnostic({
@@ -1013,19 +1060,23 @@ export function SettingsIntegrations() {
         eventsReceived: test.eventsReceived,
         fbtraceId: test.fbtraceId,
         testEventCode: test.testEventCode,
+        usdToDzdRate: test.usdToDzdRate,
+        sampleOrderDzd: test.sampleOrderDzd,
+        sampleOrderUsd: test.sampleOrderUsd,
       });
+      setMetaVerifiedReadyToSave(true);
       if (test.success) {
         setMetaFeedback({
           type: "success",
-          message: test.message || `تم إرسال حدث الاختبار بنجاح إلى Meta (${test.pixelId || metaPixelId}).`,
+          message: `${test.message || `تم إرسال حدث الاختبار بنجاح إلى Meta (${test.pixelId || metaPixelId}).`} — المتغيرات جاهزة الآن؛ اضغط «حفظ إعدادات Meta بعد الفحص» لتثبيتها دون فقدان أي تعديل.`,
         });
       } else {
         setMetaFeedback({
           type: "error",
-          message: test.message || "فشل اختبار Meta CAPI. تحقق من Pixel ID ورمز الوصول.",
+          message: test.message || "فشل اختبار Meta CAPI. يمكنك تعديل المتغيرات وإعادة الفحص أو حفظها الآن.",
         });
       }
-      await fetchSettings();
+      void fetchMetaOutbox();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "فشل فحص تكوين Meta Pixel.";
       setMetaFeedback({ type: "error", message: msg });
@@ -1112,6 +1163,83 @@ export function SettingsIntegrations() {
       setMetaFeedback({ type: "error", message: msg });
     } finally {
       setMetaSaving(false);
+    }
+  };
+
+  const handleConnectMetaAdsOAuth = async () => {
+    setAdsOAuthBusy(true);
+    setMetaFeedback(null);
+    try {
+      const res = await orvaFetch("/api/integrations/meta-oauth/connect", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+        },
+        body: JSON.stringify({ action: "start", target: "ads" }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        success?: boolean;
+        authorizeUrl?: string;
+        error?: string;
+      } | null;
+      if (!res.ok || !data?.success || !data.authorizeUrl) {
+        throw new Error(data?.error ?? "تعذر بدء ربط حساب إعلانات Meta.");
+      }
+      window.location.assign(data.authorizeUrl);
+    } catch (err: unknown) {
+      setMetaFeedback({
+        type: "error",
+        message: err instanceof Error ? err.message : "تعذر بدء ربط حساب إعلانات Meta.",
+      });
+    } finally {
+      setAdsOAuthBusy(false);
+    }
+  };
+
+  const handleDisconnectMetaAds = async () => {
+    const confirmed = await confirmAction({
+      title: "إزالة حساب إعلانات Meta المربوط؟",
+      description:
+        "سيتم حذف رمز قراءة الإعلانات (ads_read) ومعرّف الحساب الإعلاني من هذا المتجر وسحب صلاحية التطبيق عند Meta دون التأثير على Pixel أو CAPI.",
+      confirmLabel: "إزالة الحساب",
+      destructive: true,
+    });
+    if (!confirmed) return;
+
+    setAdsOAuthBusy(true);
+    setMetaFeedback(null);
+    try {
+      const res = await orvaFetch("/api/integrations/meta-oauth/connect", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+        },
+        body: JSON.stringify({ action: "disconnect", target: "ads" }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        success?: boolean;
+        message?: string;
+        error?: string;
+      } | null;
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error ?? "تعذر إزالة حساب إعلانات Meta.");
+      }
+      setMetaAdAccountId("");
+      setMetaAdsToken("");
+      setMetaFeedback({
+        type: "success",
+        message: data.message ?? "تم فصل وإزالة حساب إعلانات Meta بنجاح.",
+      });
+      await fetchSettings();
+    } catch (err: unknown) {
+      setMetaFeedback({
+        type: "error",
+        message: err instanceof Error ? err.message : "تعذر إزالة حساب إعلانات Meta.",
+      });
+    } finally {
+      setAdsOAuthBusy(false);
     }
   };
 
@@ -1300,9 +1428,6 @@ export function SettingsIntegrations() {
     }
   };
 
-  const effectivePreviewModel =
-    geminiModel && geminiModel !== "auto" ? geminiModel : geminiResolvedModel || "gemini-flash-lite-latest";
-
   const handleCopyReport = () => {
     if (!geminiTestReport) return;
     if (typeof navigator !== "undefined" && navigator.clipboard) {
@@ -1319,1536 +1444,672 @@ export function SettingsIntegrations() {
   const isTikTokPixelConfigured = Boolean(serverSettings?.tiktokPixel?.isConfigured);
   const isGeminiConfigured = Boolean(serverSettings?.geminiAi?.isConfigured || geminiApiKey.trim());
   const isDeliveryReady = Boolean(isRedexConfigured || serverSettings?.ecotrack?.isConfigured);
-  const isAdsReady = Boolean(
-    isMetaConfigured || isTikTokPixelConfigured || tiktokStatusSummary.badgeStatus === "connected",
-  );
-  const isMessagingReady = Boolean(isTgConfigured || whatsappConfig.enabled);
+  const isWhatsappCloudReady = Boolean(whatsappConfig.cloudApiEnabled && whatsappConfig.hasCloudAccessToken);
   const isAppsReady = Boolean(
     appsConfig.outgoingWebhookEnabled || appsConfig.catalogFeedEnabled || appsConfig.googleSheetsSyncEnabled,
   );
 
+  const isMetaActive = isMetaConfigured && (metaEnabled || metaCapiEnabled);
+  const isTikTokActive = isTikTokPixelConfigured || tiktokStatusSummary.badgeStatus === "connected";
+
+  let waHealthState: "connected" | "warning" | "not_configured" = "not_configured";
+  let waStatusLabel = "غير مهيأ";
+  if (isWhatsappCloudReady) {
+    waHealthState = "connected";
+    waStatusLabel = "Cloud API نشط";
+  } else if (whatsappConfig.enabled) {
+    waHealthState = "warning";
+    waStatusLabel = "wa.me مجاني";
+  }
+
+  let tgHealthState: "connected" | "paused" | "not_configured" = "not_configured";
+  if (isTgConfigured) {
+    tgHealthState = tgEnabled ? "connected" : "paused";
+  }
+
+  let metaHealthState: "connected" | "paused" | "not_configured" = "not_configured";
+  if (isMetaActive) {
+    metaHealthState = "connected";
+  } else if (isMetaConfigured) {
+    metaHealthState = "paused";
+  }
+
+  let ttHealthState: "connected" | "paused" | "not_configured" = "not_configured";
+  if (isTikTokActive) {
+    ttHealthState = "connected";
+  } else if (isTikTokPixelConfigured) {
+    ttHealthState = "paused";
+  }
+
+  let aiHealthState: "connected" | "paused" | "not_configured" = "not_configured";
+  if (isGeminiConfigured) {
+    aiHealthState = geminiEnabled ? "connected" : "paused";
+  }
+
   const gatewayCards: GatewayCardItem[] = [
     {
+      id: "whatsapp",
+      title: "بوابة واتساب والأتمتة",
+      subtitle: "ربط 1-Click عبر Meta OAuth، روابط wa.me المجانية، وقوالب تأكيد الطلب والمتابعة.",
+      metaLabel: isWhatsappCloudReady ? "Cloud API + wa.me" : "wa.me المجاني",
+      icon: MessageSquare,
+      tone: "success",
+      state: waHealthState,
+      statusLabel: waStatusLabel,
+    },
+    {
+      id: "telegram",
+      title: "بوت إشعارات تيليجرام",
+      subtitle: "تنبيهات الطلبيات الفورية، معاينة رسالة الإدارة، وفحص اتصال البوت المباشر (getMe).",
+      metaLabel: isTgConfigured ? "ORVA Store Bot" : "غير مضبوط",
+      icon: Webhook,
+      tone: "info",
+      state: tgHealthState,
+    },
+    {
+      id: "meta",
+      title: "ميتا بيكسل + CAPI",
+      subtitle: "تتبع المتصفح في <head>، خادم Conversions API، ربط Ads API، وسجل التسليم.",
+      metaLabel: metaPixelId.trim() ? `Pixel #${metaPixelId.trim().slice(-4)}` : "Meta Ads & CAPI",
+      icon: BarChart3,
+      tone: "info",
+      state: metaHealthState,
+    },
+    {
+      id: "tiktok",
+      title: "تيك توك بيكسل + Leads",
+      subtitle: "حقن TikTok Pixel في المتجر وربط Events API v1.3 مع مزامنة طلبات TikTok.",
+      metaLabel: ttPixelId.trim() ? `TT #${ttPixelId.trim().slice(-4)}` : "Events API v1.3",
+      icon: Tag,
+      tone: "neutral",
+      state: ttHealthState,
+    },
+    {
       id: "delivery",
-      title: "بوابة الشحن والتوصيل",
-      subtitle: "ربط Yalidine وZR Express وRedex وإدارة التوجيه لـ 69 ولاية.",
-      metaLabel: "69 ولاية",
+      title: "شركات التوصيل والربط",
+      subtitle: "تهيئة RedEx / EcoTrack وربط الحسابات اللوجستية لمزامنة الشحن والتسليم.",
+      metaLabel: "RedEx • EcoTrack",
       icon: Truck,
       tone: "primary",
       state: isDeliveryReady ? "connected" : "not_configured",
     },
     {
-      id: "analytics",
-      title: "بوابة الإعلانات والبكسل",
-      subtitle: "Meta Pixel وConversions API وبكسل TikTok وتتبع الأحداث.",
-      metaLabel: hasMetaCapi ? "CAPI + TikTok" : "التتبع والتحويلات",
-      icon: BarChart3,
-      tone: "info",
-      state: isAdsReady ? "connected" : "not_configured",
-    },
-    {
-      id: "notifications",
-      title: "بوابة التواصل والفريق",
-      subtitle: "تنبيهات بوت تيليجرام الفورية، أتمتة واتساب، وعروض ما بعد الطلب.",
-      metaLabel: "تيليجرام + واتساب",
-      icon: MessageSquare,
-      tone: "success",
-      state: isMessagingReady ? "connected" : "not_configured",
-    },
-    {
-      id: "gemini",
-      title: "بوابة الذكاء الاصطناعي",
-      subtitle: `وكيل ${geminiName || "أورفا"} للتقارير واستوديو توليد صور المنتجات.`,
-      metaLabel: geminiModel === "auto" ? "توجيه تلقائي" : geminiModel,
+      id: "ai",
+      title: "الذكاء الاصطناعي واستوديو الصور",
+      subtitle: "محرك Orva Agent AI (Gemini) ومزودو توليد وتحرير صور المنتجات.",
+      metaLabel: geminiModel || "auto",
       icon: Bot,
-      tone: "warning",
-      state: isGeminiConfigured ? (geminiEnabled ? "connected" : "paused") : "not_configured",
+      tone: "success",
+      state: aiHealthState,
     },
     {
       id: "apps",
-      title: "بوابة التطبيقات والربط",
-      subtitle: "تصدير XML Feed، روابط Webhooks المحمية، وجداول Google Sheets.",
-      metaLabel: "XML & Webhooks",
-      icon: Webhook,
-      tone: "primary",
+      title: "التطبيقات، Webhooks والأمان",
+      subtitle: "الويب هوك الصادر، تواقيع HMAC، ملفات الكتالوج، ومزامنة Google Sheets.",
+      metaLabel: isAppsReady ? "Webhooks نشطة" : "Webhooks & Feeds",
+      icon: Cable,
+      tone: "warning",
       state: isAppsReady ? "connected" : "not_configured",
     },
   ];
 
-  const connectedGatewaysCount = gatewayCards.filter((g) => g.state === "connected").length;
+  const handleOpenGateway = (nextGateway: GatewayId | null) => {
+    setActiveGateway(nextGateway);
+    const nextParams = new URLSearchParams();
+    if (nextGateway) nextParams.set("gw", nextGateway);
+    const qs = nextParams.toString();
+    router.replace(qs ? `/dashboard/gateways?${qs}` : "/dashboard/gateways", { scroll: false });
+  };
 
-  return (
-    <div className="space-y-5" dir="rtl">
-      {/* المنطقة الحارة: التنقل بين المحاور الثلاثة الموحدة + زر التحديث */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SegmentedControl<SettingsHubId>
-          kind="tabs"
-          variant="tray"
-          size="md"
-          value={activeHub}
-          onChange={(nextHub) => {
-            setActiveHub(nextHub);
-            if (nextHub !== "gateways") {
-              setActiveGateway(null);
+  const metaGatewayNode = (
+    <MetaGatewayPanel
+      enabled={metaEnabled}
+      onEnabledChange={setMetaEnabled}
+      capiEnabled={metaCapiEnabled}
+      onCapiEnabledChange={setMetaCapiEnabled}
+      orderDeliveredEnabled={metaOrderDeliveredEnabled}
+      onOrderDeliveredEnabledChange={setMetaOrderDeliveredEnabled}
+      pixelId={metaPixelId}
+      onPixelIdChange={setMetaPixelId}
+      capiToken={metaCapiToken}
+      onCapiTokenChange={setMetaCapiToken}
+      showToken={showMetaToken}
+      onToggleShowToken={() => setShowMetaToken((prev) => !prev)}
+      hasSavedToken={hasMetaCapi}
+      tokenMask={serverSettings?.metaPixel?.capiTokenMask}
+      isPixelConfigured={isMetaConfigured}
+      testEventCode={metaTestEventCode}
+      onTestEventCodeChange={setMetaTestEventCode}
+      usdToDzdRate={metaUsdToDzdRate}
+      onUsdToDzdRateChange={setMetaUsdToDzdRate}
+      scope={metaScope}
+      onScopeChange={setMetaScope}
+      pages={metaPages}
+      onPagesChange={setMetaPages}
+      pageOptions={STOREFRONT_PAGE_OPTIONS}
+      saving={metaSaving}
+      testing={metaTesting}
+      feedback={metaFeedback}
+      testDiagnostic={metaTestDiagnostic}
+      outboxEvents={metaOutboxEvents}
+      inspectorDiag={metaInspectorDiag}
+      outboxLoading={metaOutboxLoading}
+      outboxBusyId={metaOutboxBusyId}
+      outboxFeedback={metaOutboxFeedback}
+      onSave={() => void handleSaveMeta()}
+      onTest={() => void handleTestMeta()}
+      onClearPixelId={() => void handleClearMetaPixelId()}
+      onClearToken={() => void handleClearMetaToken()}
+      onRefreshOutbox={() => void fetchMetaOutbox()}
+      onFlushOutbox={() => void handleFlushMetaOutbox()}
+      onRetryOutboxEvent={(id) => void handleRetryMetaOutboxEvent(id)}
+      metaAppId={metaAppId}
+      onMetaAppIdChange={setMetaAppId}
+      metaAppSecret={metaAppSecret}
+      onMetaAppSecretChange={setMetaAppSecret}
+      hasSavedAppSecret={Boolean(serverSettings?.metaPixel?.hasMetaAppSecret)}
+      appSecretMask={serverSettings?.metaPixel?.metaAppSecretMask}
+      metaAdAccountId={metaAdAccountId}
+      onMetaAdAccountIdChange={setMetaAdAccountId}
+      metaAdsToken={metaAdsToken}
+      onMetaAdsTokenChange={setMetaAdsToken}
+      hasSavedAdsToken={Boolean(serverSettings?.metaPixel?.hasMetaAdsToken)}
+      adsTokenMask={serverSettings?.metaPixel?.metaAdsTokenMask}
+      connectedAdsAccountName={serverSettings?.metaPixel?.connectedAdsAccountName}
+      adsConnectedVia={serverSettings?.metaPixel?.adsConnectedVia}
+      onConnectAdsOAuth={handleConnectMetaAdsOAuth}
+      onDisconnectAds={handleDisconnectMetaAds}
+      adsOAuthBusy={adsOAuthBusy}
+    />
+  );
+
+  const tiktokGatewayNode = (
+    <TikTokGatewayPanel
+      enabled={ttPixelEnabled}
+      onEnabledChange={setTtPixelEnabled}
+      pixelId={ttPixelId}
+      onPixelIdChange={setTtPixelId}
+      eventsApiToken={ttEventsApiToken}
+      onEventsApiTokenChange={setTtEventsApiToken}
+      hasEventsApiToken={Boolean(serverSettings?.tiktokPixel?.hasEventsApiToken)}
+      eventsApiTokenMask={serverSettings?.tiktokPixel?.eventsApiTokenMask}
+      isConfigured={isTikTokPixelConfigured}
+      scope={ttPixelScope}
+      onScopeChange={setTtPixelScope}
+      pages={ttPixelPages}
+      onPagesChange={setTtPixelPages}
+      pageOptions={STOREFRONT_PAGE_OPTIONS}
+      saving={ttPixelSaving}
+      testing={ttPixelTesting}
+      feedback={ttPixelFeedback}
+      onSave={() => void handleSaveTikTokPixel()}
+      onTest={() => void handleTestTikTokPixel()}
+      onClearPixelId={() => void handleClearTikTokPixelId()}
+      callbackParams={searchParams}
+      onStatusChange={setTiktokStatusSummary}
+    />
+  );
+
+  const telegramGatewayNode = (
+    <TelegramGatewayPanel
+      enabled={tgEnabled}
+      onEnabledChange={setTgEnabled}
+      botToken={tgBotToken}
+      onBotTokenChange={setTgBotToken}
+      chatId={tgChatId}
+      onChatIdChange={setTgChatId}
+      hasSavedBotToken={Boolean(serverSettings?.telegram?.hasBotToken)}
+      botTokenMask={serverSettings?.telegram?.botTokenMask}
+      isConfigured={isTgConfigured}
+      status={serverSettings?.telegram?.status}
+      saving={tgSaving}
+      testing={tgTesting}
+      sendingTestAlert={tgSendingTestAlert}
+      verifiedReadyToSave={tgVerifiedReadyToSave}
+      alertPreview={tgAlertPreview}
+      feedback={tgFeedback}
+      onSave={() => void handleSaveTelegram()}
+      onTest={() => void handleTestTelegram()}
+      onSendTestAlert={() => void handleSendTestTelegramAlert()}
+      onClear={() => void handleClearTelegram()}
+    />
+  );
+
+  const whatsappGatewayNode = (
+    <WhatsAppGatewayPanel
+      whatsapp={whatsappConfig}
+      saving={waUpsellSaving}
+      feedback={waUpsellFeedback}
+      onSave={handleSaveWhatsappOnly}
+      onClearCloudToken={handleClearWaCloudToken}
+      onRefreshSettings={fetchSettings}
+    />
+  );
+
+  const deliveryGatewayNode = <MultiCourierManagerCard />;
+
+  const storeGeneralNode = (
+    <Card>
+      <CardHeader className="items-center text-center">
+        <CardTitle className="flex items-center justify-center gap-2 font-bold text-base">
+          <Globe className="size-4 text-primary" />
+          هوية المتجر والإعدادات العامة
+        </CardTitle>
+        <CardDescription className="text-xs">الاسم التجاري، الشعار، ولغة الواجهة.</CardDescription>
+      </CardHeader>
+      <CardContent className="mx-auto flex w-full max-w-3xl flex-col gap-5 text-xs">
+        <div className="mx-auto flex w-full max-w-xl flex-col items-center gap-3 rounded-xl border bg-card p-4 text-center">
+          <Label htmlFor="store-brand-name" className="font-semibold text-muted-foreground">
+            اسم المتجر
+          </Label>
+          <Input
+            id="store-brand-name"
+            value={brandName}
+            onChange={(e) => setBrandName(e.target.value)}
+            className="h-8 font-bold text-sm"
+          />
+          <div className="grid w-full gap-2 sm:grid-cols-2">
+            <Select
+              items={STORE_LANGUAGE_OPTIONS}
+              value={storeLanguage}
+              onValueChange={(value) => {
+                if (value) setStoreLanguage(value as "ar" | "fr" | "en");
+              }}
+            >
+              <SelectTrigger aria-label="لغة المتجر" size="sm" className="w-full text-xs">
+                <SelectValue placeholder="لغة المتجر" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {STORE_LANGUAGE_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value} className="text-xs">
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            <Select
+              items={STORE_LANGUAGE_MODE_OPTIONS}
+              value={languageMode}
+              onValueChange={(value) => {
+                if (value) setLanguageMode(value as "fixed" | "device");
+              }}
+            >
+              <SelectTrigger aria-label="وضع لغة المتجر" size="sm" className="w-full text-xs">
+                <SelectValue placeholder="وضع لغة المتجر" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {STORE_LANGUAGE_MODE_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value} className="text-xs">
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            className="h-8 text-xs"
+            onClick={() =>
+              void callSettingsApi({
+                action: "save",
+                store: { brandName: brandName.trim() || "ORVA Store", language: storeLanguage, languageMode },
+              }).then(() => fetchSettings())
             }
-          }}
-          aria-label="أقسام الإعدادات الرئيسية"
-          options={[
-            {
-              value: "general",
-              label: "عام المتجر",
-              icon: <Globe className="size-3.5" />,
-            },
-            {
-              value: "spree",
-              label: "قالب سبري",
-              icon: <Palette className="size-3.5" />,
-              badge: themeTemplate === "storefront_spree" ? "نشط" : undefined,
-            },
-            {
-              value: "gateways",
-              label: "البوابات",
-              icon: <Cable className="size-3.5" />,
-              count: `${connectedGatewaysCount}/${gatewayCards.length}`,
-            },
-          ]}
-        />
+          >
+            حفظ الاسم واللغة
+          </Button>
+        </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={fetchSettings}
-          disabled={loading}
-          className="h-8 shrink-0 gap-1.5 text-xs"
-        >
-          <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
-          <span>تحديث الحالة</span>
-        </Button>
-      </div>
+        <div className="mx-auto flex w-full max-w-xl flex-col items-center gap-3 rounded-xl border bg-card p-4 text-center">
+          <div className="flex items-center justify-center gap-2 font-semibold text-foreground">
+            <ImageIcon className="size-4 text-primary" />
+            <span>شعار المتجر</span>
+            {storeLogoSaving && <Loader2 className="size-3.5 animate-spin text-primary" />}
+          </div>
 
-      {/* ── 1. عام المتجر ──────────────────────────────────────────────────── */}
-      {activeHub === "general" ? (
-        <div className="flex flex-col gap-4">
-          <Card>
-            <CardHeader className="items-center text-center">
-              <CardTitle className="flex items-center justify-center gap-2 font-bold text-base">
-                <Globe className="size-4 text-primary" />
-                هوية المتجر والإعدادات العامة
-              </CardTitle>
-              <CardDescription className="text-xs">الاسم التجاري، الشعار، ولغة الواجهة.</CardDescription>
-            </CardHeader>
-            <CardContent className="mx-auto flex w-full max-w-3xl flex-col gap-5 text-xs">
-              <div className="mx-auto flex w-full max-w-xl flex-col items-center gap-3 rounded-xl border bg-card p-4 text-center">
-                <Label htmlFor="store-brand-name" className="font-semibold text-muted-foreground">
-                  اسم المتجر
-                </Label>
+          {logoFeedback && (
+            <Alert variant={logoFeedback.type === "error" ? "destructive" : "default"} className="py-2 text-xs">
+              <AlertDescription>{logoFeedback.message}</AlertDescription>
+            </Alert>
+          )}
+
+          <div className="flex w-full flex-col items-center gap-3 pt-1">
+            <div className="flex h-16 w-36 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-background p-2 shadow-xs">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={storeLogoUrl} alt="شعار المتجر" className="h-full w-full object-contain" />
+            </div>
+            <div className="flex w-full flex-col items-center gap-2">
+              <div className="flex w-full items-center gap-2">
                 <Input
-                  id="store-brand-name"
-                  value={brandName}
-                  onChange={(e) => setBrandName(e.target.value)}
-                  className="h-8 font-bold text-sm"
+                  type="text"
+                  value={storeLogoUrl}
+                  onChange={(e) => setStoreLogoUrl(e.target.value)}
+                  placeholder="مسار الشعار: /images/orva-logo.png أو رابط كامل"
+                  className="h-8 font-mono text-xs"
+                  dir="ltr"
                 />
-                <div className="grid w-full gap-2 sm:grid-cols-2">
-                  <select
-                    aria-label="لغة المتجر"
-                    value={storeLanguage}
-                    onChange={(e) => setStoreLanguage(e.target.value as "ar" | "fr" | "en")}
-                    className="h-8 rounded-md border bg-background px-2 text-xs"
-                  >
-                    <option value="ar">العربية</option>
-                    <option value="fr">Français</option>
-                    <option value="en">English</option>
-                  </select>
-                  <select
-                    aria-label="وضع لغة المتجر"
-                    value={languageMode}
-                    onChange={(e) => setLanguageMode(e.target.value as "fixed" | "device")}
-                    className="h-8 rounded-md border bg-background px-2 text-xs"
-                  >
-                    <option value="fixed">الإبقاء على لغة المتجر</option>
-                    <option value="device">حسب لغة جهاز الزبون</option>
-                  </select>
-                </div>
                 <Button
                   type="button"
                   size="sm"
-                  className="h-8 text-xs"
-                  onClick={() =>
-                    void callSettingsApi({
-                      action: "save",
-                      store: { brandName: brandName.trim() || "ORVA Store", language: storeLanguage, languageMode },
-                    }).then(() => fetchSettings())
-                  }
+                  variant="outline"
+                  onClick={() => handleSaveLogo()}
+                  disabled={storeLogoSaving || logoUploading}
+                  className="h-8 shrink-0 text-xs"
                 >
-                  حفظ الاسم واللغة
+                  حفظ
                 </Button>
               </div>
-
-              <div className="mx-auto flex w-full max-w-xl flex-col items-center gap-3 rounded-xl border bg-card p-4 text-center">
-                <div className="flex items-center justify-center gap-2 font-semibold text-foreground">
-                  <ImageIcon className="size-4 text-primary" />
-                  <span>شعار المتجر</span>
-                  {storeLogoSaving && <Loader2 className="size-3.5 animate-spin text-primary" />}
+              <div className="flex w-full flex-col items-center gap-2">
+                <div className="w-full">
+                  <FileDropzone
+                    target="logo"
+                    folder="branding"
+                    multiple={false}
+                    density="compact"
+                    accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                    idleTitle="اسحب الشعار وأفلته هنا، أو اضغط للاختيار"
+                    idleHint="PNG, JPG, WebP — يُحفظ في media.orva-store.com/branding/"
+                    prepareFile={prepareLogoFile}
+                    onBusyChange={setLogoUploading}
+                    onUploaded={(result) => {
+                      if (result.url) setStoreLogoUrl(result.url);
+                      setLogoFeedback({
+                        type: "success",
+                        message: "تم رفع الشعار إلى media.orva-store.com/branding/ وتطبيقه بنجاح.",
+                      });
+                      void fetchSettings();
+                    }}
+                    onRemoved={() => {
+                      setLogoFeedback(null);
+                    }}
+                  />
                 </div>
-
-                {logoFeedback && (
-                  <Alert variant={logoFeedback.type === "error" ? "destructive" : "default"} className="py-2 text-xs">
-                    <AlertDescription>{logoFeedback.message}</AlertDescription>
-                  </Alert>
-                )}
-
-                <div className="flex w-full flex-col items-center gap-3 pt-1">
-                  <div className="flex h-16 w-36 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-background p-2 shadow-xs">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={storeLogoUrl} alt="شعار المتجر" className="h-full w-full object-contain" />
-                  </div>
-                  <div className="flex w-full flex-col items-center gap-2">
-                    <div className="flex w-full items-center gap-2">
-                      <Input
-                        type="text"
-                        value={storeLogoUrl}
-                        onChange={(e) => setStoreLogoUrl(e.target.value)}
-                        placeholder="مسار الشعار: /images/orva-logo.png أو رابط كامل"
-                        className="h-8 font-mono text-xs"
-                        dir="ltr"
-                      />
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleSaveLogo()}
-                        disabled={storeLogoSaving || logoUploading}
-                        className="h-8 shrink-0 text-xs"
-                      >
-                        حفظ
-                      </Button>
-                    </div>
-                    <div className="flex w-full flex-col items-center gap-2">
-                      <div className="w-full">
-                        <FileDropzone
-                          target="logo"
-                          folder="branding"
-                          multiple={false}
-                          density="compact"
-                          accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
-                          idleTitle="اسحب الشعار وأفلته هنا، أو اضغط للاختيار"
-                          idleHint="PNG, JPG, WebP — يُحفظ في media.orva-store.com/branding/"
-                          prepareFile={prepareLogoFile}
-                          onBusyChange={setLogoUploading}
-                          onUploaded={(result) => {
-                            if (result.url) setStoreLogoUrl(result.url);
-                            setLogoFeedback({
-                              type: "success",
-                              message: "تم رفع الشعار إلى media.orva-store.com/branding/ وتطبيقه بنجاح.",
-                            });
-                            void fetchSettings();
-                          }}
-                          onRemoved={() => {
-                            setLogoFeedback(null);
-                          }}
-                        />
-                      </div>
-                      <div className="flex flex-wrap items-center justify-center gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setLogoPickerOpen(true)}
-                          disabled={storeLogoSaving || logoUploading}
-                          className="h-7 gap-1.5 text-xs"
-                        >
-                          <ImageIcon className="size-3" />
-                          <span>من مكتبة الوسائط</span>
-                        </Button>
-                        <a href="/dashboard/media" className="text-xs text-primary hover:underline">
-                          مكتبة الوسائط ←
-                        </a>
-                      </div>
-                    </div>
-                    <MediaPickerDialog
-                      open={logoPickerOpen}
-                      onOpenChange={setLogoPickerOpen}
-                      multiple={false}
-                      defaultFolder="branding"
-                      onSelect={(urls) => {
-                        if (urls[0]) void handleSaveLogo(urls[0]);
-                      }}
-                    />
-                  </div>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setLogoPickerOpen(true)}
+                    disabled={storeLogoSaving || logoUploading}
+                    className="h-7 gap-1.5 text-xs"
+                  >
+                    <ImageIcon className="size-3" />
+                    <span>من مكتبة الوسائط</span>
+                  </Button>
+                  <a href="/dashboard/media" className="text-primary text-xs hover:underline">
+                    مكتبة الوسائط ←
+                  </a>
                 </div>
               </div>
-            </CardContent>
-          </Card>
+              <MediaPickerDialog
+                open={logoPickerOpen}
+                onOpenChange={setLogoPickerOpen}
+                multiple={false}
+                defaultFolder="branding"
+                onSelect={(urls) => {
+                  if (urls[0]) void handleSaveLogo(urls[0]);
+                }}
+              />
+            </div>
+          </div>
         </div>
-      ) : null}
+      </CardContent>
+    </Card>
+  );
 
-      {/* ── 2. قالب سبري (Spree) ──────────────────────────────────────────── */}
-      {activeHub === "spree" ? (
-        <div className="space-y-4">
-          <ThemeFormCustomizerCard
-            themeTemplate={themeTemplate}
-            spreeTheme={spreeTheme}
-            saving={themeSaving}
-            feedback={themeFeedback}
-            onSave={handleSaveThemeConfig}
-          />
+  const storeThemeNode = (
+    <ThemeFormCustomizerCard
+      themeTemplate={themeTemplate}
+      spreeTheme={spreeTheme}
+      saving={themeSaving}
+      feedback={themeFeedback}
+      onSave={handleSaveThemeConfig}
+    />
+  );
+
+  const aiGatewayNode = (
+    <AiGatewayPanel
+      enabled={geminiEnabled}
+      onEnabledChange={setGeminiEnabled}
+      name={geminiName}
+      onNameChange={setGeminiName}
+      projectName={geminiProjectName}
+      onProjectNameChange={setGeminiProjectName}
+      projectNumber={geminiProjectNumber}
+      onProjectNumberChange={setGeminiProjectNumber}
+      model={geminiModel}
+      onModelChange={setGeminiModel}
+      resolvedModel={geminiResolvedModel}
+      apiKey={geminiApiKey}
+      onApiKeyChange={setGeminiApiKey}
+      apiKeyMask={serverSettings?.geminiAi?.apiKeyMask}
+      isConfigured={isGeminiConfigured}
+      saving={geminiSaving}
+      testing={geminiTesting}
+      feedback={geminiFeedback}
+      testReport={geminiTestReport}
+      testSnapshot={geminiTestSnapshot}
+      copiedReport={copiedReport}
+      onSave={() => void handleSaveGeminiAi()}
+      onTest={() => void handleTestGeminiAiReport()}
+      onClearKey={() => void handleClearGeminiKey()}
+      onCopyReport={handleCopyReport}
+      imageStudioConfig={imageStudioConfig}
+      imageStudioSaving={imageStudioSaving}
+      imageStudioFeedback={imageStudioFeedback}
+      onSaveImageStudio={handleSaveImageStudioConfig}
+      onClearImageStudioSecret={handleClearImageStudioSecret}
+    />
+  );
+
+  const appsGatewayNode = (
+    <AppsExtensionsHub
+      config={appsConfig}
+      saving={appsSaving}
+      testingWebhook={appsWebhookTesting}
+      feedback={appsFeedback}
+      onSave={handleSaveAppsExtensions}
+      onTestWebhook={handleTestAppsWebhook}
+      onClearWebhookSecret={handleClearAppsWebhookSecret}
+      showProtectionCard={false}
+    />
+  );
+
+  const renderGatewayBody = (id: GatewayId): React.ReactNode => {
+    switch (id) {
+      case "whatsapp":
+        return whatsappGatewayNode;
+      case "telegram":
+        return telegramGatewayNode;
+      case "meta":
+        return metaGatewayNode;
+      case "tiktok":
+        return tiktokGatewayNode;
+      case "delivery":
+        return deliveryGatewayNode;
+      case "ai":
+        return aiGatewayNode;
+      case "apps":
+        return appsGatewayNode;
+      default:
+        return metaGatewayNode;
+    }
+  };
+
+  if (mode === "gateways") {
+    return (
+      <div className="space-y-4" dir="rtl">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-muted-foreground text-xs">
+            مساحة موحّدة لكل بوابات الربط الخارجية — WhatsApp، Telegram، Meta، TikTok، شركات التوصيل، والذكاء الاصطناعي.
+          </div>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={fetchSettings} disabled={loading}>
+              <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
+              <span>تحديث الحالة</span>
+            </Button>
+            <Button
+              nativeButton={false}
+              render={<Link href="/dashboard/settings" />}
+              variant="ghost"
+              size="sm"
+              className="text-xs"
+            >
+              ← إعدادات المتجر والمظهر
+            </Button>
+          </div>
         </div>
-      ) : null}
 
-      {/* ── 3. مركز البوابات ──────────────────────────────────────────────── */}
-      {activeHub === "gateways" ? (
         <GatewaysMatrixHub
           gateways={gatewayCards}
           activeGateway={activeGateway}
-          onOpenGateway={setActiveGateway}
-          renderGatewayBody={(gwId) => {
-            if (gwId === "gemini") {
-              return (
-                <div className="space-y-4">
-                  <Card className="border-emerald-500/30 shadow-xs">
-                    <CardHeader className="pb-3">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="space-y-1">
-                          <CardTitle className="flex items-center gap-2 font-bold text-base">
-                            <Bot className="size-4 text-emerald-600" />
-                            <span>إعدادات الذكاء الاصطناعي — {geminiName || "Orva Agent AI"}</span>
-                          </CardTitle>
-                          <CardDescription className="text-xs">
-                            إدارة محرك الذكاء الاصطناعي المرتبط بنافذة المحادثة الذكية مع توجيه تلقائي لأسرع نموذج متاح
-                            وتوقف آمن عند الانقطاع.
-                          </CardDescription>
-                        </div>
-                      </div>
-                    </CardHeader>
-
-                    <CardContent className="space-y-4 text-xs">
-                      {geminiFeedback && (
-                        <Alert variant={geminiFeedback.type === "error" ? "destructive" : "default"} className="py-2.5">
-                          {geminiFeedback.type === "error" ? (
-                            <AlertCircle className="size-4" />
-                          ) : (
-                            <CheckCircle2 className="size-4" />
-                          )}
-                          <AlertTitle className="font-bold text-xs">
-                            {geminiFeedback.type === "error" ? "تنبيه" : "نتيجة العملية"}
-                          </AlertTitle>
-                          <AlertDescription className="mt-0.5 text-xs">{geminiFeedback.message}</AlertDescription>
-                        </Alert>
-                      )}
-
-                      <div className="flex items-center justify-between rounded-xl border bg-muted/20 p-3.5">
-                        <div className="space-y-0.5">
-                          <Label htmlFor="gemini-tab-toggle" className="cursor-pointer font-bold text-xs">
-                            تفعيل وكيل الذكاء الاصطناعي ({geminiName || "Orva Agent AI"}) في لوحة التحكم
-                          </Label>
-                          <div className="text-[11px] text-muted-foreground">
-                            إظهار بطاقة المحادثة الذكية العائمة وتمكين الاستعلام المباشر عن الطلبيات والتقارير عبر
-                            Google Gemini API.
-                          </div>
-                        </div>
-                        <Switch id="gemini-tab-toggle" checked={geminiEnabled} onCheckedChange={setGeminiEnabled} />
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-                        <div className="space-y-1.5">
-                          <Label htmlFor="gemini-tab-name" className="font-semibold text-xs">
-                            اسم الوكيل (Name):
-                          </Label>
-                          <Input
-                            id="gemini-tab-name"
-                            type="text"
-                            value={geminiName}
-                            onChange={(e) => setGeminiName(e.target.value)}
-                            placeholder="Orva Agent AI"
-                            className="font-medium text-xs"
-                            dir="ltr"
-                          />
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <Label htmlFor="gemini-tab-project-name" className="font-semibold text-xs">
-                            اسم المشروع (Project Name):
-                          </Label>
-                          <Input
-                            id="gemini-tab-project-name"
-                            type="text"
-                            value={geminiProjectName}
-                            onChange={(e) => setGeminiProjectName(e.target.value)}
-                            placeholder="projects/347934146406"
-                            className="font-mono text-xs"
-                            dir="ltr"
-                          />
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <Label htmlFor="gemini-tab-project-number" className="font-semibold text-xs">
-                            رقم المشروع (Project Number):
-                          </Label>
-                          <Input
-                            id="gemini-tab-project-number"
-                            type="text"
-                            value={geminiProjectNumber}
-                            onChange={(e) => setGeminiProjectNumber(e.target.value)}
-                            placeholder="347934146406"
-                            className="font-mono text-xs"
-                            dir="ltr"
-                          />
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <Label htmlFor="gemini-tab-model" className="font-semibold text-xs">
-                            نموذج Gemini المعتمد (Model):
-                          </Label>
-                          <select
-                            id="gemini-tab-model"
-                            value={geminiModel}
-                            onChange={(e) => setGeminiModel(e.target.value)}
-                            className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 font-mono text-xs shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                            dir="ltr"
-                          >
-                            <option value="auto">auto (الاختيار التلقائي الذكي لأسرع نموذج شغال — موصى به)</option>
-                            <option value="gemini-flash-lite-latest">gemini-flash-lite-latest (Fast Live ~1.2s)</option>
-                            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Live ~3.2s)</option>
-                            <option value="gemini-3.5-flash">gemini-3.5-flash (Live ~7.4s)</option>
-                            <option value="gemini-3.8-flash">gemini-3.8-flash</option>
-                            <option value="gemini-3.1-pro-preview">gemini-3.1-pro-preview</option>
-                          </select>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <Label htmlFor="gemini-tab-api-key" className="font-semibold text-xs">
-                              مفتاح Gemini API Key (X-goog-api-key):
-                            </Label>
-                            {isGeminiConfigured && (
-                              <Badge variant="outline" className="border-emerald-300 text-[10px] text-emerald-600">
-                                🔒 محفوظ ومحمي على الخادم
-                              </Badge>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <Input
-                              id="gemini-tab-api-key"
-                              type={showGeminiKey ? "text" : "password"}
-                              value={geminiApiKey}
-                              onChange={(e) => setGeminiApiKey(e.target.value)}
-                              placeholder={
-                                isGeminiConfigured
-                                  ? `${serverSettings?.geminiAi?.apiKeyMask || "••••••••••••••••••••"} (محفوظ على الخادم — اتركه فارغاً للإبقاء عليه)`
-                                  : "أدخل مفتاح Gemini API (مثال: AQ.Ab8RN6...)"
-                              }
-                              className="flex-1 font-mono text-xs"
-                              dir="ltr"
-                            />
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="icon"
-                              onClick={() => setShowGeminiKey((prev) => !prev)}
-                              title={showGeminiKey ? "إخفاء المفتاح" : "إظهار المفتاح"}
-                            >
-                              {showGeminiKey ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-                            </Button>
-                          </div>
-                          <div className="text-[11px] text-muted-foreground">
-                            يُرسل المفتاح من الخادم فقط ويُحفظ بشكل آمن في قاعدة البيانات.
-                          </div>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <Label className="font-semibold text-xs">نقطة النهاية النشطة (Active Gemini Endpoint):</Label>
-                          <Input
-                            type="text"
-                            readOnly
-                            value={`https://generativelanguage.googleapis.com/v1beta/models/${effectivePreviewModel}:generateContent`}
-                            className="bg-muted/40 font-mono text-[11px] text-muted-foreground"
-                            dir="ltr"
-                          />
-                          <div className="text-[11px] text-muted-foreground">
-                            {geminiModel === "auto"
-                              ? "الوضع التلقائي يجرب أسرع نموذج عامل ويتخطى أي نموذج متعطل تلقائياً."
-                              : "بوابة الوكيل الداخلية في المتجر: POST /api/ai-agent"}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Live Test Snapshot & Full Report Display */}
-                      {(geminiTestSnapshot || geminiTestReport) && (
-                        <div
-                          className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4"
-                          dir="rtl"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-1.5 font-bold text-emerald-700 text-xs dark:text-emerald-300">
-                              <Zap className="size-4" />
-                              <span>نتيجة الاختبار المباشر: التقارير الأخيرة لعدد الطلبيات والتقرير العام للمتجر</span>
-                              {geminiResolvedModel && (
-                                <Badge variant="outline" className="border-emerald-500/40 font-mono text-[10px]">
-                                  {geminiResolvedModel}
-                                  {geminiTestSnapshot?.latencyMs ? ` • ${geminiTestSnapshot.latencyMs}ms` : ""}
-                                </Badge>
-                              )}
-                            </div>
-                            {geminiTestReport && (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={handleCopyReport}
-                                className="h-7 gap-1 text-[11px]"
-                              >
-                                {copiedReport ? (
-                                  <Check className="size-3 text-emerald-600" />
-                                ) : (
-                                  <Copy className="size-3" />
-                                )}
-                                <span>{copiedReport ? "تم نسخ التقرير" : "نسخ التقرير"}</span>
-                              </Button>
-                            )}
-                          </div>
-
-                          {geminiTestSnapshot && (
-                            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-6">
-                              <div className="rounded-lg border bg-background/80 p-2.5">
-                                <div className="text-[10px] text-muted-foreground">إجمالي الطلبيات</div>
-                                <div className="font-extrabold font-mono text-sm">{geminiTestSnapshot.totalOrders}</div>
-                              </div>
-                              <div className="rounded-lg border bg-background/80 p-2.5">
-                                <div className="text-[10px] text-muted-foreground">مسلّمة (Delivered)</div>
-                                <div className="font-extrabold font-mono text-emerald-600 text-sm">
-                                  {geminiTestSnapshot.statusCounts.delivered}
-                                </div>
-                              </div>
-                              <div className="rounded-lg border bg-background/80 p-2.5">
-                                <div className="text-[10px] text-muted-foreground">قيد الانتظار / مؤكدة</div>
-                                <div className="font-extrabold font-mono text-amber-600 text-sm">
-                                  {geminiTestSnapshot.statusCounts.pending + geminiTestSnapshot.statusCounts.confirmed}
-                                </div>
-                              </div>
-                              <div className="rounded-lg border bg-background/80 p-2.5">
-                                <div className="text-xs text-muted-foreground">مشحونة</div>
-                                <div className="font-extrabold font-mono text-info-foreground dark:text-info text-sm">
-                                  {geminiTestSnapshot.statusCounts.shipped}
-                                </div>
-                              </div>
-                              <div className="rounded-lg border bg-background/80 p-2.5">
-                                <div className="text-[10px] text-muted-foreground">المبيعات المحصّلة</div>
-                                <div className="font-extrabold font-mono text-emerald-600 text-sm">
-                                  {geminiTestSnapshot.deliveredRevenueDzd.toLocaleString("fr-DZ")} د.ج
-                                </div>
-                              </div>
-                              <div className="rounded-lg border bg-background/80 p-2.5">
-                                <div className="text-[10px] text-muted-foreground">شحنات Redex</div>
-                                <div className="font-extrabold font-mono text-sm">
-                                  {geminiTestSnapshot.redexTrackedCount}
-                                </div>
-                              </div>
-                            </div>
-                          )}
-
-                          {geminiTestReport && (
-                            <div className="whitespace-pre-wrap rounded-lg border bg-background/90 p-3.5 font-sans text-foreground text-xs leading-relaxed">
-                              {geminiTestReport}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </CardContent>
-
-                    <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={handleSaveGeminiAi}
-                          disabled={geminiSaving}
-                          className="h-8 gap-1.5 bg-emerald-600 text-white text-xs hover:bg-emerald-700"
-                        >
-                          {geminiSaving ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
-                          <span>حفظ إعدادات Orva Agent AI</span>
-                        </Button>
-
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={handleTestGeminiAiReport}
-                          disabled={geminiTesting || (!isGeminiConfigured && !geminiApiKey.trim())}
-                          className="h-8 gap-1.5 border-emerald-500/40 text-emerald-700 text-xs hover:bg-emerald-500/10 dark:text-emerald-300"
-                        >
-                          {geminiTesting ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
-                          <span>اختبار التقارير الأخيرة لعدد الطلبيات والتقارير العامة للمتجر</span>
-                        </Button>
-                      </div>
-
-                      {isGeminiConfigured && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={handleClearGeminiKey}
-                          disabled={geminiSaving}
-                          className="h-8 gap-1.5 text-destructive text-xs hover:bg-destructive/10 hover:text-destructive"
-                        >
-                          <Trash2 className="size-3.5" />
-                          <span>مسح مفتاح API</span>
-                        </Button>
-                      )}
-                    </CardFooter>
-                  </Card>
-
-                  <ImageStudioProviderCard
-                    value={imageStudioConfig}
-                    saving={imageStudioSaving}
-                    feedback={imageStudioFeedback}
-                    onSave={handleSaveImageStudioConfig}
-                    onClearSecret={handleClearImageStudioSecret}
-                  />
-                </div>
-              );
-            }
-
-            if (gwId === "analytics") {
-              return (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                    {/* First-Party Analytics */}
-                    <Card className="min-w-0 md:col-span-1">
-                      <CardHeader className="pb-3">
-                        <CardTitle className="flex items-center gap-2 font-bold text-sm">
-                          <BarChart3 className="size-4 text-primary" />
-                          التحليلات الداخلية
-                        </CardTitle>
-                        <CardDescription className="text-xs">نظام القياس الداخلي الخصوصي 100%.</CardDescription>
-                      </CardHeader>
-                      <CardContent className="space-y-2 text-muted-foreground text-xs">
-                        <div>• قياس الجلسات وحركات التصفح</div>
-                        <div>• رصد معاينة المنتجات</div>
-                        <div>• رصد إرسال الطلبات وإتمام الشراء</div>
-                        <div>• التوزيع الجغرافي وحساب حصص الولايات (69 ولاية)</div>
-                        <div>• تجميع البيانات وفق روزنامة الجزائر</div>
-                      </CardContent>
-                    </Card>
-
-                    {/* Unified Meta Pixel & CAPI Card */}
-                    <Card className="min-w-0 md:col-span-2">
-                      <CardHeader className="pb-3">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div className="space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <CardTitle className="flex items-center gap-2 font-bold text-base">
-                                <Tag className="size-4 text-blue-600" />
-                                إعدادات تتبع الحملات — Meta Pixel &amp; Conversions API
-                              </CardTitle>
-                              <Badge variant="secondary" className="font-mono text-[11px]">
-                                {serverSettings?.metaPixel?.apiVersion || "v25.0"} Graph API
-                              </Badge>
-                            </div>
-                            <CardDescription className="text-xs">
-                              تتبع دقيق لمبيعات COD: <strong>Lead</strong> عند الطلب + <strong>Purchase</strong> تلقائياً
-                              عند تأكيد الطلب (<code>CONFIRMED</code>) بقيمة <code>subtotal</code> محوّلة إلى{" "}
-                              <code>USD</code> مع إلغاء الازدواجية (Deduplication).
-                            </CardDescription>
-                          </div>
-
-                          <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-medium text-emerald-800 text-xs dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
-                            <ShieldCheck className="size-4 text-emerald-700 dark:text-emerald-400" />
-                            <span>تشفير SHA-256 للمطابقة الصارمة نشط</span>
-                          </div>
-                        </div>
-                      </CardHeader>
-                      <CardContent className="space-y-4 text-xs">
-                        <div role="status" aria-live="polite" className="space-y-2">
-                          {metaFeedback && (
-                            <Alert
-                              variant={metaFeedback.type === "error" ? "destructive" : "default"}
-                              className="py-2.5"
-                            >
-                              {metaFeedback.type === "error" ? (
-                                <AlertCircle className="size-4" />
-                              ) : (
-                                <CheckCircle2 className="size-4" />
-                              )}
-                              <AlertTitle className="font-bold text-xs">
-                                {metaFeedback.type === "error" ? "تنبيه" : "نجاح العملية"}
-                              </AlertTitle>
-                              <AlertDescription className="mt-0.5 space-y-1 text-xs">
-                                <div>{metaFeedback.message}</div>
-                                {metaTestDiagnostic && (
-                                  <div className="flex flex-wrap gap-2 pt-1 font-mono text-[11px]">
-                                    {metaTestDiagnostic.apiVersion && (
-                                      <Badge variant="outline">API: {metaTestDiagnostic.apiVersion}</Badge>
-                                    )}
-                                    {metaTestDiagnostic.httpStatus !== undefined && (
-                                      <Badge variant="outline">HTTP: {metaTestDiagnostic.httpStatus}</Badge>
-                                    )}
-                                    {metaTestDiagnostic.eventsReceived !== undefined && (
-                                      <Badge variant="outline">
-                                        events_received: {metaTestDiagnostic.eventsReceived}
-                                      </Badge>
-                                    )}
-                                    {metaTestDiagnostic.fbtraceId && (
-                                      <Badge variant="outline">fbtrace_id: {metaTestDiagnostic.fbtraceId}</Badge>
-                                    )}
-                                    {metaTestDiagnostic.testEventCode && (
-                                      <Badge variant="outline">
-                                        test_event_code: {metaTestDiagnostic.testEventCode}
-                                      </Badge>
-                                    )}
-                                  </div>
-                                )}
-                              </AlertDescription>
-                            </Alert>
-                          )}
-                        </div>
-
-                        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                          <div className="flex items-center justify-between rounded-xl border bg-muted/20 p-3">
-                            <div className="space-y-0.5">
-                              <Label htmlFor="meta-toggle" className="cursor-pointer font-bold text-xs">
-                                حقن كود المتصفح (Browser Pixel Injection)
-                              </Label>
-                              <div className="text-[11px] text-muted-foreground">
-                                تفعيل إطلاق أحداث PageView و ViewContent و InitiateCheckout و Lead من المتصفح.
-                              </div>
-                            </div>
-                            <Switch id="meta-toggle" checked={metaEnabled} onCheckedChange={setMetaEnabled} />
-                          </div>
-
-                          <div className="flex items-center justify-between rounded-xl border bg-muted/20 p-3">
-                            <div className="space-y-0.5">
-                              <Label htmlFor="meta-capi-toggle" className="cursor-pointer font-bold text-xs">
-                                خادم التحويلات (Server CAPI Events)
-                              </Label>
-                              <div className="text-[11px] text-muted-foreground">
-                                Lead عند الطلب + Purchase تلقائياً عند تأكيد الطلب (CONFIRMED) بقيمة subtotal محوّلة إلى
-                                USD.
-                              </div>
-                            </div>
-                            <Switch
-                              id="meta-capi-toggle"
-                              checked={metaCapiEnabled}
-                              onCheckedChange={setMetaCapiEnabled}
-                            />
-                          </div>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <Label htmlFor="meta-pixel-id" className="font-semibold text-xs">
-                            معرّف بيكسل فيسبوك (Meta Pixel ID):
-                          </Label>
-                          <Input
-                            id="meta-pixel-id"
-                            type="text"
-                            placeholder="مثال: 2340414976777036 (12 إلى 20 رقماً)"
-                            value={metaPixelId}
-                            onChange={(e) => setMetaPixelId(e.target.value)}
-                            aria-describedby="meta-pixel-id-help"
-                            className="font-mono text-xs focus-visible:ring-2 focus-visible:ring-ring"
-                            dir="ltr"
-                          />
-                          <div id="meta-pixel-id-help" className="text-[11px] text-muted-foreground">
-                            المعرّف العام الظاهر للمتصفح ولوحة Meta Events Manager.
-                          </div>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <Label htmlFor="meta-capi-token" className="font-semibold text-xs">
-                              رمز وصول Conversions API (CAPI Access Token):
-                            </Label>
-                            {hasMetaCapi && (
-                              <Badge
-                                variant="outline"
-                                className="border-emerald-400 bg-emerald-50 font-mono text-[11px] text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
-                              >
-                                🔒 محفوظ ومشفّر ({serverSettings?.metaPixel?.capiTokenMask || "••••••••"})
-                              </Badge>
-                            )}
-                          </div>
-                          <div className="relative">
-                            <Input
-                              id="meta-capi-token"
-                              type={showMetaToken ? "text" : "password"}
-                              autoComplete="off"
-                              placeholder={
-                                hasMetaCapi
-                                  ? `${serverSettings?.metaPixel?.capiTokenMask || "••••••••"} (محفوظ ومشفّر — اتركه فارغاً للإبقاء عليه)`
-                                  : "أدخل EAAB... الخاص بـ Meta Conversions API"
-                              }
-                              value={metaCapiToken}
-                              onChange={(e) => setMetaCapiToken(e.target.value)}
-                              aria-describedby="meta-capi-token-help"
-                              className="pr-20 font-mono text-xs focus-visible:ring-2 focus-visible:ring-ring"
-                              dir="ltr"
-                            />
-                            <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-1">
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-sm"
-                                className="size-7 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                                onClick={() => setShowMetaToken(!showMetaToken)}
-                                aria-label={showMetaToken ? "إخفاء رمز CAPI" : "إظهار رمز CAPI"}
-                                aria-pressed={showMetaToken}
-                                title={showMetaToken ? "إخفاء الرمز" : "إظهار الرمز"}
-                              >
-                                {showMetaToken ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-                              </Button>
-                              <Key className="pointer-events-none size-3.5 text-muted-foreground" aria-hidden="true" />
-                            </div>
-                          </div>
-                          <div id="meta-capi-token-help" className="text-[11px] text-muted-foreground">
-                            يُشفّر بـ AES-256-GCM على الخادم ولا يُعاد إرساله للمتصفح إطلاقاً.
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                          <div className="space-y-1.5">
-                            <Label htmlFor="meta-test-event-code" className="font-semibold text-xs">
-                              رمز اختبار الأحداث (Test Event Code — اختياري):
-                            </Label>
-                            <Input
-                              id="meta-test-event-code"
-                              type="text"
-                              placeholder="مثال: TEST12345"
-                              value={metaTestEventCode}
-                              onChange={(e) => setMetaTestEventCode(e.target.value)}
-                              aria-describedby="meta-test-event-code-help"
-                              className="font-mono text-xs focus-visible:ring-2 focus-visible:ring-ring"
-                              dir="ltr"
-                            />
-                            <div id="meta-test-event-code-help" className="text-[11px] text-muted-foreground">
-                              لفحص وصول الأحداث في تبويب Test Events بلوحة Meta دون التأثير على بيانات المبيعات
-                              الحقيقية.
-                            </div>
-                          </div>
-
-                          <div className="space-y-1.5">
-                            <Label htmlFor="meta-usd-rate" className="font-semibold text-xs">
-                              سعر صرف الدولار (DZD / USD):
-                            </Label>
-                            <Input
-                              id="meta-usd-rate"
-                              type="number"
-                              min="1"
-                              step="0.5"
-                              placeholder="245"
-                              value={metaUsdToDzdRate}
-                              onChange={(e) => setMetaUsdToDzdRate(e.target.value)}
-                              aria-describedby="meta-usd-rate-help"
-                              className="font-mono text-xs focus-visible:ring-2 focus-visible:ring-ring"
-                              dir="ltr"
-                            />
-                            <div id="meta-usd-rate-help" className="text-[11px] text-muted-foreground">
-                              يُستخدم لتحويل قيمة subtotal الصافية من الدينار الجزائري (DZD) إلى الدولار (USD) في أحداث
-                              Lead و Purchase.
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="space-y-3 rounded-xl border bg-muted/30 p-3 text-[11px]">
-                          <div className="font-semibold text-foreground">نطاق تطبيق كود التتبع (Pixel Scope)</div>
-                          <div className="flex flex-col gap-2">
-                            <label className="flex cursor-pointer items-center gap-2">
-                              <input
-                                type="radio"
-                                name="meta-scope"
-                                checked={metaScope === "all"}
-                                onChange={() => setMetaScope("all")}
-                              />
-                              <span>كل صفحات المتجر المعرّفة (Storewide)</span>
-                            </label>
-                            <label className="flex cursor-pointer items-center gap-2">
-                              <input
-                                type="radio"
-                                name="meta-scope"
-                                checked={metaScope === "selected"}
-                                onChange={() => setMetaScope("selected")}
-                              />
-                              <span>صفحات محددة فقط (Selective Execution)</span>
-                            </label>
-                          </div>
-                          {metaScope === "selected" && (
-                            <div className="grid gap-1.5 pt-1 sm:grid-cols-2">
-                              {STOREFRONT_PAGE_OPTIONS.map((opt) => {
-                                const checked = metaPages.includes(opt.path);
-                                return (
-                                  <label
-                                    key={opt.path}
-                                    className="flex cursor-pointer items-center gap-2 rounded-lg border bg-background/60 px-2 py-1.5"
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      checked={checked}
-                                      onChange={() => {
-                                        setMetaPages((prev) =>
-                                          checked ? prev.filter((p) => p !== opt.path) : [...prev, opt.path],
-                                        );
-                                      }}
-                                    />
-                                    <span className="leading-tight">{opt.label}</span>
-                                  </label>
-                                );
-                              })}
-                            </div>
-                          )}
-                          {serverSettings?.metaPixel?.updatedAt && (
-                            <div className="pt-1 text-[11px] text-muted-foreground">
-                              آخر تحديث: {new Date(serverSettings.metaPixel.updatedAt).toLocaleString("ar-DZ")}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Compact Meta CAPI Outbox Inspector & Retry Widget */}
-                        <div className="space-y-3 rounded-xl border bg-muted/20 p-3.5" dir="rtl">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="space-y-0.5">
-                              <h2 className="font-bold text-foreground text-xs">سجل أحداث الخادم (Meta CAPI Outbox)</h2>
-                              <p className="text-[11px] text-muted-foreground">
-                                مراقبة إرسال أحداث Lead و Purchase بدون أي بيانات شخصية (PII).
-                              </p>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={fetchMetaOutbox}
-                                disabled={metaOutboxLoading}
-                                aria-label="تحديث سجل أحداث Meta CAPI"
-                                className="h-8 gap-1.5 text-xs"
-                              >
-                                <RefreshCw className={`size-3.5 ${metaOutboxLoading ? "animate-spin" : ""}`} />
-                                <span>تحديث</span>
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={handleFlushMetaOutbox}
-                                disabled={metaOutboxBusyId === "__flush__"}
-                                aria-label="دفع المعلقة — أحداث Meta CAPI"
-                                className="h-8 gap-1.5 text-xs"
-                              >
-                                {metaOutboxBusyId === "__flush__" ? (
-                                  <Loader2 className="size-3.5 animate-spin" />
-                                ) : (
-                                  <Send className="size-3.5" />
-                                )}
-                                <span>دفع المعلقة</span>
-                              </Button>
-                            </div>
-                          </div>
-
-                          <div role="status" aria-live="polite">
-                            {metaInspectorDiag?.configSummary?.tokenDecryptionHealth &&
-                              metaInspectorDiag.configSummary.tokenDecryptionHealth !== "healthy" &&
-                              metaInspectorDiag.configSummary.tokenDecryptionHealth !== "not_configured" && (
-                                <Alert variant="destructive" className="mb-2 py-2">
-                                  <AlertCircle className="size-4" />
-                                  <AlertTitle className="font-bold text-xs">
-                                    تعذر فك تشفير رمز Meta CAPI ({metaInspectorDiag.configSummary.tokenDecryptionHealth})
-                                  </AlertTitle>
-                                  <AlertDescription className="text-[11px]">
-                                    {metaInspectorDiag.configSummary.tokenDecryptionError ||
-                                      "تحقق من META_TOKEN_ENCRYPTION_KEY في متغيرات الخادم."}
-                                  </AlertDescription>
-                                </Alert>
-                              )}
-                            {metaOutboxFeedback && (
-                              <Alert
-                                variant={metaOutboxFeedback.type === "error" ? "destructive" : "default"}
-                                className="py-2"
-                              >
-                                <AlertDescription className="text-xs">{metaOutboxFeedback.message}</AlertDescription>
-                              </Alert>
-                            )}
-                          </div>
-
-                          {metaInspectorDiag?.configSummary && (
-                            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border bg-background/70 p-2 font-mono text-[10px]">
-                              <Badge variant="outline">
-                                CAPI: {metaInspectorDiag.configSummary.capiEnabled ? "ON" : "OFF"}
-                              </Badge>
-                              <Badge variant="outline">
-                                Source: {metaInspectorDiag.configSummary.tokenSource || "none"}
-                              </Badge>
-                              <Badge
-                                variant={
-                                  metaInspectorDiag.configSummary.tokenDecryptionHealth === "healthy"
-                                    ? "outline"
-                                    : "secondary"
-                                }
-                              >
-                                Decrypt: {metaInspectorDiag.configSummary.tokenDecryptionHealth || "unknown"}
-                              </Badge>
-                              <Badge variant="outline">
-                                TestCode: {metaInspectorDiag.configSummary.testEventCode || "—"}
-                              </Badge>
-                              <Badge variant="outline">
-                                CronKey: {metaInspectorDiag.cronHealth?.cronSecretConfigured ? "SET" : "MISSING"}
-                              </Badge>
-                              {metaInspectorDiag.outboxHealth?.byStatus && (
-                                <Badge variant="outline">
-                                  SENT:{metaInspectorDiag.outboxHealth.byStatus.SENT ?? 0} · PEND:
-                                  {metaInspectorDiag.outboxHealth.byStatus.PENDING ?? 0} · RETRY:
-                                  {metaInspectorDiag.outboxHealth.byStatus.RETRY_SCHEDULED ?? 0} · FAIL:
-                                  {metaInspectorDiag.outboxHealth.byStatus.PERMANENT_FAILED ?? 0}
-                                </Badge>
-                              )}
-                            </div>
-                          )}
-
-                          {metaOutboxEvents.length === 0 ? (
-                            <div className="rounded-lg border bg-background/60 py-3 text-center text-[11px] text-muted-foreground">
-                              لا توجد أحداث مسجلة في صندوق الإرسال بعد.
-                            </div>
-                          ) : (
-                            <div className="overflow-hidden rounded-lg border bg-background">
-                              <Table>
-                                <TableHeader>
-                                  <TableRow>
-                                    <TableHead className="h-8 text-start text-[11px]">الطلب</TableHead>
-                                    <TableHead className="h-8 text-start text-[11px]">الحدث</TableHead>
-                                    <TableHead className="h-8 text-start text-[11px]">الحالة</TableHead>
-                                    <TableHead className="h-8 text-start text-[11px]">HTTP / Trace</TableHead>
-                                    <TableHead className="h-8 text-start text-[11px]">إجراء</TableHead>
-                                  </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                  {metaOutboxEvents.map((ev) => (
-                                    <TableRow key={ev.id} className="text-[11px]">
-                                      <TableCell className="py-2 font-mono">{ev.orderId || "—"}</TableCell>
-                                      <TableCell className="py-2 font-semibold">{ev.eventName}</TableCell>
-                                      <TableCell className="py-2">
-                                        <Badge
-                                          variant={ev.status === "PERMANENT_FAILED" ? "destructive" : "outline"}
-                                          className={
-                                            ev.status === "SENT"
-                                              ? "border-emerald-400 bg-emerald-50 text-[11px] text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
-                                              : "text-[11px]"
-                                          }
-                                        >
-                                          {ev.status} ({ev.attemptCount}/{ev.maxAttempts})
-                                        </Badge>
-                                        {ev.errorMessage && (
-                                          <div
-                                            className="mt-0.5 max-w-[220px] truncate text-[11px] text-destructive"
-                                            title={ev.errorMessage}
-                                          >
-                                            {ev.errorMessage}
-                                          </div>
-                                        )}
-                                      </TableCell>
-                                      <TableCell className="py-2 font-mono">
-                                        <span>{ev.httpStatus ?? "—"}</span>
-                                        {ev.metaFbtraceId && (
-                                          <span
-                                            className="block max-w-[120px] truncate text-muted-foreground"
-                                            title={ev.metaFbtraceId}
-                                          >
-                                            {ev.metaFbtraceId}
-                                          </span>
-                                        )}
-                                      </TableCell>
-                                      <TableCell className="py-2">
-                                        {ev.status !== "SENT" ? (
-                                          <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={metaOutboxBusyId === ev.id}
-                                            onClick={() => handleRetryMetaOutboxEvent(ev.id)}
-                                            aria-label={`إعادة إرسال حدث ${ev.eventName} للطلب ${ev.orderId || ev.eventId}`}
-                                            className="h-7 gap-1 px-2.5 text-[11px]"
-                                          >
-                                            {metaOutboxBusyId === ev.id ? (
-                                              <Loader2 className="size-3 animate-spin" />
-                                            ) : (
-                                              <RotateCcw className="size-3" />
-                                            )}
-                                            <span>إعادة</span>
-                                          </Button>
-                                        ) : (
-                                          <span className="font-semibold text-emerald-800 dark:text-emerald-300">
-                                            مكتمل
-                                          </span>
-                                        )}
-                                      </TableCell>
-                                    </TableRow>
-                                  ))}
-                                </TableBody>
-                              </Table>
-                            </div>
-                          )}
-                        </div>
-                      </CardContent>
-                      <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Button
-                            size="sm"
-                            onClick={handleSaveMeta}
-                            disabled={metaSaving}
-                            className="h-8 gap-1.5 bg-blue-600 text-white text-xs hover:bg-blue-700"
-                          >
-                            {metaSaving ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
-                            <span>حفظ إعدادات Meta</span>
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={handleTestMeta}
-                            disabled={metaTesting || !metaPixelId.trim()}
-                            aria-label="إرسال حدث اختبار (Test Event) إلى Meta"
-                            className="h-8 gap-1.5 text-xs"
-                          >
-                            {metaTesting ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
-                            <span>إرسال حدث اختبار (Test Event)</span>
-                          </Button>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1">
-                          {isMetaConfigured && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={handleClearMetaPixelId}
-                              disabled={metaSaving}
-                              className="h-8 gap-1.5 text-destructive text-xs hover:bg-destructive/10 hover:text-destructive"
-                            >
-                              <Trash2 className="size-3.5" />
-                              <span>إزالة Pixel ID</span>
-                            </Button>
-                          )}
-                          {hasMetaCapi && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={handleClearMetaToken}
-                              disabled={metaSaving}
-                              className="h-8 gap-1.5 text-destructive text-xs hover:bg-destructive/10 hover:text-destructive"
-                            >
-                              <Trash2 className="size-3.5" />
-                              <span>مسح CAPI Token</span>
-                            </Button>
-                          )}
-                        </div>
-                      </CardFooter>
-                    </Card>
-
-                    {/* TikTok Pixel Head & Funnel Events Card */}
-                    <Card className="md:col-span-3">
-                      <CardHeader className="pb-3">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div className="space-y-1">
-                            <CardTitle className="flex items-center gap-2 font-bold text-base">
-                              <Tag className="size-4 text-slate-900 dark:text-slate-100" />
-                              إعدادات TikTok Pixel — التتبع في &lt;head&gt; وأحداث المتجر
-                            </CardTitle>
-                            <CardDescription className="text-xs">
-                              حقن كود TikTok Pixel داخل وسم &lt;head&gt; لجميع صفحات المتجر العامة مع استثناء لوحة
-                              التحكم (/dashboard و /auth) وتفعيل أحداث PageView و ViewContent و InitiateCheckout و
-                              CompletePayment.
-                            </CardDescription>
-                          </div>
-                          <StatusBadge
-                            status={
-                              isTikTokPixelConfigured
-                                ? ttPixelEnabled
-                                  ? "operational"
-                                  : "not_connected"
-                                : "not_configured"
-                            }
-                            label={
-                              isTikTokPixelConfigured
-                                ? ttPixelEnabled
-                                  ? "مفعّل في <head>"
-                                  : "متوقف مؤقتاً"
-                                : "غير مضبوط"
-                            }
-                          />
-                        </div>
-                      </CardHeader>
-                      <CardContent className="space-y-4 text-xs">
-                        {ttPixelFeedback && (
-                          <Alert
-                            variant={ttPixelFeedback.type === "error" ? "destructive" : "default"}
-                            className="py-2.5"
-                          >
-                            {ttPixelFeedback.type === "error" ? (
-                              <AlertCircle className="size-4" />
-                            ) : (
-                              <CheckCircle2 className="size-4" />
-                            )}
-                            <AlertTitle className="font-bold text-xs">
-                              {ttPixelFeedback.type === "error" ? "تنبيه" : "نجاح العملية"}
-                            </AlertTitle>
-                            <AlertDescription className="mt-0.5 text-xs">{ttPixelFeedback.message}</AlertDescription>
-                          </Alert>
-                        )}
-
-                        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                          <div className="flex items-center justify-between rounded-xl border bg-muted/20 p-3">
-                            <div className="space-y-0.5">
-                              <Label htmlFor="tiktok-pixel-toggle" className="cursor-pointer font-bold text-xs">
-                                تفعيل TikTok Pixel في صفحات المتجر
-                              </Label>
-                              <div className="text-[11px] text-muted-foreground">
-                                تشغيل ttq.load و ttq.page في &lt;head&gt; وأحداث الشراء دون التفعيل داخل لوحة الإدارة.
-                              </div>
-                            </div>
-                            <Switch
-                              id="tiktok-pixel-toggle"
-                              checked={ttPixelEnabled}
-                              onCheckedChange={setTtPixelEnabled}
-                            />
-                          </div>
-
-                          <div className="space-y-1.5">
-                            <Label htmlFor="tiktok-pixel-id" className="font-semibold text-xs">
-                              معرّف بيكسل تيك توك (TikTok Pixel ID):
-                            </Label>
-                            <Input
-                              id="tiktok-pixel-id"
-                              type="text"
-                              placeholder="مثال: DC4QJAJC77U6QF2N05JG"
-                              value={ttPixelId}
-                              onChange={(e) => setTtPixelId(e.target.value)}
-                              className="font-mono text-xs"
-                              dir="ltr"
-                            />
-                            <div className="text-[11px] text-muted-foreground">
-                              الافتراضي المفعّل: DC4QJAJC77U6QF2N05JG
-                            </div>
-                          </div>
-
-                          <div className="space-y-1.5">
-                            <Label htmlFor="tiktok-events-api-token" className="font-semibold text-xs">
-                              رمز Events API v1.3 لإرسال التسليم الفعلي (اختياري):
-                            </Label>
-                            <Input
-                              id="tiktok-events-api-token"
-                              type="password"
-                              placeholder={
-                                serverSettings?.tiktokPixel?.hasEventsApiToken
-                                  ? `مخزّن ومشفّر (${serverSettings.tiktokPixel.eventsApiTokenMask || "••••"})`
-                                  : "ألصق TikTok Events API Access Token (اختياري)"
-                              }
-                              value={ttEventsApiToken}
-                              onChange={(e) => setTtEventsApiToken(e.target.value)}
-                              className="font-mono text-xs"
-                              dir="ltr"
-                            />
-                            <div className="text-[11px] text-muted-foreground">
-                              يُستخدم لإرسال حدث OrderDelivered خادميّاً عند استلام الطرد فعلياً، وتُحجب عنه طلبيات السبام
-                              تلقائياً.
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="space-y-3 rounded-xl border bg-muted/30 p-3 text-[11px]">
-                          <div className="font-semibold text-foreground">نطاق تشغيل TikTok Pixel</div>
-                          <div className="flex flex-col gap-2">
-                            <label className="flex cursor-pointer items-center gap-2">
-                              <input
-                                type="radio"
-                                name="tiktok-pixel-scope"
-                                checked={ttPixelScope === "all"}
-                                onChange={() => setTtPixelScope("all")}
-                              />
-                              <span>جميع صفحات المتجر العامة (باستثناء /dashboard و /auth)</span>
-                            </label>
-                            <label className="flex cursor-pointer items-center gap-2">
-                              <input
-                                type="radio"
-                                name="tiktok-pixel-scope"
-                                checked={ttPixelScope === "selected"}
-                                onChange={() => setTtPixelScope("selected")}
-                              />
-                              <span>صفحات محددة فقط من المتجر</span>
-                            </label>
-                          </div>
-                          {ttPixelScope === "selected" && (
-                            <div className="grid gap-1.5 pt-1 sm:grid-cols-2">
-                              {STOREFRONT_PAGE_OPTIONS.map((opt) => {
-                                const checked = ttPixelPages.includes(opt.path);
-                                return (
-                                  <label
-                                    key={`tt-${opt.path}`}
-                                    className="flex cursor-pointer items-center gap-2 rounded-lg border bg-background/60 px-2 py-1.5"
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      checked={checked}
-                                      onChange={() => {
-                                        setTtPixelPages((prev) =>
-                                          checked ? prev.filter((p) => p !== opt.path) : [...prev, opt.path],
-                                        );
-                                      }}
-                                    />
-                                    <span className="leading-tight">{opt.label}</span>
-                                  </label>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      </CardContent>
-                      <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Button
-                            size="sm"
-                            onClick={handleSaveTikTokPixel}
-                            disabled={ttPixelSaving}
-                            className="h-8 gap-1.5 text-xs"
-                          >
-                            {ttPixelSaving ? (
-                              <Loader2 className="size-3.5 animate-spin" />
-                            ) : (
-                              <Save className="size-3.5" />
-                            )}
-                            <span>حفظ TikTok Pixel</span>
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={handleTestTikTokPixel}
-                            disabled={ttPixelTesting || !ttPixelId.trim()}
-                            className="h-8 gap-1.5 text-xs"
-                          >
-                            {ttPixelTesting ? (
-                              <Loader2 className="size-3.5 animate-spin" />
-                            ) : (
-                              <Zap className="size-3.5" />
-                            )}
-                            <span>فحص المعرّف</span>
-                          </Button>
-                        </div>
-                        {isTikTokPixelConfigured && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={handleClearTikTokPixelId}
-                            disabled={ttPixelSaving}
-                            className="h-8 gap-1.5 text-destructive text-xs hover:bg-destructive/10 hover:text-destructive"
-                          >
-                            <Trash2 className="size-3.5" />
-                            <span>إزالة Pixel ID</span>
-                          </Button>
-                        )}
-                      </CardFooter>
-                    </Card>
-                  </div>
-                  <TikTokLeadsIntegrationCard callbackParams={searchParams} onStatusChange={setTiktokStatusSummary} />
-                </div>
-              );
-            }
-
-            if (gwId === "delivery") {
-              return (
-                <div className="space-y-4">
-                  <MultiCourierManagerCard />
-                </div>
-              );
-            }
-
-            if (gwId === "notifications") {
-              return (
-                <div className="space-y-4">
-                  <Card>
-                    <CardHeader className="pb-3">
-                      <div className="flex items-center justify-between">
-                        <CardTitle className="flex items-center gap-2 font-bold text-base">
-                          <Bell className="size-4 text-primary" />
-                          إشعارات تيليجرام اللحظية
-                        </CardTitle>
-                        <StatusBadge
-                          status={serverSettings?.telegram?.status || "not_configured"}
-                          label={isTgConfigured ? "متصل ونشط" : "غير مهيأ"}
-                        />
-                      </div>
-                      <CardDescription className="text-xs">
-                        إرسال تنبيهات فورية مشفرة لإدارة المتجر عند تسجيل طلب جديد مع منع التكرار وحماية بيانات الزبائن.
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-4 text-xs">
-                      {tgFeedback && (
-                        <Alert variant={tgFeedback.type === "error" ? "destructive" : "default"} className="py-2.5">
-                          {tgFeedback.type === "error" ? (
-                            <AlertCircle className="size-4" />
-                          ) : (
-                            <CheckCircle2 className="size-4" />
-                          )}
-                          <AlertTitle className="font-bold text-xs">
-                            {tgFeedback.type === "error" ? "تنبيه" : "نتيجة الإجراء"}
-                          </AlertTitle>
-                          <AlertDescription className="mt-0.5 text-xs">{tgFeedback.message}</AlertDescription>
-                        </Alert>
-                      )}
-
-                      <div className="flex items-center justify-between rounded-xl border bg-muted/20 p-3">
-                        <div className="space-y-0.5">
-                          <Label htmlFor="tg-toggle" className="cursor-pointer font-bold text-xs">
-                            تفعيل إشعارات تيليجرام الفورية
-                          </Label>
-                          <div className="text-[11px] text-muted-foreground">
-                            إرسال التنبيهات الفورية لقناة الإدارة عند تسجيل طلبات جديدة.
-                          </div>
-                        </div>
-                        <Switch id="tg-toggle" checked={tgEnabled} onCheckedChange={setTgEnabled} />
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <Label htmlFor="tg-bot-token" className="font-semibold text-xs">
-                              رمز البوت (Telegram Bot Token):
-                            </Label>
-                            {isTgConfigured && (
-                              <Badge variant="outline" className="border-emerald-300 text-[10px] text-emerald-600">
-                                🔒 محفوظ ومحمي
-                              </Badge>
-                            )}
-                          </div>
-                          <div className="relative">
-                            <Input
-                              id="tg-bot-token"
-                              type="password"
-                              placeholder={
-                                isTgConfigured
-                                  ? `${serverSettings?.telegram?.botTokenMask || "••••••••••••••••••••"} (محفوظ على الخادم — اتركه فارغاً للإبقاء عليه)`
-                                  : "أدخل رمز Telegram Bot Token"
-                              }
-                              value={tgBotToken}
-                              onChange={(e) => setTgBotToken(e.target.value)}
-                              className="pr-8 font-mono text-xs"
-                              dir="ltr"
-                            />
-                            <Key className="pointer-events-none absolute top-2.5 right-2.5 size-3.5 text-muted-foreground" />
-                          </div>
-                          <div className="text-[11px] text-muted-foreground">
-                            رمز البوت الخاص الممنوح من BotFather. يتم تشفيره على الخادم.
-                          </div>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <Label htmlFor="tg-chat-id" className="font-semibold text-xs">
-                            معرّف القناة أو المحادثة (Telegram Chat ID):
-                          </Label>
-                          <Input
-                            id="tg-chat-id"
-                            type="text"
-                            placeholder="مثال: -1003965560132"
-                            value={tgChatId}
-                            onChange={(e) => setTgChatId(e.target.value)}
-                            className="font-mono text-xs"
-                            dir="ltr"
-                          />
-                          <div className="text-[11px] text-muted-foreground">
-                            معرف القناة الإدارية الخاصة باستقبال الطلبيات.
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="space-y-2 rounded-xl border bg-card p-3.5">
-                        <div className="font-bold text-foreground">نموذج محتوى إشعار الطلب الجديد:</div>
-                        <div className="rounded-lg bg-slate-900 p-3 font-mono text-[11px] text-slate-100 leading-relaxed dark:bg-muted dark:text-foreground">
-                          🔔 طلب جديد — ORVA STORE
-                          <br />
-                          ━━━━━━━━━━━━━━
-                          <br />🆔 رقم الطلب: #1025
-                          <br />👤 اسم العميل: أحمد محمد
-                          <br />📞 الهاتف: 0791231316
-                          <br />📍 الولاية: بسكرة
-                          <br />🏠 البلدية: بسكرة
-                          <br />
-                          ━━━━━━━━━━━━━━
-                          <br />🛒 تفاصيل المنتجات:
-                          <br />• Pack 1 Pro 4-in-1
-                          <br />• الكمية: 1<br />• السعر: 4,950 د.ج
-                          <br />
-                          ━━━━━━━━━━━━━━
-                          <br />💰 سعر المنتجات: 4,950 د.ج
-                          <br />🚚 التوصيل: 500 د.ج
-                          <br />💵 الإجمالي: 5,450 د.ج
-                          <br />📅 تاريخ الطلب: 2026/11/04 14:35
-                          <br />📌 الحالة: طلب جديد
-                        </div>
-                      </div>
-
-                      {serverSettings?.telegram?.updatedAt && (
-                        <div className="text-[10px] text-muted-foreground">
-                          آخر تحديث: {new Date(serverSettings.telegram.updatedAt).toLocaleString("ar-DZ")}
-                        </div>
-                      )}
-                    </CardContent>
-                    <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                          size="sm"
-                          onClick={handleSaveTelegram}
-                          disabled={tgSaving}
-                          className="h-8 gap-1.5 bg-blue-600 text-xs hover:bg-blue-700"
-                        >
-                          {tgSaving ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
-                          <span>حفظ إعدادات تيليجرام</span>
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={handleTestTelegram}
-                          disabled={tgTesting}
-                          className="h-8 gap-1.5 text-xs"
-                        >
-                          {tgTesting ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
-                          <span>فحص اتصال البوت (getMe الآمن)</span>
-                        </Button>
-                      </div>
-                      {isTgConfigured && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={handleClearTelegram}
-                          disabled={tgSaving}
-                          className="h-8 gap-1.5 text-destructive text-xs hover:bg-destructive/10 hover:text-destructive"
-                        >
-                          <Trash2 className="size-3.5" />
-                          <span>مسح التوكن</span>
-                        </Button>
-                      )}
-                    </CardFooter>
-                  </Card>
-
-                  <WhatsAppUpsellSettingsCard
-                    whatsapp={whatsappConfig}
-                    upsell={upsellConfig}
-                    saving={waUpsellSaving}
-                    feedback={waUpsellFeedback}
-                    onSave={handleSaveWaUpsell}
-                    onClearCloudToken={handleClearWaCloudToken}
-                  />
-                </div>
-              );
-            }
-
-            return (
-              <div className="space-y-4">
-                <AppsExtensionsHub
-                  config={appsConfig}
-                  saving={appsSaving}
-                  testingWebhook={appsWebhookTesting}
-                  feedback={appsFeedback}
-                  onSave={handleSaveAppsExtensions}
-                  onTestWebhook={handleTestAppsWebhook}
-                  onClearWebhookSecret={handleClearAppsWebhookSecret}
-                />
-              </div>
-            );
-          }}
+          onOpenGateway={handleOpenGateway}
+          renderGatewayBody={renderGatewayBody}
         />
-      ) : null}
-    </div>
+      </div>
+    );
+  }
+
+  const storeTabs: ReadonlyArray<{ id: StoreTabId; label: string }> = [
+    { id: "general", label: "هوية المتجر" },
+    { id: "theme", label: "المظهر وقالب سبري" },
+    { id: "conversion", label: "التحويل والعروض" },
+    { id: "security", label: "البوابات والأمان" },
+  ];
+
+  const handleStoreTabChange = (value: string) => {
+    const nextTab = resolveStoreTabId(value);
+    setActiveStoreTab(nextTab);
+    router.replace(nextTab === "general" ? "/dashboard/settings" : `/dashboard/settings?tab=${nextTab}`, {
+      scroll: false,
+    });
+  };
+
+  return (
+    <Tabs value={activeStoreTab} onValueChange={handleStoreTabChange} className="flex flex-col gap-6" dir="rtl">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+        <nav aria-label="أقسام إعدادات المتجر">
+          <TabsList variant="line" className="flex h-auto flex-row justify-start gap-2 border-0 bg-transparent p-0">
+            {storeTabs.map((tab) => (
+              <TabsTrigger
+                key={tab.id}
+                value={tab.id}
+                className="flex-none justify-start gap-2 rounded-lg border-0 px-3 py-2 font-medium text-muted-foreground text-sm after:hidden data-active:bg-muted/70 data-active:text-foreground"
+              >
+                <span>{tab.label}</span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </nav>
+
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={fetchSettings} disabled={loading}>
+            <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span>تحديث الحالة</span>
+          </Button>
+          <Button
+            nativeButton={false}
+            render={<Link href="/dashboard/gateways" />}
+            variant="outline"
+            size="sm"
+            className="gap-1.5 text-xs"
+          >
+            <Cable className="size-3.5" aria-hidden="true" />
+            <span>بوابات الربط ({gatewayCards.filter((g) => g.state === "connected").length}/7)</span>
+          </Button>
+        </div>
+      </div>
+
+      <div className="min-w-0">
+        <TabsContent value="general" className="mt-0">
+          {storeGeneralNode}
+        </TabsContent>
+
+        <TabsContent value="theme" className="mt-0">
+          {storeThemeNode}
+        </TabsContent>
+
+        <TabsContent value="conversion" className="mt-0 space-y-4">
+          <UpsellSettingsPanel
+            upsell={upsellConfig}
+            saving={waUpsellSaving}
+            feedback={upsellFeedback}
+            onSave={handleSaveUpsellOnly}
+          />
+          <Card className="border-dashed">
+            <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4 text-xs">
+              <div className="space-y-0.5">
+                <div className="font-semibold text-foreground">رسائل التأكيد والواتساب الآلي</div>
+                <div className="text-muted-foreground">
+                  تم فصل إعدادات أتمتة واتساب و Meta Cloud API في مسارها المستقل داخل بوابات الربط لسهولة الإدارة.
+                </div>
+              </div>
+              <Button
+                nativeButton={false}
+                render={<Link href="/dashboard/gateways?gw=whatsapp" />}
+                variant="outline"
+                size="sm"
+                className="gap-1.5 text-xs"
+              >
+                فتح بوابة واتساب ←
+              </Button>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="security" className="mt-0 space-y-4">
+          <StoreProtectionCard
+            config={appsConfig}
+            saving={appsSaving}
+            feedback={appsFeedback}
+            onSave={handleSaveAppsExtensions}
+          />
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 font-bold text-base">
+                <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
+                <span>ملخص حالة البوابات والأمان</span>
+              </CardTitle>
+              <CardDescription className="text-xs">
+                كل بوابات الربط والمفاتيح المشفرة و Webhooks معزولة في صفحة البوابات الموحدة لمنع التشتت وتكرار الحقول.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {gatewayCards.map((gw) => (
+                  <Link
+                    key={gw.id}
+                    href={gatewayHref(gw.id)}
+                    className="flex items-center justify-between rounded-xl border bg-card p-3 transition-colors hover:border-primary/40 hover:bg-muted/30"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="font-bold text-foreground">{gw.title}</div>
+                      <div className="text-[11px] text-muted-foreground">{gw.metaLabel}</div>
+                    </div>
+                    <ReuiBadge
+                      variant={
+                        gw.state === "connected"
+                          ? "success-light"
+                          : gw.state === "not_configured"
+                            ? "outline"
+                            : "warning-light"
+                      }
+                      size="xs"
+                    >
+                      {gw.statusLabel ?? (gw.state === "connected" ? "متصل" : "مراجعة")}
+                    </ReuiBadge>
+                  </Link>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </div>
+    </Tabs>
   );
 }

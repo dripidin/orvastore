@@ -435,6 +435,8 @@ export function WmsWarehouseGrid({
     features: dataGridFeatures,
     columns,
     data: filteredData,
+    autoResetPageIndex: false,
+    autoResetSorting: false,
     initialState: {
       pagination: { pageIndex: 0, pageSize: 10 },
       sorting: [{ id: "daysOfCover", desc: false }],

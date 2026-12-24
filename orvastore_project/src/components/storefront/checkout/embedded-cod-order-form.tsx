@@ -17,8 +17,10 @@ import {
   ALGERIA_69_WILAYAS,
   type CodOrderSubmission,
   calculateDeliveryTariff,
-  isValidAlgerianPhone,
+  inspectAlgerianPhone,
+  normalizeAlgerianPhone,
   setLiveTariffs,
+  toAsciiPhoneDigits,
 } from "@/lib/types/checkout";
 import { useDeliveryOffices } from "@/lib/use-delivery-offices";
 
@@ -41,7 +43,7 @@ import {
   resolveCheckoutMetaIdentifiers,
 } from "@/lib/analytics/attribution-tracker";
 import { readTtpFromCookie, StorefrontBehaviorTracker } from "@/lib/analytics/behavioral-telemetry";
-import { trackMetaInitiateCheckout } from "@/lib/analytics/meta-pixel";
+import { passesInitiateCheckoutHumanGate, trackMetaInitiateCheckout } from "@/lib/analytics/meta-pixel";
 import { trackTikTokInitiateCheckout } from "@/lib/analytics/tiktok-pixel";
 import { CheckoutKeyLifecycle } from "@/lib/idempotency-lifecycle";
 
@@ -60,7 +62,7 @@ async function fetchCommunesForWilaya(code: number): Promise<RawCommune[]> {
   const inflight = wilayaCommunesInflight.get(code);
   if (inflight !== undefined) return inflight;
 
-  const promise = fetch(`/api/delivery-communes?wilaya=${encodeURIComponent(String(code))}`)
+  const promise = fetch(`/api/delivery-communes/?wilaya=${encodeURIComponent(String(code))}`)
     .then((res) => (res.ok ? res.json() : null))
     .then((data: { ok?: boolean; communes?: RawCommune[] } | null) => {
       const list = data?.ok && Array.isArray(data.communes) ? data.communes : [];
@@ -87,7 +89,7 @@ async function loadCoalescedTariffs(): Promise<Record<number, { domicile: number
 
   inflightTariffsPromise = (async () => {
     try {
-      const covRes = await fetch("/api/delivery-coverage");
+      const covRes = await fetch("/api/delivery-coverage/");
       const covData = await covRes.json().catch(() => null);
       if (covRes.ok && covData?.success && Array.isArray(covData.wilayas) && covData.wilayas.length > 0) {
         const feePatch: Record<number, { domicile: number; stopdesk: number }> = {};
@@ -175,6 +177,7 @@ export function EmbeddedCodOrderForm({
     : resolveClassicFormSkin(formCfg.accentColor);
   const showDeliveryChoice = formCfg.showDeliveryChoice !== false;
   const showCustomerAddress = formCfg.showCustomerAddress !== false;
+  const showCustomerEmail = formCfg.showCustomerEmail === true;
   const showPickupOfficeWarning = formCfg.showPickupOfficeWarning !== false;
   const effectiveQuantity = Math.max(1, quantity ?? 1);
   const effectivePackId = lockedPackId ?? packId ?? "PACK1";
@@ -185,6 +188,7 @@ export function EmbeddedCodOrderForm({
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerPhone2, setCustomerPhone2] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
   const [wilayaCode, setWilayaCode] = useState<number>(16); // Default to Wilaya 16 (Alger)
   const [communeName, setCommuneName] = useState<string>("الجزائر الوسطى");
   const [deliveryType, setDeliveryType] = useState<"DOMICILE" | "STOP_DESK">(
@@ -221,6 +225,8 @@ export function EmbeddedCodOrderForm({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const orderSubmittedRef = useRef(false);
+  const submittingLockRef = useRef(false);
+  const [isRedirecting, setIsRedirecting] = useState(false);
 
   // Lazy-loaded Communes per selected Wilaya (with module Map cache)
   const [availableCommunes, setAvailableCommunes] = useState<RawCommune[]>(() => wilayaCommunesCache.get(16) ?? []);
@@ -335,7 +341,7 @@ export function EmbeddedCodOrderForm({
     const timer = window.setTimeout(() => {
       if (orderSubmittedRef.current) return;
       const wilayaRow = ALGERIA_69_WILAYAS.find((w) => w.code === wilayaCode) ?? ALGERIA_69_WILAYAS[15];
-      void fetch("/api/abandoned-orders", {
+      void fetch("/api/abandoned-orders/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
@@ -377,8 +383,16 @@ export function EmbeddedCodOrderForm({
   ]);
 
   const didFireInitiateCheckoutRef = useRef(false);
-  const fireInitiateCheckoutOnce = () => {
+  const fireInitiateCheckoutOnce = (overrideHoneypot?: string) => {
     if (didFireInitiateCheckoutRef.current) return;
+    const snap = getBehaviorTracker().snapshot();
+    const gate = passesInitiateCheckoutHumanGate({
+      honeypot: overrideHoneypot ?? honeypot,
+      keystrokeCount: snap.keystrokeCount,
+      pointerOrScrollCount: snap.pointerOrScrollCount,
+      pageDwellMs: snap.pageDwellMs,
+    });
+    if (!gate.allowed) return;
     didFireInitiateCheckoutRef.current = true;
     trackTikTokInitiateCheckout({
       contentId: effectivePackId,
@@ -389,6 +403,12 @@ export function EmbeddedCodOrderForm({
       contentId: effectivePackId,
       contentName: effectiveProductName,
       valueDzd: effectivePrice,
+      gateSignals: {
+        honeypot: overrideHoneypot ?? honeypot,
+        keystrokeCount: snap.keystrokeCount,
+        pointerOrScrollCount: snap.pointerOrScrollCount,
+        pageDwellMs: snap.pageDwellMs,
+      },
     });
   };
 
@@ -417,6 +437,7 @@ export function EmbeddedCodOrderForm({
   // Form Submit Handler
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (submittingLockRef.current || orderSubmittedRef.current || isPending || isRedirecting) return;
     setErrorMessage(null);
     setFieldErrors({});
 
@@ -432,11 +453,15 @@ export function EmbeddedCodOrderForm({
       errors.customerName = "يرجى كتابة الاسم واللقب بشكل صحيح (حرفين على الأقل).";
     }
 
-    if (!isValidAlgerianPhone(customerPhone)) {
-      errors.customerPhone = "يرجى إدخال رقم هاتف محمول جزائري صحيح (يبدأ بـ 05، 06 أو 07 ويتكون من 10 أرقام).";
+    const primaryPhoneCheck = inspectAlgerianPhone(customerPhone);
+    if (!primaryPhoneCheck.valid) {
+      errors.customerPhone =
+        primaryPhoneCheck.reason === "impossible_repeated_digits"
+          ? "هذا الرقم غير حقيقي (أرقام مكررة). يرجى كتابة رقم هاتفك الفعلي لنتصل بك للتأكيد."
+          : "يرجى إدخال رقم هاتف محمول جزائري صحيح (يبدأ بـ 05، 06 أو 07 ويتكون من 10 أرقام).";
     }
 
-    if (customerPhone2.trim() && !isValidAlgerianPhone(customerPhone2)) {
+    if (customerPhone2.trim() && !inspectAlgerianPhone(customerPhone2).valid) {
       errors.customerPhone2 = "رقم الهاتف الاحتياطي غير صحيح.";
     }
 
@@ -460,7 +485,11 @@ export function EmbeddedCodOrderForm({
     }
 
     const attribution = captureAttributionFromUrl() ?? getStoredAttribution();
-    const { fbclid, fbc, fbp } = resolveCheckoutMetaIdentifiers({ storedAttribution: attribution });
+    const { fbclid, fbc, fbp, visitorId } = resolveCheckoutMetaIdentifiers({ storedAttribution: attribution });
+    const matchedCommuneMeta = availableCommunes.find(
+      (c) => (c.commune_name_ar || c.commune_name_fr) === communeName.trim(),
+    );
+    const trimmedEmail = showCustomerEmail ? customerEmail.trim() || undefined : undefined;
     const ttclid = attribution?.ttclid;
     const ttp = attribution?.ttp ?? readTtpFromCookie();
     const behavioralSignals = getBehaviorTracker().snapshot({ ttclid, ttp });
@@ -472,8 +501,9 @@ export function EmbeddedCodOrderForm({
 
     const submission: CodOrderSubmissionWithTelemetry = {
       customerName: customerName.trim(),
-      customerPhone: customerPhone.trim(),
-      customerPhone2: customerPhone2.trim() || undefined,
+      customerPhone: primaryPhoneCheck.normalized || customerPhone.trim(),
+      customerPhone2: customerPhone2.trim() ? normalizeAlgerianPhone(customerPhone2.trim()) : undefined,
+      customerEmail: trimmedEmail,
       wilayaCode,
       wilayaName: currentWilaya.nameAr,
       communeName: communeName.trim(),
@@ -496,6 +526,7 @@ export function EmbeddedCodOrderForm({
       fbclid,
       fbc,
       fbp,
+      visitorId,
       ttclid,
       ttp,
       behavioralSignals,
@@ -504,11 +535,13 @@ export function EmbeddedCodOrderForm({
       attributionSource: attribution?.attributionSource ?? "direct",
     };
 
+    submittingLockRef.current = true;
     startTransition(async () => {
       try {
         const result = await submitCodOrderAction(submission);
         if (result.success && result.redirectUrl) {
           orderSubmittedRef.current = true;
+          setIsRedirecting(true);
           // Key lifecycle: clear used session key and rotate to a fresh key upon successful completion
           const nextKey = getKeyLifecycle().rotateKeyOnSuccess();
           setFormIdempotencyKey(nextKey);
@@ -525,8 +558,12 @@ export function EmbeddedCodOrderForm({
                   JSON.stringify({
                     customerName: customerName.trim(),
                     customerPhone: customerPhone.trim(),
+                    customerEmail: trimmedEmail,
+                    wilayaCode,
                     wilayaName: currentWilaya.nameAr,
                     communeName: communeName.trim(),
+                    postalCode: matchedCommuneMeta?.postal_code,
+                    visitorId,
                     productName: effectiveProductName,
                   }),
                 );
@@ -548,12 +585,14 @@ export function EmbeddedCodOrderForm({
           }
           router.push(result.redirectUrl);
         } else {
+          submittingLockRef.current = false;
           setErrorMessage(result.error ?? "حدث خطأ أثناء معالجة الطلب، يرجى المحاولة مرة أخرى.");
           if (result.validationErrors) {
             setFieldErrors(result.validationErrors);
           }
         }
       } catch (err: unknown) {
+        submittingLockRef.current = false;
         const message = err instanceof Error ? err.message : undefined;
         setErrorMessage(message ?? "تعذر الاتصال بالخادم، يرجى التأكد من اتصالك بالإنترنت.");
       }
@@ -669,11 +708,25 @@ export function EmbeddedCodOrderForm({
 
         <form
           onSubmit={handleSubmit}
-          onFocusCapture={() => {
-            getBehaviorTracker().recordFocus();
+          onKeyDown={(e) => {
+            if (
+              e.key === "Enter" &&
+              e.target instanceof HTMLElement &&
+              e.target.tagName === "INPUT" &&
+              e.target.getAttribute("type") !== "submit"
+            ) {
+              e.preventDefault();
+            }
+          }}
+          onFocusCapture={() => getBehaviorTracker().recordFocus()}
+          onPointerDownCapture={() => {
+            getBehaviorTracker().recordPointerOrScroll();
             fireInitiateCheckoutOnce();
           }}
-          onKeyDownCapture={() => getBehaviorTracker().recordKeystroke()}
+          onKeyDownCapture={() => {
+            getBehaviorTracker().recordKeystroke();
+            fireInitiateCheckoutOnce();
+          }}
           className="flex flex-col gap-4"
         >
           {/* Anti-spam Honeypot */}
@@ -740,21 +793,49 @@ export function EmbeddedCodOrderForm({
               <input
                 id={`${formId}-phone`}
                 type="tel"
+                inputMode="tel"
                 required
                 autoComplete="tel"
                 dir="ltr"
                 placeholder="05 / 06 / 07 XX XX XX XX"
                 value={customerPhone}
                 aria-invalid={Boolean(fieldErrors.customerPhone)}
-                aria-describedby={fieldErrors.customerPhone ? `${formId}-phone-error` : undefined}
+                aria-describedby={fieldErrors.customerPhone ? `${formId}-phone-error` : `${formId}-phone-hint`}
                 onPaste={() => getBehaviorTracker().recordPaste("phone")}
                 onChange={(e) => {
-                  getBehaviorTracker().recordPhoneValue(e.target.value);
-                  setCustomerPhone(e.target.value);
+                  const nextVal = toAsciiPhoneDigits(e.target.value);
+                  getBehaviorTracker().recordPhoneValue(nextVal);
+                  setCustomerPhone(nextVal);
                   setFieldErrors((prev) => ({ ...prev, customerPhone: "" }));
                 }}
                 className={`${inputClassName} text-right font-mono`}
               />
+              {(() => {
+                const phoneStatus = inspectAlgerianPhone(customerPhone);
+                if (!customerPhone.trim()) return null;
+                if (phoneStatus.valid) {
+                  return (
+                    <p
+                      id={`${formId}-phone-hint`}
+                      className={`text-[11px] font-medium ${monochrome ? contrast.body : "text-emerald-700"}`}
+                    >
+                      رقم صحيح (10 / 10 أرقام ✓)
+                    </p>
+                  );
+                }
+                if (phoneStatus.reason === "impossible_repeated_digits") {
+                  return (
+                    <p id={`${formId}-phone-hint`} className={`text-[11px] font-semibold ${contrast.fieldError}`}>
+                      الرقم يحتوي أرقاماً مكررة غير صحيحة
+                    </p>
+                  );
+                }
+                return (
+                  <p id={`${formId}-phone-hint`} className={`text-[11px] ${contrast.muted}`}>
+                    {phoneStatus.digitCount} / 10 أرقام (يبدأ بـ 05 أو 06 أو 07)
+                  </p>
+                );
+              })()}
               {fieldErrors.customerPhone && (
                 <p id={`${formId}-phone-error`} role="alert" className={`text-xs font-medium ${contrast.fieldError}`}>
                   {fieldErrors.customerPhone}
@@ -792,6 +873,39 @@ export function EmbeddedCodOrderForm({
               )}
             </div>
           </div>
+
+          {/* 2B. Optional Email (hidden by default; toggled via Landing Page Designer) */}
+          {showCustomerEmail ? (
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor={`${formId}-email`}
+                className="text-xs sm:text-sm font-bold flex items-center gap-1.5 text-slate-700"
+              >
+                <span>البريد الإلكتروني (اختياري — لإيصال الطلب)</span>
+              </label>
+              <input
+                id={`${formId}-email`}
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                dir="ltr"
+                placeholder="name@example.com"
+                value={customerEmail}
+                aria-invalid={Boolean(fieldErrors.customerEmail)}
+                aria-describedby={fieldErrors.customerEmail ? `${formId}-email-error` : undefined}
+                onChange={(e) => {
+                  setCustomerEmail(e.target.value);
+                  setFieldErrors((prev) => ({ ...prev, customerEmail: "" }));
+                }}
+                className={`${inputClassName} text-right font-mono`}
+              />
+              {fieldErrors.customerEmail && (
+                <p id={`${formId}-email-error`} role="alert" className={`text-xs font-medium ${contrast.fieldError}`}>
+                  {fieldErrors.customerEmail}
+                </p>
+              )}
+            </div>
+          ) : null}
 
           {/* 3. Cascading Geographic Selectors: 69 Wilayas & Communes */}
           <div className={fieldGridClass}>
@@ -1051,8 +1165,11 @@ export function EmbeddedCodOrderForm({
             </div>
           ) : null}
 
-          {formCfg.showSummaryBox && !suppressPriceSummary && (
-            <div className={`mt-4 flex flex-col gap-3 rounded-2xl p-3.5 sm:p-5 ${contrast.summary}`}>
+          {formCfg.showSummaryBox && !suppressPriceSummary ? (
+            <div
+              data-testid="cod-pre-submit-summary"
+              className={`mt-4 flex flex-col gap-3 rounded-2xl p-3.5 sm:p-5 ${contrast.summary}`}
+            >
               <div className={`flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm ${contrast.body}`}>
                 <span className="min-w-0 break-words">
                   سعر العرض ({effectiveProductName}
@@ -1116,15 +1233,31 @@ export function EmbeddedCodOrderForm({
                 </div>
               </div>
             </div>
+          ) : (
+            <div
+              data-testid="cod-pre-submit-summary"
+              className={`mt-3 flex flex-col gap-1.5 rounded-xl p-3 text-xs ${contrast.summary}`}
+            >
+              <div className={`flex flex-wrap items-center justify-between gap-2 ${contrast.body}`}>
+                <span>
+                  المنتج: {effectivePrice.toLocaleString()} د.ج + التوصيل ({currentWilaya.nameAr} -{" "}
+                  {fulfillmentType === "DOMICILE" ? "منزل" : "مكتب"}):{" "}
+                  {isFreeShipping ? "مجاني (0 د.ج)" : `${shippingFee.toLocaleString()} د.ج`}
+                </span>
+                <span className={`font-mono font-black text-sm ${monochrome ? contrast.title : accent.textAccent}`}>
+                  الإجمالي الصافي: {totalPayable.toLocaleString()} د.ج
+                </span>
+              </div>
+            </div>
           )}
 
           <button
             type="submit"
-            disabled={isPending}
-            aria-busy={isPending}
+            disabled={isPending || isRedirecting}
+            aria-busy={isPending || isRedirecting}
             className={`flex w-full min-w-0 cursor-pointer flex-wrap items-center justify-center gap-2 px-4 py-3.5 text-center font-black text-sm shadow-xl transition-all active:scale-[0.99] disabled:cursor-wait disabled:opacity-75 sm:gap-3 sm:px-6 sm:py-4 sm:text-lg ${fieldRadiusClass} ${contrast.submit} focus-visible:outline-2 focus-visible:outline-offset-2 ${contrast.submitFocus}`}
           >
-            {isPending ? (
+            {isPending || isRedirecting ? (
               <>
                 <Loader2 className="size-5 shrink-0 animate-spin" aria-hidden="true" />
                 <span>جاري تسجيل وتأكيد طلبيتك...</span>

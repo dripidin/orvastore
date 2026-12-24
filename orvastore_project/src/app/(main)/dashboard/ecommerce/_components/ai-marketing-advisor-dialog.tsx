@@ -127,7 +127,7 @@ export function AiMarketingAdvisorDialog({
         const cpa =
           p.metaAdsLink?.enabled && p.metaAdsLink.computedCpaDzd > 0
             ? p.metaAdsLink.computedCpaDzd
-            : p.marketingCostPerOrder || 850;
+            : p.marketingCostPerOrder || 0;
         const profit = computeEstimatedOrderProfit(p.sellingPrice, p.purchaseCost, cpa, 1);
         const breakEven = Math.max(0, margin - 200);
         return `• ${p.title}: سعر البيع ${formatDzd(p.sellingPrice)} | هامش القطعة ${formatDzd(margin)} | تكلفة الإعلان الحالية ${formatDzd(cpa)} | الحد الأقصى الآمن لـ CPA (Break-Even): ${formatDzd(breakEven)} | صافي ربح الطلب: ${formatDzd(profit)}`;

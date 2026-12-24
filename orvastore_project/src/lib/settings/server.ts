@@ -10,8 +10,13 @@ import { cache } from "react";
 import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
 
 import { sanitizeImageStudioConfig } from "@/lib/ai/image-studio-config";
+import { sanitizeProfitabilitySettings } from "@/lib/analytics/profitability-config";
 import { sanitizeUpsellSettings } from "@/lib/conversion/upsell-engine";
-import { sanitizeWhatsAppSettings } from "@/lib/conversion/whatsapp-suite";
+import {
+  ensureOrderConfirmationTemplate,
+  revokeMetaOAuthPermissions,
+  sanitizeWhatsAppSettings,
+} from "@/lib/conversion/whatsapp-suite";
 import { getCourierProviderManager, loadCourierConfig } from "@/lib/couriers";
 import {
   decryptSecret,
@@ -289,6 +294,34 @@ export async function saveSettingsInternal(
     if (payload.metaPixel.pages !== undefined) {
       fallbackSettingsStore.metaPixel.pages = sanitizePixelPages(payload.metaPixel.pages);
     }
+    if (payload.metaPixel.metaAppId !== undefined) {
+      fallbackSettingsStore.metaPixel.metaAppId = payload.metaPixel.metaAppId.replace(/[^\d]/g, "").slice(0, 32);
+    }
+    if (hasIncomingSecret(payload.metaPixel.metaAppSecret)) {
+      const incomingAppSecret = payload.metaPixel.metaAppSecret.trim();
+      fallbackSettingsStore.metaPixel.metaAppSecret = incomingAppSecret;
+      fallbackSettingsStore.metaPixel.hasMetaAppSecret = true;
+      fallbackSettingsStore.metaPixel.metaAppSecretMask = maskMetaToken(incomingAppSecret);
+    }
+    if (payload.metaPixel.metaAdAccountId !== undefined) {
+      const cleanedAcc = payload.metaPixel.metaAdAccountId.trim().replace(/^act_/i, "").replace(/[^\d]/g, "");
+      fallbackSettingsStore.metaPixel.metaAdAccountId = cleanedAcc ? `act_${cleanedAcc}` : "";
+    }
+    if (hasIncomingSecret(payload.metaPixel.metaAdsAccessToken)) {
+      const incomingAdsToken = payload.metaPixel.metaAdsAccessToken.trim();
+      fallbackSettingsStore.metaPixel.metaAdsAccessToken = incomingAdsToken;
+      fallbackSettingsStore.metaPixel.hasMetaAdsToken = true;
+      fallbackSettingsStore.metaPixel.metaAdsTokenMask = maskMetaToken(incomingAdsToken);
+    }
+    if (payload.metaPixel.connectedAdsAccountName !== undefined) {
+      fallbackSettingsStore.metaPixel.connectedAdsAccountName = payload.metaPixel.connectedAdsAccountName
+        .trim()
+        .slice(0, 120);
+    }
+    if (payload.metaPixel.adsConnectedVia !== undefined) {
+      const v = payload.metaPixel.adsConnectedVia;
+      fallbackSettingsStore.metaPixel.adsConnectedVia = v === "meta_oauth" || v === "manual" ? v : "";
+    }
   }
 
   let encryptedTikTokTokenEnvelope: string | null = null;
@@ -480,6 +513,13 @@ export async function saveSettingsInternal(
     fallbackSettingsStore.upsell = sanitizeUpsellSettings(payload.upsell, fallbackSettingsStore.upsell);
   }
 
+  if (payload.profitability) {
+    fallbackSettingsStore.profitability = sanitizeProfitabilitySettings(
+      payload.profitability,
+      fallbackSettingsStore.profitability,
+    );
+  }
+
   if (payload.appsExtensions) {
     const incomingSecret = hasIncomingSecret(payload.appsExtensions.outgoingWebhookSecret)
       ? payload.appsExtensions.outgoingWebhookSecret.trim()
@@ -550,6 +590,40 @@ export async function saveSettingsInternal(
             ? { capi_token: legacyMetaToken }
             : {};
 
+        const hasEncryptedAdsTokenInDb = Boolean(
+          hasIncomingSecret(payload.metaPixel.metaAdsAccessToken) ||
+            (typeof existingMeta.meta_ads_access_token_encrypted === "string" &&
+              existingMeta.meta_ads_access_token_encrypted.trim()),
+        );
+        const preservedAdsToken = hasIncomingSecret(payload.metaPixel.metaAdsAccessToken)
+          ? (fallbackSettingsStore.metaPixel.metaAdsAccessToken ?? "")
+          : decryptSecret(
+              typeof existingMeta.meta_ads_access_token_encrypted === "string"
+                ? existingMeta.meta_ads_access_token_encrypted
+                : "",
+            ) ||
+            (fallbackSettingsStore.metaPixel.metaAdsAccessToken ?? "");
+        fallbackSettingsStore.metaPixel.metaAdsAccessToken = preservedAdsToken;
+        fallbackSettingsStore.metaPixel.hasMetaAdsToken = Boolean(preservedAdsToken);
+        fallbackSettingsStore.metaPixel.metaAdsTokenMask = preservedAdsToken ? maskMetaToken(preservedAdsToken) : "";
+        const encryptedAdsToken = preservedAdsToken ? encryptForStorage(preservedAdsToken) : "";
+
+        const hasEncryptedAppSecretInDb = Boolean(
+          hasIncomingSecret(payload.metaPixel.metaAppSecret) ||
+            (typeof existingMeta.meta_app_secret_encrypted === "string" &&
+              existingMeta.meta_app_secret_encrypted.trim()),
+        );
+        const preservedAppSecret = hasIncomingSecret(payload.metaPixel.metaAppSecret)
+          ? (fallbackSettingsStore.metaPixel.metaAppSecret ?? "")
+          : decryptSecret(
+              typeof existingMeta.meta_app_secret_encrypted === "string" ? existingMeta.meta_app_secret_encrypted : "",
+            ) ||
+            (fallbackSettingsStore.metaPixel.metaAppSecret ?? "");
+        fallbackSettingsStore.metaPixel.metaAppSecret = preservedAppSecret;
+        fallbackSettingsStore.metaPixel.hasMetaAppSecret = Boolean(preservedAppSecret);
+        fallbackSettingsStore.metaPixel.metaAppSecretMask = preservedAppSecret ? maskMetaToken(preservedAppSecret) : "";
+        const encryptedAppSecret = preservedAppSecret ? encryptForStorage(preservedAppSecret) : "";
+
         mergedIntegrations.meta = {
           ...existingMetaWithoutToken,
           pixel_id: fallbackSettingsStore.metaPixel.pixelId,
@@ -560,6 +634,14 @@ export async function saveSettingsInternal(
           test_event_code: fallbackSettingsStore.metaPixel.testEventCode,
           api_version: fallbackSettingsStore.metaPixel.apiVersion,
           usd_to_dzd_rate: fallbackSettingsStore.metaPixel.usdToDzdRate,
+          meta_app_id: fallbackSettingsStore.metaPixel.metaAppId ?? "",
+          meta_ad_account_id: fallbackSettingsStore.metaPixel.metaAdAccountId ?? "",
+          connected_ads_account_name: fallbackSettingsStore.metaPixel.connectedAdsAccountName ?? "",
+          ads_connected_via: fallbackSettingsStore.metaPixel.adsConnectedVia ?? "",
+          ...(hasEncryptedAppSecretInDb || encryptedAppSecret ? { meta_app_secret_encrypted: encryptedAppSecret } : {}),
+          ...(hasEncryptedAdsTokenInDb || encryptedAdsToken
+            ? { meta_ads_access_token_encrypted: encryptedAdsToken }
+            : {}),
           ...(hasEncryptedMetaTokenInDb ? { capi_token: "" } : legacyMetaTokenPatch),
         };
       }
@@ -731,6 +813,12 @@ export async function saveSettingsInternal(
           cloud_api_enabled: fallbackSettingsStore.whatsapp.cloudApiEnabled,
           cloud_phone_number_id: fallbackSettingsStore.whatsapp.cloudPhoneNumberId,
           cloud_access_token: encryptForStorage(preservedWaToken),
+          waba_id: fallbackSettingsStore.whatsapp.wabaId ?? "",
+          connected_account_name: fallbackSettingsStore.whatsapp.connectedAccountName ?? "",
+          connected_via: fallbackSettingsStore.whatsapp.connectedVia ?? "",
+          use_approved_template: Boolean(fallbackSettingsStore.whatsapp.useApprovedTemplate),
+          approved_template_name: fallbackSettingsStore.whatsapp.approvedTemplateName ?? "order_confirmation",
+          approved_template_language: fallbackSettingsStore.whatsapp.approvedTemplateLanguage ?? "ar",
           auto_send_on_order_create: fallbackSettingsStore.whatsapp.autoSendOnOrderCreate,
           templates: fallbackSettingsStore.whatsapp.templates,
         };
@@ -739,6 +827,12 @@ export async function saveSettingsInternal(
         mergedIntegrations.upsell = {
           ...(existingIntegrations.upsell || {}),
           ...fallbackSettingsStore.upsell,
+        };
+      }
+      if (payload.profitability) {
+        mergedIntegrations.profitability = {
+          ...(existingIntegrations.profitability || {}),
+          ...fallbackSettingsStore.profitability,
         };
       }
       if (payload.appsExtensions) {
@@ -1351,14 +1445,60 @@ export async function getAdminSettingsInternal(): Promise<AdminSettingsRecord> {
               cloudApiEnabled: wa.cloud_api_enabled,
               cloudPhoneNumberId: wa.cloud_phone_number_id,
               cloudAccessToken: decWaToken,
+              wabaId: wa.waba_id,
+              connectedAccountName: wa.connected_account_name,
+              connectedVia: wa.connected_via,
+              useApprovedTemplate: wa.use_approved_template,
+              approvedTemplateName: wa.approved_template_name,
+              approvedTemplateLanguage: wa.approved_template_language,
               autoSendOnOrderCreate: wa.auto_send_on_order_create,
               templates: wa.templates,
             },
             fallbackSettingsStore.whatsapp,
           );
         }
+        if (data.integrations?.meta && typeof data.integrations.meta === "object") {
+          const mt = data.integrations.meta as Record<string, unknown>;
+          if (typeof mt.meta_app_id === "string") {
+            fallbackSettingsStore.metaPixel.metaAppId = mt.meta_app_id.replace(/[^\d]/g, "").slice(0, 32);
+          }
+          if (typeof mt.meta_ad_account_id === "string") {
+            const cleanedAcc = mt.meta_ad_account_id.trim().replace(/^act_/i, "").replace(/[^\d]/g, "");
+            fallbackSettingsStore.metaPixel.metaAdAccountId = cleanedAcc ? `act_${cleanedAcc}` : "";
+          }
+          if (typeof mt.connected_ads_account_name === "string") {
+            fallbackSettingsStore.metaPixel.connectedAdsAccountName = mt.connected_ads_account_name.trim();
+          }
+          if (
+            mt.ads_connected_via === "meta_oauth" ||
+            mt.ads_connected_via === "manual" ||
+            mt.ads_connected_via === ""
+          ) {
+            fallbackSettingsStore.metaPixel.adsConnectedVia = mt.ads_connected_via;
+          }
+          if (typeof mt.meta_ads_access_token_encrypted === "string") {
+            const rawEnc = mt.meta_ads_access_token_encrypted.trim();
+            const decAds = rawEnc ? decryptSecret(rawEnc) : "";
+            fallbackSettingsStore.metaPixel.metaAdsAccessToken = decAds;
+            fallbackSettingsStore.metaPixel.hasMetaAdsToken = Boolean(decAds);
+            fallbackSettingsStore.metaPixel.metaAdsTokenMask = decAds ? maskMetaToken(decAds) : "";
+          }
+          if (typeof mt.meta_app_secret_encrypted === "string") {
+            const rawEncSecret = mt.meta_app_secret_encrypted.trim();
+            const decAppSecret = rawEncSecret ? decryptSecret(rawEncSecret) : "";
+            fallbackSettingsStore.metaPixel.metaAppSecret = decAppSecret;
+            fallbackSettingsStore.metaPixel.hasMetaAppSecret = Boolean(decAppSecret);
+            fallbackSettingsStore.metaPixel.metaAppSecretMask = decAppSecret ? maskMetaToken(decAppSecret) : "";
+          }
+        }
         if (data.integrations?.upsell && typeof data.integrations.upsell === "object") {
           fallbackSettingsStore.upsell = sanitizeUpsellSettings(data.integrations.upsell, fallbackSettingsStore.upsell);
+        }
+        if (data.integrations?.profitability && typeof data.integrations.profitability === "object") {
+          fallbackSettingsStore.profitability = sanitizeProfitabilitySettings(
+            data.integrations.profitability,
+            fallbackSettingsStore.profitability,
+          );
         }
         if (data.integrations?.apps_extensions && typeof data.integrations.apps_extensions === "object") {
           const ae = data.integrations.apps_extensions as Record<string, unknown>;
@@ -1743,6 +1883,152 @@ export async function deleteWhatsappCloudTokenInternal(): Promise<{ success: boo
   return { success: true, message: "تم مسح رمز WhatsApp Cloud API بنجاح." };
 }
 
+export async function disconnectWhatsappAccountInternal(): Promise<{
+  success: boolean;
+  revokedUpstream: boolean;
+  message: string;
+}> {
+  const currentSettings = await getAdminSettingsInternal();
+  const existingToken = (currentSettings.whatsapp.cloudAccessToken ?? "").trim();
+  const revokedUpstream = existingToken ? await revokeMetaOAuthPermissions(existingToken) : false;
+
+  fallbackSettingsStore.whatsapp = sanitizeWhatsAppSettings(
+    {
+      ...fallbackSettingsStore.whatsapp,
+      cloudApiEnabled: false,
+      autoSendOnOrderCreate: false,
+      cloudPhoneNumberId: "",
+      cloudAccessToken: "",
+      hasCloudAccessToken: false,
+      cloudAccessTokenMask: "",
+      wabaId: "",
+      connectedAccountName: "",
+      connectedVia: "",
+    },
+    fallbackSettingsStore.whatsapp,
+  );
+  fallbackSettingsStore.updatedAt = new Date().toISOString();
+
+  try {
+    const supabase = getDatabaseClient() as any;
+    if (supabase) {
+      const { data } = await supabase.from("site_settings").select("integrations").eq("id", 1).maybeSingle();
+      const existingIntegrations = data?.integrations || {};
+      await supabase
+        .from("site_settings")
+        .update({
+          integrations: {
+            ...existingIntegrations,
+            whatsapp: {
+              ...(existingIntegrations.whatsapp || {}),
+              cloud_api_enabled: false,
+              auto_send_on_order_create: false,
+              cloud_phone_number_id: "",
+              cloud_access_token: "",
+              waba_id: "",
+              connected_account_name: "",
+              connected_via: "",
+            },
+          },
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", 1);
+    }
+  } catch (dbErr) {
+    console.info("[Settings Disconnect WhatsApp Info]: Local storage cleared", dbErr);
+  }
+
+  return {
+    success: true,
+    revokedUpstream,
+    message: revokedUpstream
+      ? "تمت إزالة حساب WhatsApp Business المربوط وإلغاء التفويض لدى Meta بنجاح."
+      : "تمت إزالة حساب WhatsApp Business المربوط ومسح بياناته محلياً بنجاح.",
+  };
+}
+
+export async function deleteMetaAdsCredentialsInternal(options?: { revokeUpstream?: boolean }): Promise<{
+  success: boolean;
+  revokedUpstream: boolean;
+  message: string;
+}> {
+  const currentSettings = await getAdminSettingsInternal();
+  const existingToken = (currentSettings.metaPixel.metaAdsAccessToken ?? "").trim();
+  const revokedUpstream =
+    options?.revokeUpstream && existingToken ? await revokeMetaOAuthPermissions(existingToken) : false;
+
+  fallbackSettingsStore.metaPixel.metaAdsAccessToken = "";
+  fallbackSettingsStore.metaPixel.hasMetaAdsToken = false;
+  fallbackSettingsStore.metaPixel.metaAdsTokenMask = "";
+  fallbackSettingsStore.metaPixel.metaAdAccountId = "";
+  fallbackSettingsStore.metaPixel.connectedAdsAccountName = "";
+  fallbackSettingsStore.metaPixel.adsConnectedVia = "";
+  fallbackSettingsStore.updatedAt = new Date().toISOString();
+
+  try {
+    const supabase = getDatabaseClient() as any;
+    if (supabase) {
+      const { data } = await supabase.from("site_settings").select("integrations").eq("id", 1).maybeSingle();
+      const existingIntegrations = data?.integrations || {};
+      await supabase
+        .from("site_settings")
+        .update({
+          integrations: {
+            ...existingIntegrations,
+            meta: {
+              ...(existingIntegrations.meta || {}),
+              meta_ad_account_id: "",
+              meta_ads_access_token_encrypted: "",
+              connected_ads_account_name: "",
+              ads_connected_via: "",
+            },
+          },
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", 1);
+    }
+  } catch (dbErr) {
+    console.info("[Settings Disconnect Meta Ads Info]: Local storage cleared", dbErr);
+  }
+
+  return {
+    success: true,
+    revokedUpstream,
+    message: "تم فصل حساب Meta Ads ومسح بياناته بنجاح.",
+  };
+}
+
+export async function provisionWhatsappConfirmationTemplateInternal(input?: {
+  templateName?: string;
+  language?: string;
+}): Promise<{ ok: boolean; status: string; templateName: string; message: string }> {
+  const settings = await getAdminSettingsInternal();
+  const wabaId = (settings.whatsapp.wabaId ?? "").trim();
+  const token = (settings.whatsapp.cloudAccessToken ?? "").trim();
+  const templateName =
+    (input?.templateName ?? "").trim() || (settings.whatsapp.approvedTemplateName ?? "").trim() || "order_confirmation";
+  const language = (input?.language ?? "").trim() || (settings.whatsapp.approvedTemplateLanguage ?? "").trim() || "ar";
+
+  const result = await ensureOrderConfirmationTemplate({
+    wabaId,
+    accessToken: token,
+    templateName,
+    language,
+    storeName: settings.store.brandName || "ORVA Store",
+  });
+
+  if (result.ok) {
+    await saveSettingsInternal({
+      whatsapp: {
+        useApprovedTemplate: true,
+        approvedTemplateName: result.templateName,
+        approvedTemplateLanguage: language,
+      },
+    });
+  }
+  return result;
+}
+
 export async function deleteAppsWebhookSecretInternal(): Promise<{ success: boolean; message: string }> {
   fallbackSettingsStore.appsExtensions.outgoingWebhookSecret = "";
   fallbackSettingsStore.appsExtensions.hasOutgoingWebhookSecret = false;
@@ -1917,6 +2203,12 @@ async function readPublicSettingsSnapshotUncached(
               cloudApiEnabled: wa.cloud_api_enabled,
               cloudPhoneNumberId: wa.cloud_phone_number_id,
               cloudAccessToken: "",
+              wabaId: wa.waba_id,
+              connectedAccountName: wa.connected_account_name,
+              connectedVia: wa.connected_via,
+              useApprovedTemplate: wa.use_approved_template,
+              approvedTemplateName: wa.approved_template_name,
+              approvedTemplateLanguage: wa.approved_template_language,
               autoSendOnOrderCreate: wa.auto_send_on_order_create,
               templates: wa.templates,
             },

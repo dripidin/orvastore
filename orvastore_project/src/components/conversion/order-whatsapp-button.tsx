@@ -20,6 +20,7 @@ import type { WhatsAppTemplateKey } from "@/lib/conversion/whatsapp-config";
 interface OrderWhatsAppButtonProps {
   orderId: string;
   mode?: "admin" | "member";
+  compact?: boolean;
   className?: string;
 }
 
@@ -29,7 +30,12 @@ const TEMPLATE_LABELS: Array<{ key: WhatsAppTemplateKey; label: string }> = [
   { key: "tracking", label: "مشاركة التتبع والشحن" },
 ];
 
-export function OrderWhatsAppButton({ orderId, mode = "admin", className = "" }: OrderWhatsAppButtonProps) {
+export function OrderWhatsAppButton({
+  orderId,
+  mode = "admin",
+  compact = false,
+  className = "",
+}: OrderWhatsAppButtonProps) {
   const [busy, setBusy] = React.useState(false);
 
   const dispatchWhatsApp = async (templateKey: WhatsAppTemplateKey, channel: "wa_me" | "cloud_api") => {
@@ -74,7 +80,9 @@ export function OrderWhatsAppButton({ orderId, mode = "admin", className = "" }:
             size="sm"
             variant="outline"
             disabled={busy}
-            className={`gap-1.5 border-emerald-500/40 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300 ${className}`}
+            aria-label="إرسال رسالة واتساب للزبون"
+            title="إرسال رسالة واتساب للزبون"
+            className={`gap-1 border-emerald-500/40 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300 ${compact ? "h-7 px-2 text-[11px]" : ""} ${className}`}
           />
         }
       >
@@ -83,7 +91,7 @@ export function OrderWhatsAppButton({ orderId, mode = "admin", className = "" }:
         ) : (
           <MessageCircle className="size-3.5" aria-hidden="true" />
         )}
-        <span>واتساب</span>
+        {!compact && <span>واتساب</span>}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56" dir="rtl">
         {mode === "admin" && (

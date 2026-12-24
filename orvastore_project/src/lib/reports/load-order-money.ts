@@ -94,7 +94,7 @@ async function loadOrderRows(): Promise<Record<string, unknown>[]> {
   if (!isDatabaseConfigured()) {
     return getStoredFallbackOrders() as unknown as Record<string, unknown>[];
   }
-  const db = getDatabaseClient() as {
+  const db = getDatabaseClient() as unknown as {
     from: (table: string) => {
       select: (columns: string) => {
         order: (
@@ -137,7 +137,7 @@ export async function loadReturnTariffBook(): Promise<ReturnTariffBook> {
   }
 
   try {
-    const db = getDatabaseClient() as {
+    const db = getDatabaseClient() as unknown as {
       from: (table: string) => {
         select: (columns: string) => Promise<{ data: unknown; error: { message?: string } | null }>;
       };

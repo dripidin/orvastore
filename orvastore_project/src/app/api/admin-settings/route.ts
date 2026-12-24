@@ -11,14 +11,17 @@ import {
   deleteAppsWebhookSecretInternal,
   deleteGeminiApiKeyInternal,
   deleteImageStudioTokenInternal,
+  deleteMetaAdsCredentialsInternal,
   deleteMetaCapiTokenInternal,
   deleteRedexTokenInternal,
   deleteTelegramBotTokenInternal,
   deleteVercelTokenInternal,
   deleteWhatsappCloudTokenInternal,
+  disconnectWhatsappAccountInternal,
   getAdminSettingsInternal,
   getRedexSettingsInternal,
   isMaskedSecret,
+  provisionWhatsappConfirmationTemplateInternal,
   saveSettingsInternal,
   testCourierConnectionInternal,
   testTelegramNotificationInternal,
@@ -145,6 +148,7 @@ export async function GET(request: NextRequest) {
       },
       whatsapp: settings.whatsapp,
       upsell: settings.upsell,
+      profitability: settings.profitability,
       appsExtensions: settings.appsExtensions,
       imageStudio: settings.imageStudio,
     },
@@ -454,6 +458,8 @@ export async function POST(request: NextRequest) {
           await saveSettingsInternal({ metaPixel: { pixelId: "" } });
         } else if (field === "capiToken") {
           await deleteMetaCapiTokenInternal();
+        } else if (field === "adsCredentials") {
+          await deleteMetaAdsCredentialsInternal({ revokeUpstream: true });
         }
       } else if (integration === "tiktokPixel") {
         if (field === "pixelId" || !field) {
@@ -476,6 +482,24 @@ export async function POST(request: NextRequest) {
         success: true,
         message: `تم مسح ${field || "الرمز"} بنجاح.`,
       });
+    }
+
+    if (body.action === "disconnect_whatsapp") {
+      const result = await disconnectWhatsappAccountInternal();
+      return NextResponse.json(result);
+    }
+
+    if (body.action === "disconnect_meta_ads") {
+      const result = await deleteMetaAdsCredentialsInternal({ revokeUpstream: true });
+      return NextResponse.json(result);
+    }
+
+    if (body.action === "ensure_whatsapp_template") {
+      const result = await provisionWhatsappConfirmationTemplateInternal({
+        templateName: typeof body.templateName === "string" ? body.templateName : undefined,
+        language: typeof body.language === "string" ? body.language : undefined,
+      });
+      return NextResponse.json({ success: result.ok, ...result }, { status: result.ok ? 200 : 400 });
     }
 
     // 3. Backwards compatible test actions

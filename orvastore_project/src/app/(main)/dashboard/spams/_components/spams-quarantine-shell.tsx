@@ -80,13 +80,16 @@ export function SpamsQuarantineShell() {
   const [levelFilter, setLevelFilter] = React.useState<"ALL" | "MEDIUM" | "HIGH" | "CRITICAL">("ALL");
   const [searchQuery, setSearchQuery] = React.useState("");
   const [isLoading, setIsLoading] = React.useState(true);
+  const hasLoadedRef = React.useRef(false);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [busyById, setBusyById] = React.useState<Record<string, string>>({});
   const [aiBusyById, setAiBusyById] = React.useState<Record<string, boolean>>({});
   const [exportingCsv, setExportingCsv] = React.useState(false);
 
   const loadSpams = React.useCallback(async () => {
-    setIsLoading(true);
+    if (!hasLoadedRef.current) {
+      setIsLoading(true);
+    }
     setLoadError(null);
     try {
       const isDemo = getAppRepositoryMode() === "mock";
@@ -106,16 +109,24 @@ export function SpamsQuarantineShell() {
 
       if (!res.ok || !json?.success) {
         setLoadError((json && "error" in json && json.error?.message) || "تعذر تحميل قائمة الطلبيات المعزولة (Spams).");
-        setItems([]);
+        if (!hasLoadedRef.current) {
+          setItems([]);
+        }
         return;
       }
 
+      hasLoadedRef.current = true;
       setItems(json.data);
       setSummary(json.summary);
       setTotalPages(json.pagination.totalPages);
+      if (page > json.pagination.totalPages && json.pagination.totalPages >= 1) {
+        setPage(json.pagination.totalPages);
+      }
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "خطأ في الاتصال بالخادم.");
-      setItems([]);
+      if (!hasLoadedRef.current) {
+        setItems([]);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -460,43 +471,45 @@ export function SpamsQuarantineShell() {
               </TableHeader>
               <TableBody className="text-xs">
                 {isLoading ? (
-                  (["spams-sk-1", "spams-sk-2", "spams-sk-3", "spams-sk-4", "spams-sk-5"] as const).map((skKey, idx) => (
-                    <TableRow key={skKey} data-testid={idx === 0 ? "orva-skeleton" : undefined}>
-                      <TableCell className="px-3 py-3">
-                        <div className="space-y-2">
-                          <Skeleton className="h-4 w-24" />
-                          <Skeleton className="h-3 w-32" />
-                          <Skeleton className="h-4 w-20" />
-                        </div>
-                      </TableCell>
-                      <TableCell className="px-3 py-3">
-                        <div className="space-y-2">
-                          <Skeleton className="h-4 w-28" />
-                          <Skeleton className="h-3.5 w-24" />
-                          <Skeleton className="h-3 w-32" />
-                        </div>
-                      </TableCell>
-                      <TableCell className="px-3 py-3">
-                        <div className="space-y-2">
-                          <Skeleton className="h-5 w-24 rounded-full" />
-                          <Skeleton className="h-3 w-44" />
-                          <Skeleton className="h-3 w-36" />
-                        </div>
-                      </TableCell>
-                      <TableCell className="px-3 py-3">
-                        <Skeleton className="h-8 w-36 rounded-md" />
-                      </TableCell>
-                      <TableCell className="px-3 py-3">
-                        <div className="space-y-1.5">
-                          <Skeleton className="h-7 w-full rounded-md" />
-                          <div className="flex gap-1.5">
-                            <Skeleton className="h-7 flex-1 rounded-md" />
-                            <Skeleton className="h-7 flex-1 rounded-md" />
+                  (["spams-sk-1", "spams-sk-2", "spams-sk-3", "spams-sk-4", "spams-sk-5"] as const).map(
+                    (skKey, idx) => (
+                      <TableRow key={skKey} data-testid={idx === 0 ? "orva-skeleton" : undefined}>
+                        <TableCell className="px-3 py-3">
+                          <div className="space-y-2">
+                            <Skeleton className="h-4 w-24" />
+                            <Skeleton className="h-3 w-32" />
+                            <Skeleton className="h-4 w-20" />
                           </div>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
+                        </TableCell>
+                        <TableCell className="px-3 py-3">
+                          <div className="space-y-2">
+                            <Skeleton className="h-4 w-28" />
+                            <Skeleton className="h-3.5 w-24" />
+                            <Skeleton className="h-3 w-32" />
+                          </div>
+                        </TableCell>
+                        <TableCell className="px-3 py-3">
+                          <div className="space-y-2">
+                            <Skeleton className="h-5 w-24 rounded-full" />
+                            <Skeleton className="h-3 w-44" />
+                            <Skeleton className="h-3 w-36" />
+                          </div>
+                        </TableCell>
+                        <TableCell className="px-3 py-3">
+                          <Skeleton className="h-8 w-36 rounded-md" />
+                        </TableCell>
+                        <TableCell className="px-3 py-3">
+                          <div className="space-y-1.5">
+                            <Skeleton className="h-7 w-full rounded-md" />
+                            <div className="flex gap-1.5">
+                              <Skeleton className="h-7 flex-1 rounded-md" />
+                              <Skeleton className="h-7 flex-1 rounded-md" />
+                            </div>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ),
+                  )
                 ) : items.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={5} className="h-36 text-center text-muted-foreground">

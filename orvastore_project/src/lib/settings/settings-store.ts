@@ -4,6 +4,7 @@
  */
 
 import { DEFAULT_IMAGE_STUDIO_CONFIG, type ImageStudioProviderConfig } from "@/lib/ai/image-studio-config";
+import { DEFAULT_PROFITABILITY_SETTINGS, type ProfitabilitySettingsConfig } from "@/lib/analytics/profitability-config";
 import { DEFAULT_UPSELL_SETTINGS, type UpsellSettingsConfig } from "@/lib/conversion/upsell-config";
 import { DEFAULT_WHATSAPP_SETTINGS, type WhatsAppSettingsConfig } from "@/lib/conversion/whatsapp-config";
 import { type AppsExtensionsConfig, DEFAULT_APPS_EXTENSIONS_CONFIG } from "@/lib/integrations/apps-extensions";
@@ -86,6 +87,14 @@ export interface AdminSettingsPayload {
     capiEnabled?: boolean;
     scope?: "all" | "selected";
     pages?: string[];
+    metaAppId?: string;
+    metaAppSecret?: string;
+    hasMetaAppSecret?: boolean;
+    metaAppSecretMask?: string;
+    metaAdAccountId?: string;
+    metaAdsAccessToken?: string;
+    connectedAdsAccountName?: string;
+    adsConnectedVia?: "manual" | "meta_oauth" | "";
   };
   tiktokPixel?: {
     pixelId?: string;
@@ -150,6 +159,7 @@ export interface AdminSettingsPayload {
   };
   whatsapp?: Partial<WhatsAppSettingsConfig>;
   upsell?: Partial<UpsellSettingsConfig>;
+  profitability?: Partial<ProfitabilitySettingsConfig>;
   appsExtensions?: Partial<AppsExtensionsConfig>;
   imageStudio?: Partial<ImageStudioProviderConfig>;
   action?: string;
@@ -171,6 +181,16 @@ export interface AdminSettingsRecord {
     scope: "all" | "selected";
     pages: string[];
     sha256DeduplicationActive: boolean;
+    metaAppId?: string;
+    metaAppSecret?: string;
+    hasMetaAppSecret?: boolean;
+    metaAppSecretMask?: string;
+    metaAdAccountId?: string;
+    metaAdsAccessToken?: string;
+    hasMetaAdsToken?: boolean;
+    metaAdsTokenMask?: string;
+    connectedAdsAccountName?: string;
+    adsConnectedVia?: "manual" | "meta_oauth" | "";
   };
   tiktokPixel: {
     pixelId: string;
@@ -236,6 +256,7 @@ export interface AdminSettingsRecord {
   media: MediaSettingsRecord;
   whatsapp: WhatsAppSettingsConfig;
   upsell: UpsellSettingsConfig;
+  profitability: ProfitabilitySettingsConfig;
   appsExtensions: AppsExtensionsConfig;
   imageStudio: ImageStudioProviderConfig;
   updatedAt: string;
@@ -255,6 +276,16 @@ export const fallbackSettingsStore: AdminSettingsRecord = {
     scope: "all",
     pages: ["/checkout", "/pack1", "/pack2", "/pack3"],
     sha256DeduplicationActive: true,
+    metaAppId: (process.env.META_APP_ID || process.env.NEXT_PUBLIC_META_APP_ID || "").trim(),
+    metaAppSecret: (process.env.META_APP_SECRET || "").trim(),
+    hasMetaAppSecret: Boolean((process.env.META_APP_SECRET || "").trim()),
+    metaAppSecretMask: maskSecret(process.env.META_APP_SECRET || ""),
+    metaAdAccountId: (process.env.META_AD_ACCOUNT_ID || process.env.FB_AD_ACCOUNT_ID || "").trim(),
+    metaAdsAccessToken: (process.env.META_ADS_ACCESS_TOKEN || "").trim(),
+    hasMetaAdsToken: Boolean((process.env.META_ADS_ACCESS_TOKEN || "").trim()),
+    metaAdsTokenMask: maskSecret(process.env.META_ADS_ACCESS_TOKEN || ""),
+    connectedAdsAccountName: "",
+    adsConnectedVia: "",
   },
   tiktokPixel: {
     pixelId:
@@ -331,6 +362,10 @@ export const fallbackSettingsStore: AdminSettingsRecord = {
     templates: { ...DEFAULT_WHATSAPP_SETTINGS.templates },
   },
   upsell: { ...DEFAULT_UPSELL_SETTINGS },
+  profitability: {
+    ...DEFAULT_PROFITABILITY_SETTINGS,
+    campaigns: { ...DEFAULT_PROFITABILITY_SETTINGS.campaigns },
+  },
   appsExtensions: {
     ...DEFAULT_APPS_EXTENSIONS_CONFIG,
     extraMetaPixels: [...DEFAULT_APPS_EXTENSIONS_CONFIG.extraMetaPixels],
@@ -363,6 +398,16 @@ export function sanitizeSettingsForClient(record: AdminSettingsRecord): AdminSet
     record.metaPixel.capiToken,
     record.metaPixel.hasCapiToken,
     record.metaPixel.capiTokenMask,
+  );
+  const metaAdsMeta = resolveSanitizedFlagAndMask(
+    record.metaPixel.metaAdsAccessToken,
+    record.metaPixel.hasMetaAdsToken,
+    record.metaPixel.metaAdsTokenMask,
+  );
+  const metaAppSecretMeta = resolveSanitizedFlagAndMask(
+    record.metaPixel.metaAppSecret,
+    record.metaPixel.hasMetaAppSecret,
+    record.metaPixel.metaAppSecretMask,
   );
   const ttMeta = resolveSanitizedFlagAndMask(
     record.tiktokPixel.eventsApiToken,
@@ -431,6 +476,12 @@ export function sanitizeSettingsForClient(record: AdminSettingsRecord): AdminSet
       capiToken: "",
       hasCapiToken: metaMeta.hasSecret,
       capiTokenMask: metaMeta.mask,
+      metaAdsAccessToken: "",
+      hasMetaAdsToken: metaAdsMeta.hasSecret,
+      metaAdsTokenMask: metaAdsMeta.mask,
+      metaAppSecret: "",
+      hasMetaAppSecret: metaAppSecretMeta.hasSecret,
+      metaAppSecretMask: metaAppSecretMeta.mask,
     },
     tiktokPixel: {
       ...record.tiktokPixel,
@@ -479,6 +530,10 @@ export function sanitizeSettingsForClient(record: AdminSettingsRecord): AdminSet
       cloudAccessTokenMask: waMeta.mask,
     },
     upsell: { ...record.upsell },
+    profitability: {
+      ...record.profitability,
+      campaigns: { ...(record.profitability?.campaigns ?? {}) },
+    },
     appsExtensions: {
       ...record.appsExtensions,
       extraMetaPixels: [...record.appsExtensions.extraMetaPixels],

@@ -152,13 +152,13 @@ export function matchesOrderFilter(
   }
 
   if (filter === "Risk") {
-    return Boolean(
-      order.wilayaWarning ||
-        (order.riskScore && order.riskScore >= 40) ||
-        order.riskLevel === "HIGH" ||
-        order.riskDecision === "BLOCK" ||
-        order.riskDecision === "REVIEW" ||
-        s === "review",
+    return (
+      order.wilayaWarning === true ||
+      (typeof order.riskScore === "number" && order.riskScore >= 40) ||
+      order.riskLevel === "HIGH" ||
+      order.riskDecision === "BLOCK" ||
+      order.riskDecision === "REVIEW" ||
+      s === "review"
     );
   }
 
@@ -231,6 +231,12 @@ export type OrderRow = {
   wilayaWarning?: boolean;
   wilayaDeliveryRate?: number | null;
   aiRiskVerdict?: string | null;
+  customerTrustStatus?: string;
+  customerDeliveredCount?: number;
+  customerReturnedCount?: number;
+  customerCancelledCount?: number;
+  strengthBars?: 1 | 2 | 3 | 4;
+  strengthLabelAr?: string;
   staffDiscountMaxPercent?: number;
   staffDiscountBaseDzd?: number;
   rawOrder?: any;

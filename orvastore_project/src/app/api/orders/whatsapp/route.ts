@@ -9,6 +9,7 @@ import {
   type WhatsAppTemplateKey,
 } from "@/lib/conversion/whatsapp-suite";
 import { getDatabaseClient, sanitizeOrIdentifier } from "@/lib/db";
+import { normalizeOrvaOrder } from "@/lib/orva-api";
 import { getAdminSettingsInternal } from "@/lib/settings/server";
 import { verifyActiveStaffSession } from "@/lib/team/confirmation-team";
 
@@ -29,6 +30,8 @@ export async function POST(request: NextRequest) {
       templateKey?: unknown;
       channel?: unknown;
       customMessage?: unknown;
+      test?: unknown;
+      testPhone?: unknown;
     };
 
     const templateKeyRaw = typeof body.templateKey === "string" ? body.templateKey : "confirm";
@@ -62,7 +65,18 @@ export async function POST(request: NextRequest) {
     const abandonedId = typeof body.abandonedId === "string" ? body.abandonedId.trim() : "";
     const orderId = typeof body.orderId === "string" ? body.orderId.trim() : "";
 
-    if (abandonedId) {
+    if (body.test === true && isAdmin) {
+      phone =
+        typeof body.testPhone === "string" && body.testPhone.trim()
+          ? body.testPhone.trim()
+          : waConfig.businessPhoneNumber;
+      customerName = "أمين بن علي";
+      displayOrderId = "ORVA-TEST";
+      productName = "باك كومبريسار و المفاتيح 4 في 1";
+      totalDzd = 5450;
+      wilayaName = "الجزائر العاصمة";
+      trackingCode = "RDX-TEST-100";
+    } else if (abandonedId) {
       const abd = await getAbandonedOrderById({ id: abandonedId });
       if (!abd) {
         return NextResponse.json({ success: false, error: "الطلب المتروك غير موجود." }, { status: 404 });
@@ -80,22 +94,36 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ success: false, error: "معرّف الطلبية غير صالح." }, { status: 400 });
       }
       const db = getDatabaseClient();
-      const { data: orderRow } = await db
+      const isUuidOrderId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanOrderId);
+      const orFilter = isUuidOrderId
+        ? `id.eq.${cleanOrderId},order_id.eq.${cleanOrderId},order_number.eq.${cleanOrderId}`
+        : `order_id.eq.${cleanOrderId},order_number.eq.${cleanOrderId}`;
+      const { data: orderRow, error: orderQueryError } = await db
         .from("orders")
         .select("*")
-        .or(`id.eq.${cleanOrderId},order_id.eq.${cleanOrderId}`)
+        .or(orFilter)
+        .limit(1)
         .maybeSingle();
 
+      if (orderQueryError) {
+        return NextResponse.json({ success: false, error: "تعذر قراءة بيانات الطلبية." }, { status: 500 });
+      }
       if (!orderRow) {
         return NextResponse.json({ success: false, error: "الطلبية غير موجودة." }, { status: 404 });
       }
-      phone = String(orderRow.customer_phone ?? "");
-      customerName = String(orderRow.customer_name ?? "");
-      displayOrderId = String(orderRow.order_id ?? orderId);
-      productName = String(orderRow.product_name ?? "");
-      totalDzd = Number(orderRow.total_amount ?? 0);
-      wilayaName = String(orderRow.wilaya_name ?? "");
-      trackingCode = String(orderRow.redex_tracking_code ?? "");
+      const normalized = normalizeOrvaOrder(orderRow);
+      phone = normalized?.phone ?? String(orderRow.customer_phone ?? orderRow.phone ?? "");
+      customerName = normalized?.customer ?? String(orderRow.customer_name ?? orderRow.full_name ?? "");
+      displayOrderId = normalized?.id ?? String(orderRow.order_id ?? orderRow.order_number ?? orderId);
+      productName = normalized?.productName ?? String(orderRow.product_name ?? orderRow.product_title ?? "");
+      totalDzd =
+        normalized?.grandTotalDzd ??
+        (Number(orderRow.total ?? orderRow.total_payable ?? orderRow.total_price ?? orderRow.price_num ?? 0) || 0);
+      wilayaName = normalized?.wilaya ?? String(orderRow.wilaya_name ?? orderRow.wilaya ?? "");
+      trackingCode =
+        normalized?.redexTrackingCode ??
+        normalized?.redexTrackingId ??
+        String(orderRow.redex_tracking_code ?? orderRow.redex_tracking_id ?? orderRow.tracking_code ?? "");
     } else {
       return NextResponse.json({ success: false, error: "يرجى تحديد رقم الطلبية أو الطلب المتروك." }, { status: 400 });
     }
@@ -115,12 +143,27 @@ export async function POST(request: NextRequest) {
     });
 
     if (channel === "cloud_api") {
+      if (!waConfig.cloudApiEnabled) {
+        return NextResponse.json(
+          { success: false, error: "فعّل خيار WhatsApp Cloud API وأضف Phone Number ID وAccess Token أولاً." },
+          { status: 400 },
+        );
+      }
       const token = waConfig.cloudAccessToken ?? "";
+      const useTemplate = Boolean(waConfig.useApprovedTemplate && waConfig.approvedTemplateName?.trim());
+      const formattedTotalParam = typeof totalDzd === "number" ? String(Math.round(totalDzd)) : String(totalDzd ?? "—");
       const result = await sendWhatsAppCloudMessage({
         phoneNumberId: waConfig.cloudPhoneNumberId,
         accessToken: token,
         toPhone: phone,
         message,
+        ...(useTemplate
+          ? {
+              templateName: waConfig.approvedTemplateName,
+              templateLanguage: waConfig.approvedTemplateLanguage ?? "ar",
+              templateBodyParams: [customerName, displayOrderId, productName, formattedTotalParam],
+            }
+          : {}),
       });
       return NextResponse.json(
         {

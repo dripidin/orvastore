@@ -6,6 +6,7 @@ import {
   getMetaCapiOutboxHealth,
   getServerMetaConfig,
   listMetaOutboxEvents,
+  listMetaOutboxEventsBalanced,
   retryMetaOutboxEvent,
 } from "@/lib/integrations/meta/capi-service";
 
@@ -35,11 +36,15 @@ export async function GET(request: NextRequest) {
   const denied = await authorizeAdmin(request);
   if (denied) return denied;
 
-  const rawLimit = Number(request.nextUrl.searchParams.get("limit") ?? 20);
-  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, Math.floor(rawLimit))) : 20;
+  const rawLimit = Number(request.nextUrl.searchParams.get("limit") ?? 50);
+  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.floor(rawLimit))) : 50;
+  const eventName = request.nextUrl.searchParams.get("eventName")?.trim() || undefined;
+  const balanced = request.nextUrl.searchParams.get("balanced") === "1";
+  const rawPerEvent = Number(request.nextUrl.searchParams.get("perEventLimit") ?? 35);
+  const perEventLimit = Number.isFinite(rawPerEvent) ? Math.max(1, Math.min(50, Math.floor(rawPerEvent))) : 35;
 
   const [events, config, outboxHealth] = await Promise.all([
-    listMetaOutboxEvents(limit),
+    balanced && !eventName ? listMetaOutboxEventsBalanced(perEventLimit) : listMetaOutboxEvents(limit, eventName),
     getServerMetaConfig(),
     getMetaCapiOutboxHealth(),
   ]);

@@ -10,6 +10,7 @@ import { ThemeProvider } from "@/components/page-builder/theme-provider";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { toast } from "@/components/ui/toast";
 import { visitorTracker } from "@/lib/analytics/visitor-tracker";
 import { formatShippingBadgeAr } from "@/lib/delivery/shipping-policy";
 import { orvaFetch } from "@/lib/orva-api";
@@ -50,7 +51,6 @@ import { cn } from "@/lib/utils";
 import { LandingContentBuilderCard } from "../_components/landing-content-builder-card";
 import { CanvasV2 } from "./_components/canvas/canvas-v2";
 import { DesignerShell } from "./_components/designer-shell";
-import { useAutoSave } from "./_components/hooks/use-auto-save";
 import { useDesignerShortcuts } from "./_components/hooks/use-designer-shortcuts";
 import { usePageBuilderSelector, usePageBuilderStoreController } from "./_components/hooks/use-page-builder-store";
 import { InspectorPanel } from "./_components/inspector/inspector-panel";
@@ -366,8 +366,10 @@ export default function ProductPageDesigner() {
   const handleSaveDraft = async () => {
     if (publishing || inFlightSaveRef.current) return;
     setSaving(true);
+    const baselineSchema = pageBuilderStore.getState().present;
+    const baselineConfigSnapshot = JSON.stringify(configRef.current);
     const schemaToSave: PageSchema = {
-      ...pagePresent,
+      ...baselineSchema,
       status: "draft",
     };
     const configToSave = syncSchemaToLegacyConfig(schemaToSave, configRef.current);
@@ -376,20 +378,24 @@ export default function ProductPageDesigner() {
     try {
       const { config: saved, schema: savedSchema } = await savePromise;
       setSavedConfig(saved);
-      const cloned = JSON.parse(JSON.stringify(saved)) as ProductPageLayoutConfig;
-      setCurrentConfig(cloned);
-      configRef.current = cloned;
-      pageBuilderStore.getState().markSaved(savedSchema);
-      setFeedback({
-        type: "success",
-        text: isAllProducts
+      if (JSON.stringify(configRef.current) === baselineConfigSnapshot) {
+        const cloned = JSON.parse(JSON.stringify(saved)) as ProductPageLayoutConfig;
+        setCurrentConfig(cloned);
+        configRef.current = cloned;
+      }
+      pageBuilderStore.getState().markSaved(savedSchema, baselineSchema);
+      toast.add({
+        title: "تم حفظ المسودة",
+        description: isAllProducts
           ? `تم حفظ مسوّدة التصميم الموحد لجميع صفحات المنتجات (${products.length}). اضغط "نشر" لتطبيقها على المتجر.`
           : `تم حفظ مسوّدة تصميم صفحة "${selectedProduct?.title || "المنتج"}". اضغط "نشر" لتطبيقها على المتجر.`,
+        type: "success",
       });
     } catch (err: unknown) {
-      setFeedback({
+      toast.add({
+        title: "تعذر حفظ المسودة",
+        description: err instanceof Error ? err.message : "حدث خطأ أثناء حفظ المسودة.",
         type: "error",
-        text: err instanceof Error ? err.message : "حدث خطأ أثناء حفظ المسودة.",
       });
     } finally {
       if (inFlightSaveRef.current === savePromise) {
@@ -405,8 +411,10 @@ export default function ProductPageDesigner() {
     if (inFlightSaveRef.current) {
       await inFlightSaveRef.current.catch(() => undefined);
     }
+    const baselineSchema = pageBuilderStore.getState().present;
+    const baselineConfigSnapshot = JSON.stringify(configRef.current);
     const schemaToPublish: PageSchema = {
-      ...pagePresent,
+      ...baselineSchema,
       status: "published",
     };
     const configToPublish = syncSchemaToLegacyConfig(schemaToPublish, configRef.current);
@@ -416,29 +424,34 @@ export default function ProductPageDesigner() {
     try {
       const { config: saved, schema: publishedSchema } = await publishPromise;
       setSavedConfig(saved);
-      const cloned = JSON.parse(JSON.stringify(saved)) as ProductPageLayoutConfig;
-      setCurrentConfig(cloned);
-      configRef.current = cloned;
-      pageBuilderStore.getState().markPublished(publishedSchema);
+      if (JSON.stringify(configRef.current) === baselineConfigSnapshot) {
+        const cloned = JSON.parse(JSON.stringify(saved)) as ProductPageLayoutConfig;
+        setCurrentConfig(cloned);
+        configRef.current = cloned;
+      }
+      pageBuilderStore.getState().markPublished(publishedSchema, baselineSchema);
 
       if (isAllProducts) {
         await orvaFetch("/api/store-publish", { method: "POST", credentials: "same-origin" }).catch(() => undefined);
-        setFeedback({
+        toast.add({
+          title: "تم نشر التصميم الموحد",
+          description: `تم تطبيق التصميم الموحد ونشره على جميع صفحات المنتجات (${products.length} صفحة).`,
           type: "success",
-          text: `تم تطبيق التصميم الموحد ونشره على جميع صفحات المنتجات (${products.length} صفحة).`,
         });
       } else if (currentPage) {
         const published = await storePagesRepo.publishPage(currentPage.pageId);
         setCurrentPage(published);
-        setFeedback({
+        toast.add({
+          title: "تم نشر الصفحة",
+          description: `تم حفظ التصميم ونشر صفحة المنتج بنجاح! أصبحت متاحة للعملاء على: ${published.publicUrl}`,
           type: "success",
-          text: `تم حفظ التصميم ونشر صفحة المنتج بنجاح! أصبحت متاحة للعملاء على: ${published.publicUrl}`,
         });
       } else {
         await orvaFetch("/api/store-publish", { method: "POST", credentials: "same-origin" }).catch(() => undefined);
-        setFeedback({
+        toast.add({
+          title: "تم نشر التصميم",
+          description: `تم حفظ التصميم ونشره للمنتج بنجاح!${selectedProduct?.publicUrl ? ` (${selectedProduct.publicUrl})` : ""}`,
           type: "success",
-          text: `تم حفظ التصميم ونشره للمنتج بنجاح!${selectedProduct?.publicUrl ? ` (${selectedProduct.publicUrl})` : ""}`,
         });
       }
     } catch (err: unknown) {
@@ -446,9 +459,10 @@ export default function ProductPageDesigner() {
       if (err instanceof Error && err.message) {
         fallbackError = err.message;
       }
-      setFeedback({
+      toast.add({
+        title: "تعذر النشر",
+        description: fallbackError,
         type: "error",
-        text: fallbackError,
       });
     } finally {
       if (inFlightSaveRef.current === publishPromise) {
@@ -613,7 +627,16 @@ export default function ProductPageDesigner() {
     onSelectAdjacent: selectAdjacentSection,
   });
 
-  useAutoSave(isDirty && !publishing, saving || publishing, () => void handleSaveDraft());
+  // Warn on tab close/navigation when unsaved edits exist instead of auto-saving mid-edit and reverting fast changes.
+  useEffect(() => {
+    if (!isDirty) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isDirty]);
 
   const activeSectionOrder =
     viewport === "mobile" && Array.isArray(pagePresent.mobileSectionOrder) && pagePresent.mobileSectionOrder.length > 0

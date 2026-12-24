@@ -5,9 +5,19 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+function resolveSupabaseHostname() {
+  const rawUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL ?? "";
+  try {
+    return rawUrl ? new URL(rawUrl).hostname : null;
+  } catch {
+    return null;
+  }
+}
+
 /** @type {(phase: string) => import('next').NextConfig} */
 export default function nextConfig(phase) {
   const isDev = phase === PHASE_DEVELOPMENT_SERVER;
+  const supabaseHostname = resolveSupabaseHostname();
   return {
     distDir: isDev ? ".next-dev" : ".next",
     outputFileTracingRoot: __dirname,
@@ -19,11 +29,14 @@ export default function nextConfig(phase) {
     images: {
       unoptimized: false,
       formats: ["image/avif", "image/webp"],
+      minimumCacheTTL: 2592000,
+      deviceSizes: [390, 640, 750, 828, 1080, 1200],
       remotePatterns: [
         { protocol: "https", hostname: "media.orva-store.com" },
         { protocol: "https", hostname: "www.media.orva-store.com" },
         { protocol: "https", hostname: "orva-store.com" },
         { protocol: "https", hostname: "www.orva-store.com" },
+        ...(supabaseHostname ? [{ protocol: "https", hostname: supabaseHostname }] : []),
       ],
     },
     trailingSlash: true,

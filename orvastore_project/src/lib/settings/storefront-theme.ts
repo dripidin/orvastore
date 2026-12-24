@@ -71,6 +71,8 @@ export interface CodFormCustomizationConfig {
   showCustomerAddress: boolean;
   /** "No pickup office in this commune" notice. Off never shows that banner. */
   showPickupOfficeWarning: boolean;
+  /** Optional email field on COD checkout (kept false by default; post-purchase opt-in runs on confirmation). */
+  showCustomerEmail?: boolean;
   /** Background and border of the order form only. Ignored unless formStyle is monochrome. */
   formContrast: FormContrastPreset;
   /** Colored page by default. MONOCHROM is an explicit choice. */
@@ -125,6 +127,7 @@ export const DEFAULT_COD_FORM_CONFIG: CodFormCustomizationConfig = {
   showDeliveryChoice: true,
   showCustomerAddress: true,
   showPickupOfficeWarning: true,
+  showCustomerEmail: false,
   formContrast: "black",
   formStyle: "default",
   offerTimerEndsAt: null,
@@ -268,6 +271,7 @@ export function sanitizeCodFormConfig(raw: unknown, current?: CodFormCustomizati
     showDeliveryChoice: flag("showDeliveryChoice", base.showDeliveryChoice !== false),
     showCustomerAddress: flag("showCustomerAddress", base.showCustomerAddress !== false),
     showPickupOfficeWarning: flag("showPickupOfficeWarning", base.showPickupOfficeWarning !== false),
+    showCustomerEmail: flag("showCustomerEmail", base.showCustomerEmail === true),
     formContrast,
     formStyle,
     offerTimerEndsAt,

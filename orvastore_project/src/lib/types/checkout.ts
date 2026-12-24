@@ -14,6 +14,7 @@ export interface CodOrderSubmission {
   customerName: string;
   customerPhone: string;
   customerPhone2?: string;
+  customerEmail?: string;
   wilayaCode: number; // 1 to 69
   wilayaName: string;
   communeName: string;
@@ -38,6 +39,7 @@ export interface CodOrderSubmission {
   utmCampaign?: string;
   attributionSource?: string;
   fbp?: string;
+  visitorId?: string;
   ttclid?: string;
   ttp?: string;
   behavioralSignals?: BehavioralSignals;
@@ -54,9 +56,39 @@ export interface CodOrderResult {
 
 // ── 2. Algerian Mobile Phone Utilities ──────────────────────────────────────
 
+const ARABIC_INDIC_DIGIT_MAP: Record<string, string> = {
+  "٠": "0",
+  "١": "1",
+  "٢": "2",
+  "٣": "3",
+  "٤": "4",
+  "٥": "5",
+  "٦": "6",
+  "٧": "7",
+  "٨": "8",
+  "٩": "9",
+  "۰": "0",
+  "۱": "1",
+  "۲": "2",
+  "۳": "3",
+  "۴": "4",
+  "۵": "5",
+  "۶": "6",
+  "۷": "7",
+  "۸": "8",
+  "۹": "9",
+};
+
+/** Converts Arabic-Indic and Eastern Arabic digits to ASCII 0-9 (1:1 character length). */
+export function toAsciiPhoneDigits(raw: string): string {
+  if (!raw) return "";
+  return raw.replace(/[٠-٩۰-۹]/g, (ch) => ARABIC_INDIC_DIGIT_MAP[ch] ?? ch);
+}
+
+/** Normalizes Algerian mobile formats (+213 / 00213 / spaces / Arabic numerals) to 05/06/07XXXXXXXX. */
 export function normalizeAlgerianPhone(raw: string): string {
   if (!raw) return "";
-  let cleaned = raw.replace(/[\s\-()./]/g, "");
+  let cleaned = toAsciiPhoneDigits(raw).replace(/[\s\-()./]/g, "");
   if (cleaned.startsWith("+2130")) {
     cleaned = cleaned.slice(4);
   } else if (cleaned.startsWith("+213")) {
@@ -73,9 +105,39 @@ export function normalizeAlgerianPhone(raw: string): string {
   return cleaned;
 }
 
-export function isValidAlgerianPhone(phone: string): boolean {
+/** Detects impossible 10-digit repeated phones such as 0555555555 while preserving real prefixes like 0555123456. */
+export function isImpossibleRepeatedPhone(phone: string): boolean {
   const normalized = normalizeAlgerianPhone(phone);
-  return /^(05|06|07)[0-9]{8}$/.test(normalized);
+  return /^0[567](\d)\1{7}$/.test(normalized);
+}
+
+export interface AlgerianPhoneInspection {
+  normalized: string;
+  digitCount: number;
+  valid: boolean;
+  reason: "ok" | "empty" | "incomplete" | "invalid_prefix" | "impossible_repeated_digits";
+}
+
+export function inspectAlgerianPhone(raw: string): AlgerianPhoneInspection {
+  const normalized = normalizeAlgerianPhone(raw);
+  const digitsOnly = normalized.replace(/[^0-9]/g, "");
+  if (!normalized) {
+    return { normalized, digitCount: 0, valid: false, reason: "empty" };
+  }
+  if (!/^(05|06|07)/.test(normalized)) {
+    return { normalized, digitCount: digitsOnly.length, valid: false, reason: "invalid_prefix" };
+  }
+  if (!/^0[567][0-9]{8}$/.test(normalized)) {
+    return { normalized, digitCount: digitsOnly.length, valid: false, reason: "incomplete" };
+  }
+  if (isImpossibleRepeatedPhone(normalized)) {
+    return { normalized, digitCount: digitsOnly.length, valid: false, reason: "impossible_repeated_digits" };
+  }
+  return { normalized, digitCount: 10, valid: true, reason: "ok" };
+}
+
+export function isValidAlgerianPhone(phone: string): boolean {
+  return inspectAlgerianPhone(phone).valid;
 }
 
 export function maskPhoneForPrivacy(phone: string): string {
@@ -246,6 +308,22 @@ export const codOrderSubmissionSchema = z
       .max(255)
       .refine((val) => !val || /^fb\.\d+\.\d+\.[A-Za-z0-9_.-]+$/.test(val), {
         message: "Format fbp invalide",
+      })
+      .optional(),
+    customerEmail: z
+      .string()
+      .trim()
+      .max(254)
+      .refine((val) => !val || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(val), {
+        message: "البريد الإلكتروني غير صالح",
+      })
+      .optional(),
+    visitorId: z
+      .string()
+      .trim()
+      .max(64)
+      .refine((val) => !val || /^[a-zA-Z0-9_-]{12,64}$/.test(val), {
+        message: "Identifiant visiteur invalide",
       })
       .optional(),
     ttclid: z.string().trim().max(2048).optional(),

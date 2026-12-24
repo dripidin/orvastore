@@ -31,6 +31,7 @@ import { WorkspaceWindowDrawer } from "@/components/dashboard/workspace-window-d
 import { Badge as ReuiBadge } from "@/components/reui/badge";
 import { Frame, FramePanel } from "@/components/reui/frame";
 import { Button } from "@/components/ui/button";
+import { gatewayHref } from "@/lib/navigation/gateways";
 import { orvaFetch } from "@/lib/orva-api";
 import type { StoreThemeTemplateId } from "@/lib/settings/storefront-theme";
 
@@ -143,46 +144,58 @@ export function HeaderQuickDock() {
 
     return [
       {
+        id: "whatsapp",
+        title: "بوابة واتساب",
+        subtitle: "روابط wa.me المجانية وWhatsApp Cloud API",
+        icon: MessageSquare,
+        tone: "success",
+        state: snapshot?.whatsappSettings?.enabled ? "connected" : "not_configured",
+        href: gatewayHref("whatsapp"),
+      },
+      {
+        id: "telegram",
+        title: "بوابة تيليجرام",
+        subtitle: "إشعارات الطلبيات اللحظية للبوت الإداري",
+        icon: MessageSquare,
+        tone: "info",
+        state: snapshot?.telegram?.isConfigured ? "connected" : "not_configured",
+        href: gatewayHref("telegram"),
+      },
+      {
+        id: "meta",
+        title: "بوابة Meta (Pixel & Ads)",
+        subtitle: "Pixel وConversions API وسجل الإرسال والحملات",
+        icon: BarChart3,
+        tone: "info",
+        state: snapshot?.metaPixel?.isConfigured ? "connected" : "not_configured",
+        href: gatewayHref("meta"),
+      },
+      {
+        id: "tiktok",
+        title: "بوابة TikTok",
+        subtitle: "TikTok Pixel وأحداث الحملات والليدز",
+        icon: BarChart3,
+        tone: "warning",
+        state: snapshot?.tiktokPixel?.isConfigured ? "connected" : "not_configured",
+        href: gatewayHref("tiktok"),
+      },
+      {
         id: "delivery",
         title: "بوابة الشحن",
         subtitle: "Yalidine وZR Express وRedex لـ 69 ولاية",
         icon: Truck,
         tone: "primary",
-        state: snapshot ? (deliveryReady ? "connected" : "not_configured") : "not_configured",
-        href: "/dashboard/settings?tab=gateways&gw=delivery",
+        state: snapshot && deliveryReady ? "connected" : "not_configured",
+        href: gatewayHref("delivery"),
       },
       {
-        id: "analytics",
-        title: "بوابة الإعلانات والبكسل",
-        subtitle: "Meta CAPI وTikTok Pixel وGA4 / GTM",
-        icon: BarChart3,
-        tone: "info",
-        state: snapshot ? (adsReady ? "connected" : "not_configured") : "not_configured",
-        href: "/dashboard/settings?tab=gateways&gw=analytics",
-      },
-      {
-        id: "notifications",
-        title: "بوابة التواصل والفريق",
-        subtitle: "تيليجرام، واتساب، وعروض بعد الشراء",
-        icon: MessageSquare,
-        tone: "success",
-        state: snapshot ? (messagingReady ? "connected" : "not_configured") : "not_configured",
-        href: "/dashboard/settings?tab=gateways&gw=notifications",
-      },
-      {
-        id: "gemini",
+        id: "ai",
         title: "بوابة الذكاء الاصطناعي",
         subtitle: "وكيل التأكيد، استوديو الصور، ومصمم الهبوط",
         icon: Bot,
         tone: "warning",
-        state: snapshot
-          ? aiReady
-            ? snapshot?.gemini?.enabled === false
-              ? "paused"
-              : "connected"
-            : "not_configured"
-          : "not_configured",
-        href: "/dashboard/settings?tab=gateways&gw=gemini",
+        state: !snapshot || !aiReady ? "not_configured" : snapshot.gemini?.enabled === false ? "paused" : "connected",
+        href: gatewayHref("ai"),
       },
       {
         id: "apps",
@@ -190,8 +203,8 @@ export function HeaderQuickDock() {
         subtitle: "XML Feed، Webhooks، وجداول Google Sheets",
         icon: Webhook,
         tone: "primary",
-        state: snapshot ? (appsReady ? "connected" : "not_configured") : "not_configured",
-        href: "/dashboard/settings?tab=gateways&gw=apps",
+        state: snapshot && appsReady ? "connected" : "not_configured",
+        href: gatewayHref("apps"),
       },
     ];
   }, [snapshot]);
@@ -256,7 +269,7 @@ export function HeaderQuickDock() {
           <>
             <Button
               nativeButton={false}
-              render={<Link href="/dashboard/settings?tab=gateways" />}
+              render={<Link href="/dashboard/gateways" />}
               size="sm"
               onClick={() => setGatewaysOpen(false)}
               className="gap-1.5"
@@ -325,7 +338,7 @@ export function HeaderQuickDock() {
           <>
             <Button
               nativeButton={false}
-              render={<Link href="/dashboard/settings?tab=spree" />}
+              render={<Link href="/dashboard/settings?tab=theme" />}
               size="sm"
               onClick={() => setSpreeOpen(false)}
               className="gap-1.5"

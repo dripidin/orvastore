@@ -23,6 +23,8 @@ import {
   XCircle,
 } from "lucide-react";
 
+import { OrderWhatsAppButton } from "@/components/conversion/order-whatsapp-button";
+import { OrderStrengthBars } from "@/components/risk/order-strength-bars";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -336,12 +338,8 @@ export function createRecentOrdersColumns(
     },
     {
       id: "statusSummary",
-      header: "الحالة والتحويل (Status & Switch)",
+      header: "الحالة وقوة الطلبية",
       cell: ({ row }) => {
-        const score = row.original.riskScore || 0;
-        const decision = row.original.riskDecision || "ALLOW";
-        const riskHot =
-          score >= 40 || row.original.riskLevel === "HIGH" || decision === "BLOCK" || decision === "REVIEW";
         return (
           <div className="flex flex-col gap-1">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -352,23 +350,20 @@ export function createRecentOrdersColumns(
                 trackingCode={row.original.redex_tracking_code || row.original.redex_tracking_id}
               />
               <SwitchStatusBadge isSwitched={row.original.isSwitched} count={row.original.conversionCount} />
-              <button
-                type="button"
-                className="inline-flex"
+              <OrderStrengthBars
+                riskScore={row.original.riskScore}
+                riskLevel={row.original.riskLevel}
+                riskDecision={row.original.riskDecision}
+                riskReasons={row.original.riskReasons}
+                status={row.original.status}
+                isSpam={row.original.isSpam}
+                wilayaWarning={row.original.wilayaWarning}
+                customerDeliveredCount={row.original.customerDeliveredCount}
+                customerReturnedCount={row.original.customerReturnedCount}
+                customerCancelledCount={row.original.customerCancelledCount}
+                customerTrustStatus={row.original.customerTrustStatus}
                 onClick={() => onViewRisk?.(row.original)}
-                title={(row.original.riskReasons || []).join(" · ") || "Risk score"}
-              >
-                <Badge
-                  variant="outline"
-                  className={
-                    riskHot
-                      ? "border-rose-300 bg-rose-50 text-rose-700 text-[10px] cursor-pointer"
-                      : "border-emerald-300 bg-emerald-50 text-emerald-700 text-[10px] cursor-pointer"
-                  }
-                >
-                  {riskHot ? `⚠ ${score}/100` : `✓ ${score || 0}`}
-                </Badge>
-              </button>
+              />
             </div>
             {(row.original.courierStatusAr || row.original.driverName || row.original.courierName) && (
               <div className="flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
@@ -508,6 +503,8 @@ export function createRecentOrdersColumns(
               />
               <span>{row.original.in_redex || row.original.redex_tracking_code ? "مُرسل" : "Push"}</span>
             </Button>
+
+            <OrderWhatsAppButton orderId={row.original.id} mode="admin" compact />
 
             <DropdownMenu>
               <DropdownMenuTrigger

@@ -6,7 +6,22 @@ import { ProductLanding, productMetadata } from "@/components/storefront/catalog
 import { getPublishedProductBySlug, listPublishedProducts } from "@/lib/catalog/server";
 import { getCachedPublicSettingsSnapshot } from "@/lib/settings/server";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
+export const dynamicParams = true;
+
+const FALLBACK_STATIC_SLUGS = ["pack1", "pack2", "pack3"] as const;
+
+export async function generateStaticParams(): Promise<Array<{ slug: string }>> {
+  try {
+    const products = await listPublishedProducts();
+    if (products.length > 0) {
+      return products.map((p) => ({ slug: p.slug }));
+    }
+  } catch {
+    // Fall back to canonical slugs when DB is unavailable at build time
+  }
+  return FALLBACK_STATIC_SLUGS.map((slug) => ({ slug }));
+}
 
 type Props = { params: Promise<{ slug: string }> };
 

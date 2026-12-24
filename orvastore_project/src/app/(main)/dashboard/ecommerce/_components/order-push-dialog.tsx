@@ -249,7 +249,6 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
         address: savedAddress,
         productName: order.items,
         price: typeof order.priceNum === "number" ? order.priceNum : undefined,
-        baseUrl: selectedCourier.baseUrl || undefined,
       });
 
       setPushedResult({

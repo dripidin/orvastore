@@ -278,6 +278,8 @@ export function MediaGalleryLightbox({
                   alt={index === safeIndex ? packName : ""}
                   fill
                   priority={index === 0}
+                  fetchPriority={index === 0 ? "high" : undefined}
+                  quality={82}
                   sizes="(max-width: 768px) 100vw, 576px"
                   unoptimized={shouldUseUnoptimizedImage(slide.src)}
                   draggable={false}

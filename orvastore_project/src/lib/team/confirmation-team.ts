@@ -2,14 +2,7 @@ import type { NextRequest } from "next/server";
 
 import { isStaffSessionRevoked, readStaffSession, revokeAllSessionsForMember } from "@/lib/auth/staff-auth";
 import { getCourierProviderManager, listCourierConfigsPublic } from "@/lib/couriers";
-import {
-  applyOrEquals,
-  executeSql,
-  getDatabaseClient,
-  isDatabaseConfigured,
-  queryRows,
-  resolveMysqlConfig,
-} from "@/lib/db";
+import { applyOrEquals, getDatabaseClient, isDatabaseConfigured, isUsingMockDatabaseClient } from "@/lib/db";
 import { mapCourierStatusRich } from "@/lib/delivery/courier-status-mapper";
 import { computeCourierStatusBridgeUpdate } from "@/lib/delivery/status-bridge";
 import { extractWilayaCode69 } from "@/lib/geo/algeria-69";
@@ -17,9 +10,34 @@ import {
   notifyOrderLifecycleStatusChange,
   type OrderLifecycleDispatchOptions,
 } from "@/lib/integrations/order-lifecycle-signals";
+import { normalizeOrderItemsPayload, recalculateOrderTotalsWithItems } from "@/lib/order-items";
 import { getStoredFallbackOrders, saveAllFallbackOrders } from "@/lib/orders-store";
 import { DEFAULT_MOCK_ORDERS } from "@/lib/repository/mock-orders-dataset";
+import { isOrderInSpamQueue } from "@/lib/risk/spam-queue-count";
+import {
+  type ConfirmationPayoutSummary,
+  confirmationPayout,
+  DEFAULT_CONFIRMATION_PAYOUT_DZD,
+  filterStaffQueueScope,
+  type StaffQueueScope,
+  stripAdSourceFields,
+} from "@/lib/team/confirmation-payout";
 import type { ChatOrderMentionSummary } from "@/lib/team/order-mentions";
+import {
+  allowedStaffDiscountPercents,
+  discountDzdFromPercent,
+  normalizeMaxDiscountPercent,
+  percentFromDiscountDzd,
+  resolveStaffDiscountChoice,
+  STAFF_DISCOUNT_BASE_DZD,
+  staffDiscountOptions,
+} from "@/lib/team/staff-discount";
+import {
+  filterManagementScope,
+  type StaffManagementRawOrder,
+  type StaffManagementScope,
+  toStaffManagementRawOrder,
+} from "@/lib/team/staff-management-dto";
 
 import crypto from "node:crypto";
 
@@ -34,6 +52,8 @@ export interface ConfirmationMember {
   active: boolean;
   createdAt: string;
   tokensValidAfter?: number | null;
+  payoutRateDzd?: number | null;
+  maxDiscountPercent?: number;
 }
 
 export interface PublicConfirmationMember {
@@ -42,6 +62,8 @@ export interface PublicConfirmationMember {
   username: string;
   active: boolean;
   createdAt: string;
+  payoutRateDzd?: number | null;
+  maxDiscountPercent?: number;
 }
 
 export interface PhoneReveal {
@@ -91,6 +113,45 @@ export interface StaffOrderQueueItem {
   carrierStatus: string | null;
   carrierStatusAr: string | null;
   remarks: unknown[];
+  isSpam?: boolean;
+  archived?: boolean;
+  staffDiscountMaxPercent?: number;
+  staffDiscountBaseDzd?: number;
+  metadata?: Record<string, unknown>;
+}
+
+export interface TeamAuditEntry {
+  id: string;
+  memberId: string;
+  memberName?: string;
+  orderId: string;
+  action: string;
+  detail: string;
+  createdAt: string;
+}
+
+export interface StaffDiscountPolicy {
+  maxPercent: number;
+  baseDzd: number;
+  allowedPercents: number[];
+  options: Array<{ percent: number; dzd: number }>;
+}
+
+export interface ConfirmationMemberReport {
+  memberId: string;
+  name: string;
+  username: string;
+  active: boolean;
+  revealed: number;
+  confirmed: number;
+  rejected: number;
+  noAnswer: number;
+  confirmationRate: number;
+  deliveredCount: number;
+  openCount: number;
+  payoutDzd: number;
+  payoutRateDzd: number;
+  maxDiscountPercent: number;
 }
 
 export interface VerifiedStaffContext {
@@ -113,16 +174,30 @@ interface TeamState {
   reveals: PhoneReveal[];
   messages: TeamMessage[];
   outcomes: ConfirmationOutcome[];
+  globalPayoutRateDzd: number;
+  memberSettings: Record<string, { payoutRateDzd?: number | null; maxDiscountPercent?: number }>;
+  orderDiscountCaps: Record<string, number>;
+  audit: TeamAuditEntry[];
 }
 
 function getOrCreateTeamStore(): TeamState {
   const globalTeamStore = globalThis as { __orvaConfirmTeam?: TeamState };
-  if (globalTeamStore.__orvaConfirmTeam) return globalTeamStore.__orvaConfirmTeam;
+  if (globalTeamStore.__orvaConfirmTeam) {
+    globalTeamStore.__orvaConfirmTeam.globalPayoutRateDzd ??= DEFAULT_CONFIRMATION_PAYOUT_DZD;
+    globalTeamStore.__orvaConfirmTeam.memberSettings ??= {};
+    globalTeamStore.__orvaConfirmTeam.orderDiscountCaps ??= {};
+    globalTeamStore.__orvaConfirmTeam.audit ??= [];
+    return globalTeamStore.__orvaConfirmTeam;
+  }
   const created: TeamState = {
     members: [],
     reveals: [],
     messages: [],
     outcomes: [],
+    globalPayoutRateDzd: DEFAULT_CONFIRMATION_PAYOUT_DZD,
+    memberSettings: {},
+    orderDiscountCaps: {},
+    audit: [],
   };
   globalTeamStore.__orvaConfirmTeam = created;
   return created;
@@ -136,108 +211,59 @@ function getOrCreateInFlightPushes(): Set<string> {
 }
 const inFlightPushes: Set<string> = getOrCreateInFlightPushes();
 
-let schemaReadyPromise: Promise<void> | null = null;
-let devMysqlUnavailable = false;
+let devDbUnavailable = false;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function currentStoreId(): string {
-  return (process.env.STORE_ID || "orva").trim() || "orva";
+  return (process.env.NEXT_PUBLIC_STORE_ID || process.env.STORE_ID || "orvastore").trim() || "orvastore";
 }
 
-function isDevMysqlConnectionFailure(err: unknown): boolean {
+function buildOrderLookupPairs(idOrNumber: string, extraId?: string): Array<[string, string]> {
+  const pairs: Array<[string, string]> = [];
+  const clean = idOrNumber.trim();
+  const cleanExtra = extraId?.trim();
+  if (cleanExtra && UUID_RE.test(cleanExtra)) {
+    pairs.push(["id", cleanExtra]);
+  } else if (UUID_RE.test(clean)) {
+    pairs.push(["id", clean]);
+  }
+  if (clean) {
+    pairs.push(["order_id", clean], ["order_number", clean]);
+  }
+  return pairs;
+}
+
+function isDevDbConnectionFailure(err: unknown): boolean {
   if (process.env.NODE_ENV === "production") return false;
   const errObj = typeof err === "object" && err !== null ? (err as { code?: string; message?: string }) : null;
   const code = String(errObj?.code ?? "");
   const msg = String(errObj?.message ?? err ?? "");
   return (
-    code === "ER_ACCESS_DENIED_ERROR" ||
+    code === "42P01" ||
+    code === "PGRST205" ||
     code === "ECONNREFUSED" ||
     code === "ETIMEDOUT" ||
     code === "ENOTFOUND" ||
     code === "EHOSTUNREACH" ||
-    code === "PROTOCOL_CONNECTION_LOST" ||
-    msg.includes("Access denied for user") ||
-    msg.includes("ECONNREFUSED") ||
-    msg.includes("ETIMEDOUT")
+    /Access denied for user|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|fetch failed|Database connection is not configured|does not exist|Could not find the table/i.test(
+      msg,
+    )
   );
 }
 
 /**
- * Throws a 500 TeamValidationError for real database failures, while letting local dev MySQL
+ * Throws a 500 TeamValidationError for real database failures, while letting local dev
  * connection denials fall through to the in-memory/dev fallback store.
  */
-function throwUnlessDevMysqlConnectionError(err: unknown, message: string): void {
-  if (isDevMysqlConnectionFailure(err)) {
+function throwUnlessDevDbConnectionError(err: unknown, message: string): void {
+  if (isDevDbConnectionFailure(err)) {
     return;
   }
   throw new TeamValidationError(message, 500);
 }
 
-async function ensureMysqlReady(): Promise<boolean> {
-  if (devMysqlUnavailable || resolveMysqlConfig() === null) return false;
-  schemaReadyPromise ??= (async () => {
-    await executeSql(`
-        CREATE TABLE IF NOT EXISTS confirmation_members (
-          id VARCHAR(64) NOT NULL PRIMARY KEY,
-          store_id VARCHAR(64) NOT NULL DEFAULT 'orva',
-          name VARCHAR(120) NOT NULL,
-          username VARCHAR(80) NOT NULL UNIQUE,
-          password_hash VARCHAR(255) NOT NULL,
-          active TINYINT(1) NOT NULL DEFAULT 1,
-          tokens_valid_after BIGINT NULL DEFAULT NULL,
-          created_at VARCHAR(40) NOT NULL
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-      `);
-    try {
-      await executeSql("ALTER TABLE confirmation_members ADD COLUMN tokens_valid_after BIGINT NULL DEFAULT NULL");
-    } catch (err) {
-      const code =
-        typeof err === "object" && err !== null && "code" in err ? String((err as { code?: unknown }).code) : "";
-      const msg = err instanceof Error ? err.message : String(err ?? "");
-      if (code !== "ER_DUP_FIELDNAME" && !msg.includes("Duplicate column name")) {
-        throw err;
-      }
-    }
-    await executeSql(`
-        CREATE TABLE IF NOT EXISTS confirmation_phone_reveals (
-          order_id VARCHAR(120) NOT NULL,
-          member_id VARCHAR(64) NOT NULL,
-          revealed_at VARCHAR(40) NOT NULL,
-          PRIMARY KEY (order_id, member_id)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-      `);
-    await executeSql(`
-        CREATE TABLE IF NOT EXISTS confirmation_outcomes (
-          order_id VARCHAR(120) NOT NULL PRIMARY KEY,
-          member_id VARCHAR(64) NOT NULL,
-          outcome VARCHAR(24) NOT NULL,
-          recorded_at VARCHAR(40) NOT NULL
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-      `);
-    await executeSql(`
-        CREATE TABLE IF NOT EXISTS confirmation_messages (
-          id VARCHAR(64) NOT NULL PRIMARY KEY,
-          member_id VARCHAR(64) NOT NULL,
-          sender VARCHAR(16) NOT NULL,
-          body VARCHAR(1000) NOT NULL,
-          created_at VARCHAR(40) NOT NULL,
-          INDEX idx_confirm_msg_member (member_id)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-      `);
-  })().catch((err) => {
-    schemaReadyPromise = null;
-    throw err;
-  });
-  try {
-    await schemaReadyPromise;
-    return true;
-  } catch (err) {
-    if (isDevMysqlConnectionFailure(err)) {
-      devMysqlUnavailable = true;
-      console.warn("[confirmation-team] Remote MySQL unreachable in local dev; using in-memory team store.");
-      return false;
-    }
-    throw err;
-  }
+function isDbReady(): boolean {
+  return !devDbUnavailable && !isUsingMockDatabaseClient() && isDatabaseConfigured();
 }
 
 function hashPassword(password: string, salt = crypto.randomBytes(16).toString("hex")): string {
@@ -266,9 +292,27 @@ export function __testResetConfirmationTeamMemory(): void {
   memState.reveals = [];
   memState.messages = [];
   memState.outcomes = [];
+  memState.globalPayoutRateDzd = DEFAULT_CONFIRMATION_PAYOUT_DZD;
+  memState.memberSettings = {};
+  memState.orderDiscountCaps = {};
+  memState.audit = [];
   inFlightPushes.clear();
-  devMysqlUnavailable = false;
-  schemaReadyPromise = null;
+  devDbUnavailable = false;
+}
+
+function recordTeamAudit(entry: Omit<TeamAuditEntry, "id" | "createdAt"> & { createdAt?: string }): void {
+  memState.audit.unshift({
+    id: crypto.randomUUID(),
+    memberId: entry.memberId,
+    ...(entry.memberName ? { memberName: entry.memberName } : {}),
+    orderId: entry.orderId,
+    action: entry.action,
+    detail: entry.detail,
+    createdAt: entry.createdAt || new Date().toISOString(),
+  });
+  if (memState.audit.length > 500) {
+    memState.audit.length = 500;
+  }
 }
 
 const ALGERIAN_PHONE_IN_TEXT_RE = /(?<!\d)(?:\+?2130?|002130?|0)[567]\d{8}(?!\d)/g;
@@ -334,29 +378,30 @@ async function getConfirmationMemberAuthRecordById(
   const cleanId = String(id || "").trim();
   if (!cleanId) return null;
 
-  if (await ensureMysqlReady()) {
-    const rows = await queryRows<{
-      id: string;
-      name: string;
-      username: string;
-      active: number;
-      created_at: string;
-      tokens_valid_after: number | string | null;
-    }>(
-      "SELECT id, name, username, active, created_at, tokens_valid_after FROM confirmation_members WHERE id = ? LIMIT 1",
-      [cleanId],
-    );
-    const r = rows[0];
-    if (!r) return null;
-    const validAfterNum = r.tokens_valid_after != null ? Number(r.tokens_valid_after) : null;
-    return {
-      id: r.id,
-      name: r.name,
-      username: r.username,
-      active: Boolean(r.active),
-      createdAt: r.created_at,
-      tokensValidAfter: validAfterNum !== null && Number.isFinite(validAfterNum) ? validAfterNum : null,
-    };
+  if (isDbReady()) {
+    try {
+      const db = getDatabaseClient();
+      const { data: r, error } = await db
+        .from("confirmation_members")
+        .select("id, name, username, active, created_at, tokens_valid_after")
+        .eq("id", cleanId)
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      if (!r) return null;
+      const validAfterNum = r.tokens_valid_after != null ? Number(r.tokens_valid_after) : null;
+      return {
+        id: String(r.id),
+        name: String(r.name),
+        username: String(r.username),
+        active: Boolean(r.active),
+        createdAt: String(r.created_at),
+        tokensValidAfter: validAfterNum !== null && Number.isFinite(validAfterNum) ? validAfterNum : null,
+      };
+    } catch (err) {
+      if (!isDevDbConnectionFailure(err)) throw err;
+      devDbUnavailable = true;
+    }
   }
 
   const found = memState.members.find((m) => m.id === cleanId);
@@ -397,28 +442,121 @@ export async function verifyActiveStaffSession(
   };
 }
 
-export async function listConfirmationMembers(): Promise<PublicConfirmationMember[]> {
-  if (await ensureMysqlReady()) {
-    const rows = await queryRows<{
-      id: string;
-      name: string;
-      username: string;
-      active: number;
-      created_at: string;
-    }>(
-      "SELECT id, name, username, active, created_at FROM confirmation_members WHERE store_id = ? ORDER BY created_at ASC",
-      [currentStoreId()],
-    );
-    return rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      username: r.username,
-      active: Boolean(r.active),
-      createdAt: r.created_at,
-    }));
+function withMemberSettings(member: PublicConfirmationMember): PublicConfirmationMember {
+  const settings = memState.memberSettings[member.id];
+  return {
+    ...member,
+    payoutRateDzd:
+      settings && "payoutRateDzd" in settings ? (settings.payoutRateDzd ?? null) : (member.payoutRateDzd ?? null),
+    maxDiscountPercent:
+      settings?.maxDiscountPercent != null
+        ? normalizeMaxDiscountPercent(settings.maxDiscountPercent)
+        : normalizeMaxDiscountPercent(member.maxDiscountPercent ?? 10),
+  };
+}
+
+export function getConfirmationPayoutRate(): number {
+  const rate = Number(memState.globalPayoutRateDzd);
+  return Number.isFinite(rate) && rate >= 0 ? Math.round(rate) : DEFAULT_CONFIRMATION_PAYOUT_DZD;
+}
+
+export function setConfirmationPayoutRate(rateDzd: number): number {
+  if (!Number.isFinite(rateDzd) || rateDzd < 0 || rateDzd > 100000) {
+    throw new TeamValidationError("سعر التأكيد يجب أن يكون رقماً موجباً صالحاً.", 400);
+  }
+  const cleanRate = Math.round(rateDzd);
+  memState.globalPayoutRateDzd = cleanRate;
+  return cleanRate;
+}
+
+export async function getMemberPayoutRate(memberId: string): Promise<number> {
+  const cleanId = String(memberId || "").trim();
+  const settings = cleanId ? memState.memberSettings[cleanId] : undefined;
+  if (settings?.payoutRateDzd != null && Number.isFinite(settings.payoutRateDzd) && settings.payoutRateDzd >= 0) {
+    return Math.round(settings.payoutRateDzd);
+  }
+  const mem = cleanId ? memState.members.find((m) => m.id === cleanId) : undefined;
+  if (mem?.payoutRateDzd != null && Number.isFinite(mem.payoutRateDzd) && mem.payoutRateDzd >= 0) {
+    return Math.round(mem.payoutRateDzd);
+  }
+  return getConfirmationPayoutRate();
+}
+
+export async function summarizeMemberPayout(
+  memberId: string,
+  orders: ReadonlyArray<{ status?: string | null }>,
+): Promise<ConfirmationPayoutSummary> {
+  const rateDzd = await getMemberPayoutRate(memberId);
+  return confirmationPayout(rateDzd, orders);
+}
+
+export async function updateConfirmationMemberSettings(
+  id: string,
+  patch: { payoutRateDzd?: number | null; maxDiscountPercent?: number },
+): Promise<PublicConfirmationMember> {
+  const cleanId = String(id || "").trim();
+  if (!cleanId) throw new TeamValidationError("معرّف العضو مطلوب.", 400);
+
+  const member = await getConfirmationMemberById(cleanId);
+  if (!member) throw new TeamValidationError("العضو غير موجود.", 404);
+
+  const prev = memState.memberSettings[cleanId] ?? {};
+  const nextSettings: { payoutRateDzd?: number | null; maxDiscountPercent?: number } = { ...prev };
+
+  if ("payoutRateDzd" in patch) {
+    if (patch.payoutRateDzd === null || patch.payoutRateDzd === undefined) {
+      nextSettings.payoutRateDzd = null;
+    } else {
+      const rate = Number(patch.payoutRateDzd);
+      if (!Number.isFinite(rate) || rate < 0 || rate > 100000) {
+        throw new TeamValidationError("سعر المسلّمة للعضو يجب أن يكون رقماً موجباً صالحاً.", 400);
+      }
+      nextSettings.payoutRateDzd = Math.round(rate);
+    }
   }
 
-  return memState.members.map(({ passwordHash: _hash, storeId: _store, tokensValidAfter: _tva, ...member }) => member);
+  if (patch.maxDiscountPercent !== undefined) {
+    nextSettings.maxDiscountPercent = normalizeMaxDiscountPercent(patch.maxDiscountPercent);
+  }
+
+  memState.memberSettings[cleanId] = nextSettings;
+  const memInList = memState.members.find((m) => m.id === cleanId);
+  if (memInList) {
+    if ("payoutRateDzd" in nextSettings) memInList.payoutRateDzd = nextSettings.payoutRateDzd;
+    if (nextSettings.maxDiscountPercent !== undefined) memInList.maxDiscountPercent = nextSettings.maxDiscountPercent;
+  }
+
+  return withMemberSettings(member);
+}
+
+export async function listConfirmationMembers(): Promise<PublicConfirmationMember[]> {
+  if (isDbReady()) {
+    try {
+      const db = getDatabaseClient();
+      const { data: rows, error } = await db
+        .from("confirmation_members")
+        .select("id, name, username, active, created_at")
+        .eq("store_id", currentStoreId())
+        .order("created_at", { ascending: true });
+      if (error) throw error;
+      return (rows ?? []).map((r: any) =>
+        withMemberSettings({
+          id: String(r.id),
+          name: String(r.name),
+          username: String(r.username),
+          active: Boolean(r.active),
+          createdAt: String(r.created_at),
+        }),
+      );
+    } catch (err) {
+      if (!isDevDbConnectionFailure(err)) throw err;
+      devDbUnavailable = true;
+    }
+  }
+
+  return memState.members.map(({ passwordHash: _hash, storeId: _store, tokensValidAfter: _tva, ...member }) =>
+    withMemberSettings(member),
+  );
 }
 
 export async function createConfirmationMember(input: {
@@ -441,18 +579,45 @@ export async function createConfirmationMember(input: {
   const passwordHash = hashPassword(password);
   const storeId = currentStoreId();
 
-  if (await ensureMysqlReady()) {
-    const existing = await queryRows<{ id: string }>("SELECT id FROM confirmation_members WHERE username = ? LIMIT 1", [
-      username,
-    ]);
-    if (existing.length > 0) {
-      throw new TeamValidationError("اسم الدخول مستخدم مسبقاً.", 409);
+  if (isDbReady()) {
+    try {
+      const db = getDatabaseClient();
+      const { data: existing, error: readErr } = await db
+        .from("confirmation_members")
+        .select("id")
+        .eq("username", username)
+        .limit(1)
+        .maybeSingle();
+      if (readErr) throw readErr;
+      if (existing) {
+        throw new TeamValidationError("اسم الدخول مستخدم مسبقاً.", 409);
+      }
+      const { error: insErr } = await db.from("confirmation_members").insert({
+        id,
+        store_id: storeId,
+        name,
+        username,
+        password_hash: passwordHash,
+        active: true,
+        created_at: createdAt,
+      });
+      if (insErr) {
+        if (
+          insErr.code === "23505" ||
+          String(insErr.message || "")
+            .toLowerCase()
+            .includes("duplicate")
+        ) {
+          throw new TeamValidationError("اسم الدخول مستخدم مسبقاً.", 409);
+        }
+        throw insErr;
+      }
+      return { id, name, username, active: true, createdAt };
+    } catch (err) {
+      if (err instanceof TeamValidationError) throw err;
+      if (!isDevDbConnectionFailure(err)) throw err;
+      devDbUnavailable = true;
     }
-    await executeSql(
-      "INSERT INTO confirmation_members (id, store_id, name, username, password_hash, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)",
-      [id, storeId, name, username, passwordHash, createdAt],
-    );
-    return { id, name, username, active: true, createdAt };
   }
 
   if (memState.members.some((m) => m.username === username)) {
@@ -479,21 +644,35 @@ export async function setConfirmationMemberActive(
   if (!cleanId) throw new TeamValidationError("معرّف العضو مطلوب.", 400);
 
   if (!active) {
-    if (await ensureMysqlReady()) {
-      const existingRows = await queryRows<{ tokens_valid_after: number | string | null }>(
-        "SELECT tokens_valid_after FROM confirmation_members WHERE id = ? LIMIT 1",
-        [cleanId],
-      );
-      if (existingRows.length === 0) throw new TeamValidationError("العضو غير موجود.", 404);
-      const prev = Number(existingRows[0].tokens_valid_after ?? 0) || 0;
-      const cutoff = Math.max(Date.now(), prev + 1);
-      revokeAllSessionsForMember(cleanId, cutoff);
-      const res = await executeSql(
-        "UPDATE confirmation_members SET active = 0, tokens_valid_after = GREATEST(COALESCE(tokens_valid_after, 0), ?) WHERE id = ?",
-        [cutoff, cleanId],
-      );
-      if (res.affectedRows === 0) throw new TeamValidationError("العضو غير موجود.", 404);
-      return { id: cleanId, active: false };
+    if (isDbReady()) {
+      try {
+        const db = getDatabaseClient();
+        const { data: existing, error: readErr } = await db
+          .from("confirmation_members")
+          .select("tokens_valid_after")
+          .eq("id", cleanId)
+          .limit(1)
+          .maybeSingle();
+        if (readErr) throw readErr;
+        if (!existing) throw new TeamValidationError("العضو غير موجود.", 404);
+        const prev = Number(existing.tokens_valid_after ?? 0) || 0;
+        const cutoff = Math.max(Date.now(), prev + 1);
+        revokeAllSessionsForMember(cleanId, cutoff);
+        const { data: updated, error: updErr } = await db
+          .from("confirmation_members")
+          .update({ active: false, tokens_valid_after: cutoff })
+          .eq("id", cleanId)
+          .select("id");
+        if (updErr) throw updErr;
+        if (!Array.isArray(updated) || updated.length === 0) {
+          throw new TeamValidationError("العضو غير موجود.", 404);
+        }
+        return { id: cleanId, active: false };
+      } catch (err) {
+        if (err instanceof TeamValidationError) throw err;
+        if (!isDevDbConnectionFailure(err)) throw err;
+        devDbUnavailable = true;
+      }
     }
 
     const member = memState.members.find((item) => item.id === cleanId);
@@ -507,10 +686,24 @@ export async function setConfirmationMemberActive(
 
   // Reactivation: DO NOT clear tokensValidAfter or revokeAllSessionsForMember!
   // Pre-deactivation tokens remain permanently revoked until member performs a fresh login.
-  if (await ensureMysqlReady()) {
-    const res = await executeSql("UPDATE confirmation_members SET active = 1 WHERE id = ?", [cleanId]);
-    if (res.affectedRows === 0) throw new TeamValidationError("العضو غير موجود.", 404);
-    return { id: cleanId, active: true };
+  if (isDbReady()) {
+    try {
+      const db = getDatabaseClient();
+      const { data: updated, error: updErr } = await db
+        .from("confirmation_members")
+        .update({ active: true })
+        .eq("id", cleanId)
+        .select("id");
+      if (updErr) throw updErr;
+      if (!Array.isArray(updated) || updated.length === 0) {
+        throw new TeamValidationError("العضو غير موجود.", 404);
+      }
+      return { id: cleanId, active: true };
+    } catch (err) {
+      if (err instanceof TeamValidationError) throw err;
+      if (!isDevDbConnectionFailure(err)) throw err;
+      devDbUnavailable = true;
+    }
   }
 
   const member = memState.members.find((item) => item.id === cleanId);
@@ -519,9 +712,7 @@ export async function setConfirmationMemberActive(
   return { id: member.id, active: true };
 }
 
-export async function resetConfirmationMemberPassword(
-  id: string,
-): Promise<{ id: string; newPassword: string }> {
+export async function resetConfirmationMemberPassword(id: string): Promise<{ id: string; newPassword: string }> {
   const cleanId = String(id || "").trim();
   if (!cleanId) throw new TeamValidationError("معرّف العضو مطلوب.", 400);
 
@@ -529,14 +720,25 @@ export async function resetConfirmationMemberPassword(
   const passwordHash = hashPassword(newPassword);
   const cutoff = Date.now();
 
-  if (await ensureMysqlReady()) {
-    const res = await executeSql(
-      "UPDATE confirmation_members SET password_hash = ?, tokens_valid_after = ? WHERE id = ?",
-      [passwordHash, cutoff, cleanId],
-    );
-    if (res.affectedRows === 0) throw new TeamValidationError("العضو غير موجود.", 404);
-    revokeAllSessionsForMember(cleanId, cutoff);
-    return { id: cleanId, newPassword };
+  if (isDbReady()) {
+    try {
+      const db = getDatabaseClient();
+      const { data: updated, error: updErr } = await db
+        .from("confirmation_members")
+        .update({ password_hash: passwordHash, tokens_valid_after: cutoff })
+        .eq("id", cleanId)
+        .select("id");
+      if (updErr) throw updErr;
+      if (!Array.isArray(updated) || updated.length === 0) {
+        throw new TeamValidationError("العضو غير موجود.", 404);
+      }
+      revokeAllSessionsForMember(cleanId, cutoff);
+      return { id: cleanId, newPassword };
+    } catch (err) {
+      if (err instanceof TeamValidationError) throw err;
+      if (!isDevDbConnectionFailure(err)) throw err;
+      devDbUnavailable = true;
+    }
   }
 
   const member = memState.members.find((item) => item.id === cleanId);
@@ -557,27 +759,28 @@ export async function authenticateConfirmationMember(
   const rawPass = String(password || "");
   if (!cleanUser || !rawPass) return null;
 
-  if (await ensureMysqlReady()) {
-    const rows = await queryRows<{
-      id: string;
-      name: string;
-      username: string;
-      password_hash: string;
-      active: number;
-      tokens_valid_after: number | string | null;
-    }>(
-      "SELECT id, name, username, password_hash, active, tokens_valid_after FROM confirmation_members WHERE username = ? LIMIT 1",
-      [cleanUser],
-    );
-    const row = rows[0];
-    if (!row?.active || !passwordMatches(rawPass, row.password_hash)) return null;
-    const validAfterNum = row.tokens_valid_after != null ? Number(row.tokens_valid_after) : null;
-    return {
-      id: row.id,
-      name: row.name,
-      username: row.username,
-      tokensValidAfter: validAfterNum !== null && Number.isFinite(validAfterNum) ? validAfterNum : null,
-    };
+  if (isDbReady()) {
+    try {
+      const db = getDatabaseClient();
+      const { data: row, error } = await db
+        .from("confirmation_members")
+        .select("id, name, username, password_hash, active, tokens_valid_after")
+        .eq("username", cleanUser)
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      if (!row?.active || !passwordMatches(rawPass, String(row.password_hash))) return null;
+      const validAfterNum = row.tokens_valid_after != null ? Number(row.tokens_valid_after) : null;
+      return {
+        id: String(row.id),
+        name: String(row.name),
+        username: String(row.username),
+        tokensValidAfter: validAfterNum !== null && Number.isFinite(validAfterNum) ? validAfterNum : null,
+      };
+    } catch (err) {
+      if (!isDevDbConnectionFailure(err)) throw err;
+      devDbUnavailable = true;
+    }
   }
 
   const member = memState.members.find((item) => item.username === cleanUser && item.active);
@@ -608,34 +811,55 @@ export async function revealOrderPhone(
   const canonicalKey = activeOrder.orderNumber || cleanOrder;
 
   const now = new Date().toISOString();
-  let reveal: PhoneReveal;
+  let reveal: PhoneReveal | undefined;
 
-  if (await ensureMysqlReady()) {
-    const placeholders = keys.map(() => "?").join(", ");
-    const existingRows = await queryRows<{ order_id: string; member_id: string; revealed_at: string }>(
-      `SELECT order_id, member_id, revealed_at FROM confirmation_phone_reveals WHERE member_id = ? AND order_id IN (${placeholders}) LIMIT 1`,
-      [cleanMember, ...keys],
-    );
-    if (existingRows[0]) {
-      reveal = {
-        orderId: existingRows[0].order_id,
-        memberId: existingRows[0].member_id,
-        revealedAt: existingRows[0].revealed_at,
-      };
-    } else {
-      await executeSql(
-        "INSERT IGNORE INTO confirmation_phone_reveals (order_id, member_id, revealed_at) VALUES (?, ?, ?)",
-        [canonicalKey, cleanMember, now],
-      );
-      const rows = await queryRows<{ order_id: string; member_id: string; revealed_at: string }>(
-        "SELECT order_id, member_id, revealed_at FROM confirmation_phone_reveals WHERE order_id = ? AND member_id = ? LIMIT 1",
-        [canonicalKey, cleanMember],
-      );
-      reveal = rows[0]
-        ? { orderId: rows[0].order_id, memberId: rows[0].member_id, revealedAt: rows[0].revealed_at }
-        : { orderId: canonicalKey, memberId: cleanMember, revealedAt: now };
+  if (isDbReady()) {
+    try {
+      const db = getDatabaseClient();
+      const { data: existingRows, error: readErr } = await db
+        .from("confirmation_phone_reveals")
+        .select("order_id, member_id, revealed_at")
+        .eq("member_id", cleanMember)
+        .in("order_id", keys)
+        .limit(1);
+      if (readErr) throw readErr;
+      if (existingRows?.[0]) {
+        reveal = {
+          orderId: String(existingRows[0].order_id),
+          memberId: String(existingRows[0].member_id),
+          revealedAt: String(existingRows[0].revealed_at),
+        };
+      } else {
+        const { error: upsertErr } = await db
+          .from("confirmation_phone_reveals")
+          .upsert(
+            { order_id: canonicalKey, member_id: cleanMember, revealed_at: now },
+            { onConflict: "order_id,member_id", ignoreDuplicates: true },
+          );
+        if (upsertErr) throw upsertErr;
+        const { data: row, error: refErr } = await db
+          .from("confirmation_phone_reveals")
+          .select("order_id, member_id, revealed_at")
+          .eq("order_id", canonicalKey)
+          .eq("member_id", cleanMember)
+          .limit(1)
+          .maybeSingle();
+        if (refErr) throw refErr;
+        reveal = row
+          ? {
+              orderId: String(row.order_id),
+              memberId: String(row.member_id),
+              revealedAt: String(row.revealed_at),
+            }
+          : { orderId: canonicalKey, memberId: cleanMember, revealedAt: now };
+      }
+    } catch (err) {
+      if (!isDevDbConnectionFailure(err)) throw err;
+      devDbUnavailable = true;
     }
-  } else {
+  }
+
+  if (!reveal) {
     const existing = memState.reveals.find((item) => item.memberId === cleanMember && keys.includes(item.orderId));
     if (existing) {
       reveal = existing;
@@ -646,6 +870,13 @@ export async function revealOrderPhone(
   }
 
   const phone = activeOrder.customerPhone || (await lookupRawOrderPhone(canonicalKey));
+  recordTeamAudit({
+    memberId: cleanMember,
+    orderId: canonicalKey,
+    action: "reveal",
+    detail: "كشف رقم هاتف الزبون",
+    createdAt: reveal.revealedAt,
+  });
   return { reveal, phone };
 }
 
@@ -654,12 +885,22 @@ export async function hasRevealedPhone(memberId: string, orderId: string): Promi
   const cleanOrder = String(orderId || "").trim();
   if (!cleanMember || !cleanOrder) return false;
 
-  if (await ensureMysqlReady()) {
-    const rows = await queryRows<{ order_id: string }>(
-      "SELECT order_id FROM confirmation_phone_reveals WHERE order_id = ? AND member_id = ? LIMIT 1",
-      [cleanOrder, cleanMember],
-    );
-    return rows.length > 0;
+  if (isDbReady()) {
+    try {
+      const db = getDatabaseClient();
+      const { data: row, error } = await db
+        .from("confirmation_phone_reveals")
+        .select("order_id")
+        .eq("order_id", cleanOrder)
+        .eq("member_id", cleanMember)
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      return Boolean(row);
+    } catch (err) {
+      if (!isDevDbConnectionFailure(err)) throw err;
+      devDbUnavailable = true;
+    }
   }
 
   return memState.reveals.some((item) => item.memberId === cleanMember && item.orderId === cleanOrder);
@@ -682,28 +923,46 @@ export async function recordConfirmationOutcome(input: ConfirmationOutcome): Pro
   const keys = canonicalOrderKeys(activeOrder, cleanOrder);
   const at = input.at || new Date().toISOString();
 
-  if (await ensureMysqlReady()) {
-    const placeholders = keys.map(() => "?").join(", ");
-    const existingRows = await queryRows<{ order_id: string; member_id: string; outcome: ConfirmationOutcomeValue }>(
-      `SELECT order_id, member_id, outcome FROM confirmation_outcomes WHERE order_id IN (${placeholders}) LIMIT 1`,
-      keys,
-    );
-    const existing = existingRows[0];
-    if (
-      existing &&
-      existing.member_id !== cleanMember &&
-      (existing.outcome === "confirmed" || existing.outcome === "rejected")
-    ) {
-      throw new TeamValidationError("تم حسم نتيجة هذه الطلبية مسبقاً من طرف مؤكد آخر.", 409);
+  let savedToDb = false;
+  if (isDbReady()) {
+    try {
+      const db = getDatabaseClient();
+      const { data: existingRows, error: readErr } = await db
+        .from("confirmation_outcomes")
+        .select("order_id, member_id, outcome")
+        .in("order_id", keys)
+        .limit(1);
+      if (readErr) throw readErr;
+      const existing = existingRows?.[0] as
+        | { order_id: string; member_id: string; outcome: ConfirmationOutcomeValue }
+        | undefined;
+      if (
+        existing &&
+        existing.member_id !== cleanMember &&
+        (existing.outcome === "confirmed" || existing.outcome === "rejected")
+      ) {
+        throw new TeamValidationError("تم حسم نتيجة هذه الطلبية مسبقاً من طرف مؤكد آخر.", 409);
+      }
+      const targetOrderKey = existing?.order_id ?? (activeOrder.orderNumber || cleanOrder);
+      const { error: upsertErr } = await db.from("confirmation_outcomes").upsert(
+        {
+          order_id: targetOrderKey,
+          member_id: cleanMember,
+          outcome: input.outcome,
+          recorded_at: at,
+        },
+        { onConflict: "order_id" },
+      );
+      if (upsertErr) throw upsertErr;
+      savedToDb = true;
+    } catch (err) {
+      if (err instanceof TeamValidationError) throw err;
+      if (!isDevDbConnectionFailure(err)) throw err;
+      devDbUnavailable = true;
     }
-    const targetOrderKey = existing?.order_id || activeOrder.orderNumber || cleanOrder;
-    await executeSql(
-      `INSERT INTO confirmation_outcomes (order_id, member_id, outcome, recorded_at)
-       VALUES (?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE member_id = VALUES(member_id), outcome = VALUES(outcome), recorded_at = VALUES(recorded_at)`,
-      [targetOrderKey, cleanMember, input.outcome, at],
-    );
-  } else {
+  }
+
+  if (!savedToDb) {
     const existingIdx = memState.outcomes.findIndex((o) => keys.includes(o.orderId));
     const existing = existingIdx >= 0 ? memState.outcomes[existingIdx] : undefined;
     if (
@@ -729,6 +988,13 @@ export async function recordConfirmationOutcome(input: ConfirmationOutcome): Pro
     activeOrder.status,
     input.signalOptions,
   );
+  recordTeamAudit({
+    memberId: cleanMember,
+    orderId: activeOrder.orderNumber || cleanOrder,
+    action: input.outcome,
+    detail: `تحديث نتيجة التأكيد: ${input.outcome}`,
+    createdAt: at,
+  });
 }
 
 async function emitStaffLifecycleSignal(
@@ -736,7 +1002,7 @@ async function emitStaffLifecycleSignal(
   previousStatus: string | null | undefined,
   nextStatus: string | null | undefined,
   signalOptions?: OrderLifecycleDispatchOptions,
-  extra?: { occurredAt?: string; orderSnapshot?: Record<string, unknown> },
+  extra?: { occurredAt?: string; statusSource?: string; orderSnapshot?: Record<string, unknown> },
 ): Promise<void> {
   const nextUpper = String(nextStatus ?? "")
     .trim()
@@ -749,6 +1015,7 @@ async function emitStaffLifecycleSignal(
         previousStatus,
         nextStatus: nextUpper,
         occurredAt: extra?.occurredAt,
+        statusSource: extra?.statusSource,
         orderSnapshot: extra?.orderSnapshot,
       },
       signalOptions,
@@ -781,14 +1048,12 @@ async function syncOrderStatusFromOutcome(
   if (isDatabaseConfigured()) {
     try {
       const db = getDatabaseClient() as any;
-      const clean = orderId.trim();
-      const { data: row, error: readErr } = await applyOrEquals(db.from("orders").select("id, status, remarks"), [
-        ["id", clean],
-        ["order_id", clean],
-        ["order_number", clean],
-      ]).maybeSingle();
+      const { data: row, error: readErr } = await applyOrEquals(
+        db.from("orders").select("id, status, remarks"),
+        buildOrderLookupPairs(orderId),
+      ).maybeSingle();
       if (readErr) {
-        throwUnlessDevMysqlConnectionError(readErr, "تعذر قراءة بيانات الطلبية من قاعدة البيانات.");
+        throwUnlessDevDbConnectionError(readErr, "تعذر قراءة بيانات الطلبية من قاعدة البيانات.");
       } else if (row) {
         const previousStatus = String(row.status ?? fallbackPreviousStatus ?? "");
         const remarks = Array.isArray(row.remarks) ? [...row.remarks, note] : [note];
@@ -800,11 +1065,12 @@ async function syncOrderStatusFromOutcome(
           })
           .eq("id", row.id);
         if (updErr) {
-          throwUnlessDevMysqlConnectionError(updErr, "تعذر تحديث حالة الطلبية في قاعدة البيانات.");
+          throwUnlessDevDbConnectionError(updErr, "تعذر تحديث حالة الطلبية في قاعدة البيانات.");
         } else {
           if (nextStatus) {
             await emitStaffLifecycleSignal(orderId, previousStatus, nextStatus, signalOptions, {
               occurredAt: at,
+              statusSource: "confirmation_staff",
               ...(nextStatus === "CONFIRMED" ? { orderSnapshot: { confirmed_at: at } } : {}),
             });
           }
@@ -813,7 +1079,7 @@ async function syncOrderStatusFromOutcome(
       }
     } catch (err) {
       if (err instanceof TeamValidationError) throw err;
-      throwUnlessDevMysqlConnectionError(err, "تعذر تحديث حالة الطلبية في قاعدة البيانات.");
+      throwUnlessDevDbConnectionError(err, "تعذر تحديث حالة الطلبية في قاعدة البيانات.");
     }
   }
 
@@ -837,6 +1103,7 @@ async function syncOrderStatusFromOutcome(
   if (changed && nextStatus) {
     await emitStaffLifecycleSignal(orderId, fbPrevStatus, nextStatus, signalOptions, {
       occurredAt: at,
+      statusSource: "confirmation_staff",
       ...(nextStatus === "CONFIRMED" ? { orderSnapshot: { confirmed_at: at } } : {}),
     });
   }
@@ -911,12 +1178,22 @@ export async function addTeamMessage(input: Omit<TeamMessage, "id" | "createdAt"
     createdAt: new Date().toISOString(),
   };
 
-  if (await ensureMysqlReady()) {
-    await executeSql(
-      "INSERT INTO confirmation_messages (id, member_id, sender, body, created_at) VALUES (?, ?, ?, ?, ?)",
-      [message.id, message.memberId, message.from, message.body, message.createdAt],
-    );
-    return message;
+  if (isDbReady()) {
+    try {
+      const db = getDatabaseClient();
+      const { error } = await db.from("confirmation_messages").insert({
+        id: message.id,
+        member_id: message.memberId,
+        sender: message.from,
+        body: message.body,
+        created_at: message.createdAt,
+      });
+      if (error) throw error;
+      return message;
+    } catch (err) {
+      if (!isDevDbConnectionFailure(err)) throw err;
+      devDbUnavailable = true;
+    }
   }
 
   memState.messages.push(message);
@@ -925,34 +1202,31 @@ export async function addTeamMessage(input: Omit<TeamMessage, "id" | "createdAt"
 
 export async function listTeamMessages(memberId?: string): Promise<TeamMessage[]> {
   const cleanMember = memberId?.trim();
-  if (await ensureMysqlReady()) {
-    const rows = cleanMember
-      ? await queryRows<{
-          id: string;
-          member_id: string;
-          sender: "member" | "admin";
-          body: string;
-          created_at: string;
-        }>(
-          "SELECT id, member_id, sender, body, created_at FROM confirmation_messages WHERE member_id = ? ORDER BY created_at ASC LIMIT 200",
-          [cleanMember],
-        )
-      : await queryRows<{
-          id: string;
-          member_id: string;
-          sender: "member" | "admin";
-          body: string;
-          created_at: string;
-        }>(
-          "SELECT id, member_id, sender, body, created_at FROM confirmation_messages ORDER BY created_at ASC LIMIT 300",
-        );
-    return rows.map((r) => ({
-      id: r.id,
-      memberId: r.member_id,
-      from: r.sender,
-      body: r.body,
-      createdAt: r.created_at,
-    }));
+  if (isDbReady()) {
+    try {
+      const db = getDatabaseClient();
+      let query = db
+        .from("confirmation_messages")
+        .select("id, member_id, sender, body, created_at")
+        .order("created_at", { ascending: true });
+      if (cleanMember) {
+        query = query.eq("member_id", cleanMember).limit(200);
+      } else {
+        query = query.limit(300);
+      }
+      const { data: rows, error } = await query;
+      if (error) throw error;
+      return (rows ?? []).map((r: any) => ({
+        id: String(r.id),
+        memberId: String(r.member_id),
+        from: r.sender === "admin" ? "admin" : "member",
+        body: String(r.body),
+        createdAt: String(r.created_at),
+      }));
+    } catch (err) {
+      if (!isDevDbConnectionFailure(err)) throw err;
+      devDbUnavailable = true;
+    }
   }
 
   return memState.messages.filter((m) => !cleanMember || m.memberId === cleanMember);
@@ -964,23 +1238,30 @@ export async function confirmationKpi() {
   let reveals: PhoneReveal[] = memState.reveals;
   let outcomes: ConfirmationOutcome[] = memState.outcomes;
 
-  if (await ensureMysqlReady()) {
-    const rRows = await queryRows<{ order_id: string; member_id: string; revealed_at: string }>(
-      "SELECT order_id, member_id, revealed_at FROM confirmation_phone_reveals",
-    );
-    const oRows = await queryRows<{
-      order_id: string;
-      member_id: string;
-      outcome: ConfirmationOutcomeValue;
-      recorded_at: string;
-    }>("SELECT order_id, member_id, outcome, recorded_at FROM confirmation_outcomes");
-    reveals = rRows.map((r) => ({ orderId: r.order_id, memberId: r.member_id, revealedAt: r.revealed_at }));
-    outcomes = oRows.map((o) => ({
-      orderId: o.order_id,
-      memberId: o.member_id,
-      outcome: o.outcome,
-      at: o.recorded_at,
-    }));
+  if (isDbReady()) {
+    try {
+      const db = getDatabaseClient();
+      const [rRes, oRes] = await Promise.all([
+        db.from("confirmation_phone_reveals").select("order_id, member_id, revealed_at"),
+        db.from("confirmation_outcomes").select("order_id, member_id, outcome, recorded_at"),
+      ]);
+      if (rRes.error) throw rRes.error;
+      if (oRes.error) throw oRes.error;
+      reveals = (rRes.data ?? []).map((r: any) => ({
+        orderId: String(r.order_id),
+        memberId: String(r.member_id),
+        revealedAt: String(r.revealed_at),
+      }));
+      outcomes = (oRes.data ?? []).map((o: any) => ({
+        orderId: String(o.order_id),
+        memberId: String(o.member_id),
+        outcome: o.outcome as ConfirmationOutcomeValue,
+        at: String(o.recorded_at),
+      }));
+    } catch (err) {
+      if (!isDevDbConnectionFailure(err)) throw err;
+      devDbUnavailable = true;
+    }
   }
 
   return members.map((member) => {
@@ -1006,12 +1287,10 @@ export async function confirmationKpi() {
 async function lookupRawOrderPhone(orderId: string): Promise<string | null> {
   try {
     const db = getDatabaseClient() as any;
-    const clean = orderId.trim();
-    const { data } = await applyOrEquals(db.from("orders").select("customer_phone, phone"), [
-      ["id", clean],
-      ["order_id", clean],
-      ["order_number", clean],
-    ]).maybeSingle();
+    const { data } = await applyOrEquals(
+      db.from("orders").select("customer_phone, phone"),
+      buildOrderLookupPairs(orderId),
+    ).maybeSingle();
     if (data) {
       const p = String(data.customer_phone || data.phone || "").trim();
       if (p) return p;
@@ -1055,9 +1334,70 @@ interface OperationalRawOrder {
   carrierStatus: string | null;
   carrierStatusAr: string | null;
   remarks: unknown[];
+  staffDiscountMaxPercent?: number;
+  staffDiscountBaseDzd?: number;
+  metadata?: Record<string, unknown>;
 }
 
-async function loadOperationalRawOrders(): Promise<OperationalRawOrder[]> {
+export interface TeamAuditEntry {
+  id: string;
+  memberId: string;
+  memberName?: string;
+  orderId: string;
+  action: string;
+  detail: string;
+  createdAt: string;
+}
+
+export interface StaffDiscountPolicy {
+  maxPercent: number;
+  baseDzd: number;
+  allowedPercents: number[];
+  options: Array<{ percent: number; dzd: number }>;
+}
+
+export interface ConfirmationMemberReport {
+  memberId: string;
+  name: string;
+  username: string;
+  active: boolean;
+  revealed: number;
+  confirmed: number;
+  rejected: number;
+  noAnswer: number;
+  confirmationRate: number;
+  deliveredCount: number;
+  openCount: number;
+  payoutDzd: number;
+  payoutRateDzd: number;
+  maxDiscountPercent: number;
+}
+
+function readOrderDiscountCapFromMeta(
+  orderId: string,
+  extraId: string,
+  meta: Record<string, unknown>,
+  raw?: Record<string, unknown>,
+): number | undefined {
+  if (memState.orderDiscountCaps[orderId] !== undefined) {
+    return normalizeMaxDiscountPercent(memState.orderDiscountCaps[orderId]);
+  }
+  if (memState.orderDiscountCaps[extraId] !== undefined) {
+    return normalizeMaxDiscountPercent(memState.orderDiscountCaps[extraId]);
+  }
+  const rawCap = meta.staffDiscountMaxPercent ?? meta.staff_discount_max_percent ?? raw?.staff_discount_max_percent;
+  if (rawCap !== undefined && rawCap !== null && rawCap !== "" && Number.isFinite(Number(rawCap))) {
+    return normalizeMaxDiscountPercent(rawCap);
+  }
+  return undefined;
+}
+
+function readOrderDiscountBaseFromMeta(meta: Record<string, unknown>, raw?: Record<string, unknown>): number {
+  const n = Number(meta.staffDiscountBaseDzd ?? meta.staff_discount_base_dzd ?? raw?.staff_discount_base_dzd);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : STAFF_DISCOUNT_BASE_DZD;
+}
+
+async function loadAllRawOrders(): Promise<OperationalRawOrder[]> {
   const rawOrders: OperationalRawOrder[] = [];
 
   try {
@@ -1065,14 +1405,15 @@ async function loadOperationalRawOrders(): Promise<OperationalRawOrder[]> {
     const { data } = await db.from("orders").select("*").order("created_at", { ascending: false }).limit(120);
     if (Array.isArray(data)) {
       for (const r of data) {
-        const meta = r.metadata && typeof r.metadata === "object" ? r.metadata : {};
+        const meta = r.metadata && typeof r.metadata === "object" && !Array.isArray(r.metadata) ? r.metadata : {};
         const oid = String(r.order_id || r.order_number || r.id || "");
         if (!oid) continue;
+        const id = String(r.id || oid);
         const wLabel = String(r.wilaya_name || r.wilaya || "—");
         const wCode = Number(r.wilaya_code) || extractWilayaCode69(wLabel) || 16;
         const tracking = r.redex_tracking_id || r.tracking_code || r.redex_tracking_code || null;
         rawOrders.push({
-          id: String(r.id || oid),
+          id,
           orderNumber: oid,
           customerName: String(r.customer_name || r.full_name || "زبون"),
           customerPhone: String(r.customer_phone || r.phone || ""),
@@ -1082,13 +1423,13 @@ async function loadOperationalRawOrders(): Promise<OperationalRawOrder[]> {
           deliveryType: String(r.delivery_type || r.delivery_method || "DOMICILE"),
           deliveryAddress: String(r.delivery_address || r.address || r.notes || ""),
           productName: String(r.product_title || r.product_name || meta.productName || "منتج"),
-          quantity: Number(r.quantity ?? 1) || 1,
+          quantity: Number(r.quantity ?? meta.quantity ?? 1) || 1,
           productPrice: Number(r.subtotal ?? r.price_num ?? r.total ?? 0) || 0,
           shippingFee: Number(r.delivery_fee ?? r.shipping_fee ?? 0) || 0,
           totalPayable: Number(r.total ?? r.total_payable ?? 0) || 0,
           status: String(r.status || "PENDING").toUpperCase(),
           createdAt: String(r.created_at || ""),
-          isSpam: Boolean(r.is_spam || r.risk_decision === "QUARANTINE" || r.risk_decision === "BLOCK"),
+          isSpam: isOrderInSpamQueue(r),
           archived: Boolean(meta.conversionArchived),
           trackingCode: tracking ? String(tracking) : null,
           courierId: r.courier_id ? String(r.courier_id) : r.courier ? String(r.courier).toLowerCase() : null,
@@ -1097,6 +1438,9 @@ async function loadOperationalRawOrders(): Promise<OperationalRawOrder[]> {
           carrierStatusAr:
             (r.courier_status_ar ?? r.carrier_status_ar) ? String(r.courier_status_ar ?? r.carrier_status_ar) : null,
           remarks: Array.isArray(r.remarks) ? r.remarks : [],
+          staffDiscountMaxPercent: readOrderDiscountCapFromMeta(oid, id, meta, r),
+          staffDiscountBaseDzd: readOrderDiscountBaseFromMeta(meta, r),
+          metadata: meta as Record<string, unknown>,
         });
       }
     }
@@ -1107,6 +1451,10 @@ async function loadOperationalRawOrders(): Promise<OperationalRawOrder[]> {
   for (const fb of getStoredFallbackOrders()) {
     const fbAny = fb as any;
     if (rawOrders.some((x) => x.id === fb.id || x.orderNumber === fb.orderNumber)) continue;
+    const meta =
+      fbAny.metadata && typeof fbAny.metadata === "object" && !Array.isArray(fbAny.metadata)
+        ? (fbAny.metadata as Record<string, unknown>)
+        : {};
     const tracking = fb.trackingCode || fb.redexTrackingId || fbAny.redex_tracking_code || fbAny.tracking_code || null;
     rawOrders.push({
       id: fb.id,
@@ -1119,20 +1467,23 @@ async function loadOperationalRawOrders(): Promise<OperationalRawOrder[]> {
       deliveryType: fb.deliveryType,
       deliveryAddress: fb.deliveryAddress || "",
       productName: fb.productName,
-      quantity: Number(fbAny.quantity || fbAny.metadata?.quantity || 1),
+      quantity: Number(fbAny.quantity || meta.quantity || 1),
       productPrice: Number(fb.productPrice || 0),
       shippingFee: Number(fb.shippingFee || 0),
       totalPayable: fb.totalPayable,
       status: String(fb.status || "PENDING").toUpperCase(),
       createdAt: fb.createdAt,
       isSpam: Boolean(fbAny.isSpam || fbAny.is_spam),
-      archived: Boolean(fbAny.conversionArchived || fbAny.metadata?.conversionArchived),
+      archived: Boolean(fbAny.conversionArchived || meta.conversionArchived),
       trackingCode: tracking ? String(tracking) : null,
       courierId: fb.courierId ?? fbAny.courierId ?? (tracking ? "redex" : null),
       courierName: fb.courierName ?? fbAny.courierName ?? (tracking ? "Redex / EcoTrack" : null),
       carrierStatus: fb.carrierStatus ?? fbAny.carrier_status ?? null,
       carrierStatusAr: fb.carrierStatusAr ?? fbAny.carrier_status_ar ?? null,
       remarks: Array.isArray(fb.remarks) ? fb.remarks : [],
+      staffDiscountMaxPercent: readOrderDiscountCapFromMeta(fb.orderNumber, fb.id, meta, fbAny),
+      staffDiscountBaseDzd: readOrderDiscountBaseFromMeta(meta, fbAny),
+      metadata: meta,
     });
   }
 
@@ -1141,6 +1492,10 @@ async function loadOperationalRawOrders(): Promise<OperationalRawOrder[]> {
       const mAny = mock as Record<string, any>;
       const oid = String(mAny.orderId || mAny.id || "");
       if (!oid) continue;
+      const meta =
+        mAny.metadata && typeof mAny.metadata === "object" && !Array.isArray(mAny.metadata)
+          ? (mAny.metadata as Record<string, unknown>)
+          : {};
       const wLabel = String(mAny.wilaya || "—");
       const tracking = mAny.redex_tracking_code || mAny.tracking_code || null;
       const shippingNum = Number(String(mAny.shippingFee || "0").replace(/[^\d]/g, "")) || 0;
@@ -1171,11 +1526,19 @@ async function loadOperationalRawOrders(): Promise<OperationalRawOrder[]> {
         carrierStatus: mAny.carrier_status ? String(mAny.carrier_status) : tracking ? "en_livraison" : null,
         carrierStatusAr: mAny.carrier_status_ar ? String(mAny.carrier_status_ar) : tracking ? "قيد التوصيل" : null,
         remarks: Array.isArray(mAny.remarks) ? mAny.remarks : [],
+        staffDiscountMaxPercent: readOrderDiscountCapFromMeta(oid, oid, meta, mAny),
+        staffDiscountBaseDzd: readOrderDiscountBaseFromMeta(meta, mAny),
+        metadata: meta,
       });
     }
   }
 
-  return rawOrders.filter((o) => !o.isSpam && !o.archived);
+  return rawOrders;
+}
+
+async function loadOperationalRawOrders(): Promise<OperationalRawOrder[]> {
+  const all = await loadAllRawOrders();
+  return all.filter((o) => !o.isSpam && !o.archived);
 }
 
 function toMentionSummary(item: {
@@ -1317,23 +1680,33 @@ export async function resolveChatMentionOrdersByCodes(params: {
   return byCode;
 }
 
-export async function listStaffOrderQueue(memberId: string): Promise<StaffOrderQueueItem[]> {
+async function loadStaffMemberOrderAnnotations(memberId: string): Promise<{
+  revealedSet: Set<string>;
+  outcomeByOrder: Map<string, ConfirmationOutcomeValue>;
+}> {
   const revealedSet = new Set<string>();
   const outcomeByOrder = new Map<string, ConfirmationOutcomeValue>();
 
-  if (await ensureMysqlReady()) {
-    const rRows = await queryRows<{ order_id: string }>(
-      "SELECT order_id FROM confirmation_phone_reveals WHERE member_id = ?",
-      [memberId],
-    );
-    for (const r of rRows) revealedSet.add(r.order_id);
+  let loadedFromDb = false;
+  if (isDbReady()) {
+    try {
+      const db = getDatabaseClient();
+      const [rRes, oRes] = await Promise.all([
+        db.from("confirmation_phone_reveals").select("order_id").eq("member_id", memberId),
+        db.from("confirmation_outcomes").select("order_id, outcome").eq("member_id", memberId),
+      ]);
+      if (rRes.error) throw rRes.error;
+      if (oRes.error) throw oRes.error;
+      for (const r of rRes.data ?? []) revealedSet.add(String(r.order_id));
+      for (const o of oRes.data ?? []) outcomeByOrder.set(String(o.order_id), o.outcome as ConfirmationOutcomeValue);
+      loadedFromDb = true;
+    } catch (err) {
+      if (!isDevDbConnectionFailure(err)) throw err;
+      devDbUnavailable = true;
+    }
+  }
 
-    const oRows = await queryRows<{ order_id: string; outcome: ConfirmationOutcomeValue }>(
-      "SELECT order_id, outcome FROM confirmation_outcomes WHERE member_id = ?",
-      [memberId],
-    );
-    for (const o of oRows) outcomeByOrder.set(o.order_id, o.outcome);
-  } else {
+  if (!loadedFromDb) {
     for (const r of memState.reveals) {
       if (r.memberId === memberId) revealedSet.add(r.orderId);
     }
@@ -1342,11 +1715,38 @@ export async function listStaffOrderQueue(memberId: string): Promise<StaffOrderQ
     }
   }
 
-  const rawOrders = await loadOperationalRawOrders();
+  return { revealedSet, outcomeByOrder };
+}
 
-  return rawOrders.map((o) => {
+function resolveEffectiveMemberMaxDiscount(memberId: string): number {
+  const cleanId = String(memberId || "").trim();
+  const settings = cleanId ? memState.memberSettings[cleanId] : undefined;
+  if (settings?.maxDiscountPercent !== undefined) {
+    return normalizeMaxDiscountPercent(settings.maxDiscountPercent);
+  }
+  const member = cleanId ? memState.members.find((m) => m.id === cleanId) : undefined;
+  if (member?.maxDiscountPercent !== undefined) {
+    return normalizeMaxDiscountPercent(member.maxDiscountPercent);
+  }
+  return 10;
+}
+
+export async function listStaffOrderQueue(
+  memberId: string,
+  scope: StaffQueueScope = "active",
+): Promise<StaffOrderQueueItem[]> {
+  const [{ revealedSet, outcomeByOrder }, rawOrders] = await Promise.all([
+    loadStaffMemberOrderAnnotations(memberId),
+    loadAllRawOrders(),
+  ]);
+  const memberMaxDiscount = resolveEffectiveMemberMaxDiscount(memberId);
+
+  const items: StaffOrderQueueItem[] = rawOrders.map((o) => {
     const revealed = revealedSet.has(o.id) || revealedSet.has(o.orderNumber);
     const outcome = outcomeByOrder.get(o.id) || outcomeByOrder.get(o.orderNumber) || null;
+    const orderCap =
+      o.staffDiscountMaxPercent !== undefined ? normalizeMaxDiscountPercent(o.staffDiscountMaxPercent) : 10;
+    const effectiveCap = Math.min(memberMaxDiscount, orderCap);
     return {
       id: o.id,
       orderNumber: o.orderNumber,
@@ -1372,8 +1772,797 @@ export async function listStaffOrderQueue(memberId: string): Promise<StaffOrderQ
       carrierStatus: o.carrierStatus,
       carrierStatusAr: o.carrierStatusAr,
       remarks: sanitizeRemarksForStaff(o.remarks, revealed),
+      isSpam: o.isSpam,
+      archived: o.archived,
+      staffDiscountMaxPercent: effectiveCap,
+      staffDiscountBaseDzd: o.staffDiscountBaseDzd ?? STAFF_DISCOUNT_BASE_DZD,
+      metadata: stripAdSourceFields(o.metadata ?? {}),
     };
   });
+
+  return filterStaffQueueScope(items, scope);
+}
+
+export async function listStaffManagementOrders(
+  memberId: string,
+  scope: StaffManagementScope = "active",
+): Promise<StaffManagementRawOrder[]> {
+  const [{ revealedSet, outcomeByOrder }, rawOrders] = await Promise.all([
+    loadStaffMemberOrderAnnotations(memberId),
+    loadAllRawOrders(),
+  ]);
+  const memberMaxDiscount = resolveEffectiveMemberMaxDiscount(memberId);
+
+  const mapped = rawOrders.map((o) => {
+    const revealed = revealedSet.has(o.id) || revealedSet.has(o.orderNumber);
+    const outcome = outcomeByOrder.get(o.id) || outcomeByOrder.get(o.orderNumber) || null;
+    const orderCap =
+      o.staffDiscountMaxPercent !== undefined ? normalizeMaxDiscountPercent(o.staffDiscountMaxPercent) : 10;
+    const effectiveCap = Math.min(memberMaxDiscount, orderCap);
+    return toStaffManagementRawOrder({
+      id: o.id,
+      orderNumber: o.orderNumber,
+      customerName: o.customerName,
+      phone: revealed ? o.customerPhone : maskPhoneNumber(o.customerPhone),
+      wilaya: o.wilaya,
+      wilayaCode: o.wilayaCode,
+      commune: o.commune,
+      deliveryType: o.deliveryType,
+      deliveryAddress: o.deliveryAddress,
+      productName: o.productName,
+      quantity: o.quantity,
+      productPrice: o.productPrice,
+      shippingFee: o.shippingFee,
+      totalPayable: o.totalPayable,
+      status: o.status,
+      createdAt: o.createdAt,
+      trackingCode: o.trackingCode,
+      courierId: o.courierId,
+      courierName: o.courierName,
+      carrierStatus: o.carrierStatus,
+      carrierStatusAr: o.carrierStatusAr,
+      remarks: sanitizeRemarksForStaff(o.remarks, revealed),
+      isSpam: o.isSpam,
+      archived: o.archived,
+      phoneRevealed: revealed,
+      myOutcome: outcome,
+      metadata: stripAdSourceFields({
+        ...(o.metadata ?? {}),
+        staffDiscountMaxPercent: effectiveCap,
+        staffDiscountBaseDzd: o.staffDiscountBaseDzd ?? STAFF_DISCOUNT_BASE_DZD,
+      }),
+    });
+  });
+
+  return filterManagementScope(mapped, scope);
+}
+
+async function persistOrderPatch(
+  order: Pick<OperationalRawOrder, "id" | "orderNumber">,
+  buildDbPatch: (existingRow: Record<string, unknown>) => {
+    fullPatch: Record<string, unknown>;
+    corePatch: Record<string, unknown>;
+  },
+  applyFallback: (fb: ReturnType<typeof getStoredFallbackOrders>[number]) => void,
+  errorMessage: string,
+): Promise<void> {
+  if (isDatabaseConfigured()) {
+    try {
+      const db = getDatabaseClient() as any;
+      const clean = (order.orderNumber || order.id).trim();
+      const { data: row, error: readErr } = await applyOrEquals(
+        db.from("orders").select("id, status, remarks, metadata, subtotal, delivery_fee, total"),
+        buildOrderLookupPairs(clean, order.id),
+      ).maybeSingle();
+      if (readErr) {
+        throwUnlessDevDbConnectionError(readErr, errorMessage);
+      } else if (row) {
+        const { fullPatch, corePatch } = buildDbPatch(row as Record<string, unknown>);
+        let { error: updErr } = await db.from("orders").update(fullPatch).eq("id", row.id);
+        if (
+          updErr &&
+          (updErr.code === "PGRST204" ||
+            updErr.code === "42703" ||
+            updErr.message?.includes("Unknown column") ||
+            updErr.message?.includes("does not exist"))
+        ) {
+          const retryRes = await db.from("orders").update(corePatch).eq("id", row.id);
+          updErr = retryRes.error;
+        }
+        if (updErr) {
+          throwUnlessDevDbConnectionError(updErr, errorMessage);
+        }
+      }
+    } catch (err) {
+      if (err instanceof TeamValidationError) throw err;
+      throwUnlessDevDbConnectionError(err, errorMessage);
+    }
+  }
+
+  const all = getStoredFallbackOrders();
+  if (all.length === 0 && process.env.NODE_ENV === "development") {
+    seedDevFallbackOrdersFromMocks(all);
+  }
+  let changed = false;
+  for (const fb of all) {
+    if (fb.id === order.id || fb.orderNumber === order.orderNumber) {
+      applyFallback(fb);
+      changed = true;
+    }
+  }
+  if (changed && process.env.NODE_ENV !== "production") {
+    saveAllFallbackOrders(all);
+  }
+}
+
+export async function getOrderDiscountCap(orderId: string): Promise<number> {
+  const cleanOrder = String(orderId || "").trim();
+  if (!cleanOrder) return 10;
+  if (memState.orderDiscountCaps[cleanOrder] !== undefined) {
+    return normalizeMaxDiscountPercent(memState.orderDiscountCaps[cleanOrder]);
+  }
+  const all = await loadAllRawOrders();
+  const match = all.find((o) => o.id === cleanOrder || o.orderNumber === cleanOrder);
+  if (match?.staffDiscountMaxPercent !== undefined) {
+    return normalizeMaxDiscountPercent(match.staffDiscountMaxPercent);
+  }
+  return 10;
+}
+
+export async function setOrderDiscountCap(
+  orderId: string,
+  maxPercent: number,
+): Promise<{ orderId: string; maxPercent: number }> {
+  const cleanOrder = String(orderId || "").trim();
+  if (!cleanOrder) {
+    throw new TeamValidationError("معرّف الطلبية مطلوب.", 400);
+  }
+  const cap = normalizeMaxDiscountPercent(maxPercent);
+  memState.orderDiscountCaps[cleanOrder] = cap;
+
+  const all = await loadAllRawOrders();
+  const match = all.find((o) => o.id === cleanOrder || o.orderNumber === cleanOrder);
+  if (match) {
+    for (const key of canonicalOrderKeys(match, cleanOrder)) {
+      memState.orderDiscountCaps[key] = cap;
+    }
+    const now = new Date().toISOString();
+    await persistOrderPatch(
+      match,
+      (row) => {
+        const prevMeta =
+          row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+            ? (row.metadata as Record<string, unknown>)
+            : {};
+        const nextMeta = { ...prevMeta, staffDiscountMaxPercent: cap };
+        return {
+          fullPatch: { metadata: nextMeta, updated_at: now },
+          corePatch: { metadata: nextMeta },
+        };
+      },
+      (fb) => {
+        const fbAny = fb as any;
+        const prevMeta =
+          fbAny.metadata && typeof fbAny.metadata === "object" && !Array.isArray(fbAny.metadata)
+            ? (fbAny.metadata as Record<string, unknown>)
+            : {};
+        fbAny.metadata = { ...prevMeta, staffDiscountMaxPercent: cap };
+        fbAny.staffDiscountMaxPercent = cap;
+      },
+      "تعذر حفظ سقف الخصم للطلبية.",
+    );
+  }
+
+  return { orderId: match?.orderNumber || cleanOrder, maxPercent: cap };
+}
+
+export async function resolveStaffDiscountPolicy(memberId: string, orderId?: string): Promise<StaffDiscountPolicy> {
+  const memberCap = resolveEffectiveMemberMaxDiscount(memberId);
+  const orderCap = orderId ? await getOrderDiscountCap(orderId) : 10;
+  const maxPercent = Math.min(memberCap, orderCap);
+
+  let baseDzd = STAFF_DISCOUNT_BASE_DZD;
+  if (orderId) {
+    const cleanOrder = String(orderId).trim();
+    const all = await loadAllRawOrders();
+    const match = all.find((o) => o.id === cleanOrder || o.orderNumber === cleanOrder);
+    if (match?.staffDiscountBaseDzd && match.staffDiscountBaseDzd > 0) {
+      baseDzd = match.staffDiscountBaseDzd;
+    }
+  }
+
+  return {
+    maxPercent,
+    baseDzd,
+    allowedPercents: allowedStaffDiscountPercents(maxPercent),
+    options: staffDiscountOptions(maxPercent, baseDzd),
+  };
+}
+
+export async function applyStaffMemberDiscount(
+  memberId: string,
+  orderId: string,
+  discountInput: unknown,
+): Promise<{
+  orderId: string;
+  discountPercent: number;
+  discountDzd: number;
+  productPrice: number;
+  shippingFee: number;
+  totalPayable: number;
+  finalTotalDzd: number;
+}> {
+  const cleanMember = String(memberId || "").trim();
+  const cleanOrder = String(orderId || "").trim();
+  if (!cleanMember || !cleanOrder) {
+    throw new TeamValidationError("معرّف العضو والطلبية مطلوبان.", 400);
+  }
+
+  const activeOrder = await assertOrderInActiveStaffQueue(cleanOrder);
+  if (NON_EDITABLE_STAFF_STATUSES.has(activeOrder.status)) {
+    throw new TeamValidationError("لا يمكن تعديل خصم طلبية مشحونة أو منتهية.", 409);
+  }
+
+  const policy = await resolveStaffDiscountPolicy(cleanMember, activeOrder.orderNumber || cleanOrder);
+  const rawNum = Number(discountInput);
+  const normalizedPercentInput =
+    rawNum === discountDzdFromPercent(5, policy.baseDzd) || rawNum === discountDzdFromPercent(10, policy.baseDzd)
+      ? percentFromDiscountDzd(rawNum, policy.baseDzd)
+      : discountInput;
+
+  let choice: { percent: number; dzd: number };
+  try {
+    choice = resolveStaffDiscountChoice(normalizedPercentInput, policy.maxPercent, policy.baseDzd);
+  } catch (err) {
+    throw new TeamValidationError(err instanceof Error ? err.message : "نسبة الخصم غير مسموحة.", 400);
+  }
+
+  const totals = recalculateOrderTotalsWithItems({
+    subtotalDzd: activeOrder.productPrice,
+    shippingFeeDzd: activeOrder.shippingFee,
+    discountDzd: choice.dzd,
+  });
+
+  const now = new Date().toISOString();
+  const note = {
+    event: "STAFF_ORDER_DISCOUNT",
+    memberId: cleanMember,
+    discountPercent: choice.percent,
+    discountDzd: totals.discountDzd,
+    finalTotalDzd: totals.finalTotalDzd,
+    timestamp_utc: now,
+  };
+
+  await persistOrderPatch(
+    activeOrder,
+    (row) => {
+      const prevMeta =
+        row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+          ? (row.metadata as Record<string, unknown>)
+          : {};
+      const nextMeta = {
+        ...prevMeta,
+        discountPercent: choice.percent,
+        discountDzd: totals.discountDzd,
+      };
+      const remarks = Array.isArray(row.remarks) ? [...row.remarks, note] : [note];
+      return {
+        fullPatch: { total: totals.finalTotalDzd, metadata: nextMeta, remarks, updated_at: now },
+        corePatch: { total: totals.finalTotalDzd, metadata: nextMeta },
+      };
+    },
+    (fb) => {
+      const fbAny = fb as any;
+      const prevMeta =
+        fbAny.metadata && typeof fbAny.metadata === "object" && !Array.isArray(fbAny.metadata)
+          ? (fbAny.metadata as Record<string, unknown>)
+          : {};
+      fbAny.metadata = {
+        ...prevMeta,
+        discountPercent: choice.percent,
+        discountDzd: totals.discountDzd,
+      };
+      fb.totalPayable = totals.finalTotalDzd;
+      fb.remarks = [...(Array.isArray(fb.remarks) ? fb.remarks : []), note];
+    },
+    "تعذر حفظ الخصم على الطلبية.",
+  );
+
+  recordTeamAudit({
+    memberId: cleanMember,
+    orderId: activeOrder.orderNumber || cleanOrder,
+    action: "discount",
+    detail: choice.percent > 0 ? `تطبيق خصم ${choice.percent}% (${totals.discountDzd} د.ج)` : "إلغاء الخصم",
+    createdAt: now,
+  });
+
+  return {
+    orderId: activeOrder.orderNumber || activeOrder.id,
+    discountPercent: choice.percent,
+    discountDzd: totals.discountDzd,
+    productPrice: totals.subtotalDzd,
+    shippingFee: totals.shippingFeeDzd,
+    totalPayable: totals.finalTotalDzd,
+    finalTotalDzd: totals.finalTotalDzd,
+  };
+}
+
+export async function listConfirmationMemberReports(): Promise<ConfirmationMemberReport[]> {
+  const [members, kpis, rawOrders] = await Promise.all([
+    listConfirmationMembers(),
+    confirmationKpi(),
+    loadOperationalRawOrders(),
+  ]);
+
+  let outcomes: ConfirmationOutcome[] = memState.outcomes;
+  if (isDbReady()) {
+    try {
+      const db = getDatabaseClient();
+      const { data, error } = await db
+        .from("confirmation_outcomes")
+        .select("order_id, member_id, outcome, recorded_at");
+      if (!error && Array.isArray(data)) {
+        outcomes = data.map((o: any) => ({
+          orderId: String(o.order_id),
+          memberId: String(o.member_id),
+          outcome: o.outcome as ConfirmationOutcomeValue,
+          at: String(o.recorded_at),
+        }));
+      }
+    } catch {
+      // Fall back to in-memory outcomes
+    }
+  }
+
+  const orderByKey = new Map<string, OperationalRawOrder>();
+  for (const order of rawOrders) {
+    orderByKey.set(order.id, order);
+    orderByKey.set(order.orderNumber, order);
+  }
+
+  const results: ConfirmationMemberReport[] = [];
+  for (const member of members) {
+    const memberKpi = kpis.find((k) => k.memberId === member.id);
+    const rateDzd = await getMemberPayoutRate(member.id);
+    const maxDiscountPercent = resolveEffectiveMemberMaxDiscount(member.id);
+
+    const handledOrders: OperationalRawOrder[] = [];
+    const seenOrderIds = new Set<string>();
+    for (const o of outcomes) {
+      if (o.memberId !== member.id) continue;
+      const matched = orderByKey.get(o.orderId);
+      if (matched && !seenOrderIds.has(matched.id)) {
+        seenOrderIds.add(matched.id);
+        handledOrders.push(matched);
+      }
+    }
+    const payout = confirmationPayout(rateDzd, handledOrders);
+
+    results.push({
+      memberId: member.id,
+      name: member.name,
+      username: member.username,
+      active: member.active,
+      revealed: memberKpi?.revealed ?? 0,
+      confirmed: memberKpi?.confirmed ?? 0,
+      rejected: memberKpi?.rejected ?? 0,
+      noAnswer: memberKpi?.noAnswer ?? 0,
+      confirmationRate: memberKpi?.confirmationRate ?? 0,
+      deliveredCount: payout.deliveredCount,
+      openCount: payout.openCount,
+      payoutDzd: payout.payoutDzd,
+      payoutRateDzd: payout.rateDzd,
+      maxDiscountPercent,
+    });
+  }
+
+  return results;
+}
+
+export async function listTeamAudit(memberId?: string): Promise<TeamAuditEntry[]> {
+  const cleanMember = memberId?.trim();
+  const members = await listConfirmationMembers();
+  const nameById = new Map(members.map((m) => [m.id, m.name]));
+
+  const entries: TeamAuditEntry[] = memState.audit
+    .filter((entry) => !cleanMember || entry.memberId === cleanMember)
+    .map((entry) => ({
+      ...entry,
+      memberName: entry.memberName || nameById.get(entry.memberId),
+    }));
+
+  if (isDbReady()) {
+    try {
+      const db = getDatabaseClient();
+      const [rRes, oRes] = await Promise.all([
+        db.from("confirmation_phone_reveals").select("order_id, member_id, revealed_at"),
+        db.from("confirmation_outcomes").select("order_id, member_id, outcome, recorded_at"),
+      ]);
+      const existingKeys = new Set(entries.map((e) => `${e.memberId}:${e.orderId}:${e.action}`));
+      for (const r of rRes.data ?? []) {
+        const mId = String(r.member_id);
+        const oId = String(r.order_id);
+        if (cleanMember && mId !== cleanMember) continue;
+        if (existingKeys.has(`${mId}:${oId}:reveal`)) continue;
+        entries.push({
+          id: `rev:${mId}:${oId}`,
+          memberId: mId,
+          memberName: nameById.get(mId),
+          orderId: oId,
+          action: "reveal",
+          detail: "كشف رقم هاتف الزبون",
+          createdAt: String(r.revealed_at || ""),
+        });
+      }
+      for (const o of oRes.data ?? []) {
+        const mId = String(o.member_id);
+        const oId = String(o.order_id);
+        const action = String(o.outcome);
+        if (cleanMember && mId !== cleanMember) continue;
+        if (existingKeys.has(`${mId}:${oId}:${action}`)) continue;
+        entries.push({
+          id: `out:${mId}:${oId}:${action}`,
+          memberId: mId,
+          memberName: nameById.get(mId),
+          orderId: oId,
+          action,
+          detail: `تحديث نتيجة التأكيد: ${action}`,
+          createdAt: String(o.recorded_at || ""),
+        });
+      }
+    } catch {
+      // Non-fatal DB audit read
+    }
+  }
+
+  entries.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+  return entries.slice(0, 100);
+}
+
+export async function updateStaffCustomerName(
+  orderId: string,
+  customerName: unknown,
+  operatorLabel: string,
+): Promise<{ orderId: string; customerName: string }> {
+  const cleanOrder = String(orderId || "").trim();
+  const cleanName = String(customerName ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleanOrder) {
+    throw new TeamValidationError("معرّف الطلبية مطلوب.", 400);
+  }
+  if (cleanName.length < 2 || cleanName.length > 120) {
+    throw new TeamValidationError("اسم الزبون يجب أن يكون بين حرفين و120 حرفاً.", 400);
+  }
+
+  const activeOrder = await assertOrderInActiveStaffQueue(cleanOrder);
+  if (NON_EDITABLE_STAFF_STATUSES.has(activeOrder.status)) {
+    throw new TeamValidationError("لا يمكن تعديل اسم الزبون لطلبية مشحونة أو منتهية.", 409);
+  }
+
+  const now = new Date().toISOString();
+  const note = {
+    event: "STAFF_UPDATE_CUSTOMER_NAME",
+    operator: operatorLabel,
+    previousName: activeOrder.customerName,
+    customerName: cleanName,
+    timestamp_utc: now,
+  };
+
+  await persistOrderPatch(
+    activeOrder,
+    (row) => {
+      const remarks = Array.isArray(row.remarks) ? [...row.remarks, note] : [note];
+      return {
+        fullPatch: { customer_name: cleanName, remarks, updated_at: now },
+        corePatch: { customer_name: cleanName },
+      };
+    },
+    (fb) => {
+      fb.customerName = cleanName;
+      fb.remarks = [...(Array.isArray(fb.remarks) ? fb.remarks : []), note];
+    },
+    "تعذر تحديث اسم الزبون في قاعدة البيانات.",
+  );
+
+  return { orderId: activeOrder.orderNumber || activeOrder.id, customerName: cleanName };
+}
+
+export async function updateStaffOrderItems(
+  orderId: string,
+  rawItems: unknown,
+): Promise<{
+  orderId: string;
+  productName: string;
+  quantity: number;
+  productPrice: number;
+  shippingFee: number;
+  totalPayable: number;
+  finalTotalDzd: number;
+  items: ReturnType<typeof normalizeOrderItemsPayload>["items"];
+}> {
+  const cleanOrder = String(orderId || "").trim();
+  if (!cleanOrder) {
+    throw new TeamValidationError("معرّف الطلبية مطلوب.", 400);
+  }
+
+  let summary: ReturnType<typeof normalizeOrderItemsPayload>;
+  try {
+    summary = normalizeOrderItemsPayload(rawItems);
+  } catch (err) {
+    throw new TeamValidationError(err instanceof Error ? err.message : "بيانات المنتجات غير صالحة.", 400);
+  }
+
+  const activeOrder = await assertOrderInActiveStaffQueue(cleanOrder);
+  if (NON_EDITABLE_STAFF_STATUSES.has(activeOrder.status)) {
+    throw new TeamValidationError("لا يمكن تعديل منتجات طلبية مشحونة أو منتهية.", 409);
+  }
+
+  const existingMetaDiscount = Number(activeOrder.metadata?.discountDzd ?? 0);
+  const existingDiscount =
+    Number.isFinite(existingMetaDiscount) && existingMetaDiscount > 0
+      ? Math.round(existingMetaDiscount)
+      : Math.max(0, activeOrder.productPrice + activeOrder.shippingFee - activeOrder.totalPayable);
+
+  const totals = recalculateOrderTotalsWithItems({
+    subtotalDzd: summary.subtotalDzd,
+    shippingFeeDzd: activeOrder.shippingFee,
+    discountDzd: existingDiscount,
+  });
+
+  const now = new Date().toISOString();
+  await persistOrderPatch(
+    activeOrder,
+    (row) => {
+      const prevMeta =
+        row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+          ? (row.metadata as Record<string, unknown>)
+          : {};
+      const nextMeta = {
+        ...prevMeta,
+        productName: summary.productName,
+        quantity: summary.totalQuantity,
+        orderItems: summary.items,
+        discountDzd: totals.discountDzd,
+      };
+      return {
+        fullPatch: {
+          subtotal: totals.subtotalDzd,
+          total: totals.finalTotalDzd,
+          metadata: nextMeta,
+          updated_at: now,
+        },
+        corePatch: {
+          subtotal: totals.subtotalDzd,
+          total: totals.finalTotalDzd,
+          metadata: nextMeta,
+        },
+      };
+    },
+    (fb) => {
+      const fbAny = fb as any;
+      const prevMeta =
+        fbAny.metadata && typeof fbAny.metadata === "object" && !Array.isArray(fbAny.metadata)
+          ? (fbAny.metadata as Record<string, unknown>)
+          : {};
+      fb.productName = summary.productName;
+      fb.productPrice = totals.subtotalDzd;
+      fb.totalPayable = totals.finalTotalDzd;
+      fbAny.quantity = summary.totalQuantity;
+      fbAny.metadata = {
+        ...prevMeta,
+        productName: summary.productName,
+        quantity: summary.totalQuantity,
+        orderItems: summary.items,
+        discountDzd: totals.discountDzd,
+      };
+    },
+    "تعذر تحديث منتجات الطلبية في قاعدة البيانات.",
+  );
+
+  return {
+    orderId: activeOrder.orderNumber || activeOrder.id,
+    productName: summary.productName,
+    quantity: summary.totalQuantity,
+    productPrice: totals.subtotalDzd,
+    shippingFee: totals.shippingFeeDzd,
+    totalPayable: totals.finalTotalDzd,
+    finalTotalDzd: totals.finalTotalDzd,
+    items: summary.items,
+  };
+}
+
+const VALID_STAFF_ORDER_STATUSES = new Set(["PENDING", "CONFIRMED", "CANCELLED"]);
+
+export async function updateStaffOrderStatus(
+  orderId: string,
+  status: string,
+  operatorLabel: string,
+): Promise<{ orderId: string; status: string }> {
+  const cleanOrder = String(orderId || "").trim();
+  const nextStatus = String(status || "")
+    .trim()
+    .toUpperCase();
+  if (!cleanOrder) {
+    throw new TeamValidationError("معرّف الطلبية مطلوب.", 400);
+  }
+  if (!VALID_STAFF_ORDER_STATUSES.has(nextStatus)) {
+    throw new TeamValidationError("حالة الطلبية غير مسموحة لفريق التأكيد.", 400);
+  }
+
+  const activeOrder = await assertOrderInActiveStaffQueue(cleanOrder);
+  if (NON_EDITABLE_STAFF_STATUSES.has(activeOrder.status) || activeOrder.trackingCode) {
+    throw new TeamValidationError("لا يمكن تعديل حالة طلبية مشحونة أو منتهية.", 409);
+  }
+
+  const now = new Date().toISOString();
+  const note = {
+    event: "STAFF_UPDATE_STATUS",
+    operator: operatorLabel,
+    previousStatus: activeOrder.status,
+    status: nextStatus,
+    timestamp_utc: now,
+  };
+
+  await persistOrderPatch(
+    activeOrder,
+    (row) => {
+      const remarks = Array.isArray(row.remarks) ? [...row.remarks, note] : [note];
+      return {
+        fullPatch: { status: nextStatus, remarks, updated_at: now },
+        corePatch: { status: nextStatus },
+      };
+    },
+    (fb) => {
+      fb.status = normalizeFallbackStatus(nextStatus);
+      fb.remarks = [...(Array.isArray(fb.remarks) ? fb.remarks : []), note];
+    },
+    "تعذر تحديث حالة الطلبية في قاعدة البيانات.",
+  );
+
+  await emitStaffLifecycleSignal(activeOrder.orderNumber || cleanOrder, activeOrder.status, nextStatus, undefined, {
+    occurredAt: now,
+    statusSource: "confirmation_staff",
+    ...(nextStatus === "CONFIRMED" ? { orderSnapshot: { confirmed_at: now } } : {}),
+  });
+
+  return { orderId: activeOrder.orderNumber || activeOrder.id, status: nextStatus };
+}
+
+export async function bulkUpdateStaffOrderStatus(
+  orderIds: string[],
+  status: string,
+  operatorLabel: string,
+): Promise<{
+  updatedCount: number;
+  failedCount: number;
+  status: string;
+  results: Array<{ orderId: string; status: string }>;
+}> {
+  const cleanIds = Array.from(new Set(orderIds.map((id) => String(id || "").trim()).filter(Boolean)));
+  if (cleanIds.length === 0) {
+    throw new TeamValidationError("يجب اختيار طلبية واحدة على الأقل.", 400);
+  }
+  const nextStatus = String(status || "")
+    .trim()
+    .toUpperCase();
+  if (!VALID_STAFF_ORDER_STATUSES.has(nextStatus)) {
+    throw new TeamValidationError("حالة الطلبية غير مسموحة لفريق التأكيد.", 400);
+  }
+
+  const results: Array<{ orderId: string; status: string }> = [];
+  let firstError: Error | null = null;
+
+  for (const id of cleanIds) {
+    try {
+      const updated = await updateStaffOrderStatus(id, nextStatus, operatorLabel);
+      results.push(updated);
+    } catch (err) {
+      if (!firstError && err instanceof Error) firstError = err;
+    }
+  }
+
+  if (results.length === 0 && firstError) {
+    throw firstError;
+  }
+
+  return {
+    updatedCount: results.length,
+    failedCount: cleanIds.length - results.length,
+    status: nextStatus,
+    results,
+  };
+}
+
+export async function trackStaffOrder(orderIdOrTracking: string): Promise<{
+  id: string;
+  orderNumber: string;
+  status: string;
+  trackingCode: string | null;
+  courierId: string | null;
+  courierName: string | null;
+  carrierStatus: string | null;
+  carrierStatusAr: string | null;
+}> {
+  const cleanQuery = String(orderIdOrTracking || "").trim();
+  if (!cleanQuery) {
+    throw new TeamValidationError("رقم الطلبية أو التتبع مطلوب.", 400);
+  }
+
+  const qLower = cleanQuery.toLowerCase();
+  const orders = (await loadAllRawOrders()).filter((o) => !o.archived);
+  const match = orders.find(
+    (o) =>
+      o.id.toLowerCase() === qLower ||
+      o.orderNumber.toLowerCase() === qLower ||
+      (o.trackingCode ? o.trackingCode.toLowerCase() === qLower : false),
+  );
+  if (!match) {
+    throw new TeamValidationError("لم يتم العثور على الطلبية أو رقم التتبع.", 404);
+  }
+
+  let carrierStatus = match.carrierStatus;
+  let carrierStatusAr = match.carrierStatusAr;
+
+  if (match.trackingCode && !match.trackingCode.startsWith("DEV-")) {
+    try {
+      const { provider, credentials } = await getCourierProviderManager().resolveConfiguredProvider(
+        match.courierId || "redex",
+      );
+      const hasCreds = Boolean(credentials.token || credentials.apiToken || credentials.apiKey);
+      if (hasCreds) {
+        const live = await provider.getTrackingStatus(match.trackingCode, credentials);
+        if (live?.status) {
+          const mapped = mapCourierStatusRich(live.status);
+          carrierStatus = mapped.rawStatus;
+          carrierStatusAr = mapped.labelAr;
+        }
+      }
+    } catch {
+      // Keep stored status if live courier lookup fails
+    }
+  }
+
+  return {
+    id: match.id,
+    orderNumber: match.orderNumber,
+    status: match.status,
+    trackingCode: match.trackingCode,
+    courierId: match.courierId,
+    courierName: match.courierName,
+    carrierStatus,
+    carrierStatusAr,
+  };
+}
+
+export async function syncStaffAllActiveTracking(
+  memberId: string,
+): Promise<{ checkedCount: number; updatedCount: number }> {
+  const queue = await listStaffOrderQueue(memberId, "all");
+  const activeTracked = queue
+    .filter(
+      (o) =>
+        Boolean(o.trackingCode) &&
+        !["DELIVERED", "RETURNED", "CANCELLED", "RECONCILED"].includes(String(o.status || "").toUpperCase()),
+    )
+    .slice(0, 40);
+
+  let checkedCount = 0;
+  let updatedCount = 0;
+
+  for (const order of activeTracked) {
+    checkedCount += 1;
+    try {
+      const synced = await syncStaffOrderTracking({ memberId, orderId: order.id });
+      if (synced.carrierStatus !== order.carrierStatus || synced.carrierStatusAr !== order.carrierStatusAr) {
+        updatedCount += 1;
+      }
+    } catch {
+      // Continue syncing remaining shipments
+    }
+  }
+
+  return { checkedCount, updatedCount };
 }
 
 export async function listStaffCouriersPublic() {
@@ -1427,25 +2616,24 @@ export async function addStaffOrderRemark(orderId: string, operatorLabel: string
     try {
       const db = getDatabaseClient() as any;
       const clean = (activeOrder.orderNumber || cleanOrder).trim();
-      const { data: row, error: readErr } = await applyOrEquals(db.from("orders").select("id, remarks"), [
-        ["id", activeOrder.id],
-        ["order_id", clean],
-        ["order_number", clean],
-      ]).maybeSingle();
+      const { data: row, error: readErr } = await applyOrEquals(
+        db.from("orders").select("id, remarks"),
+        buildOrderLookupPairs(clean, activeOrder.id),
+      ).maybeSingle();
       if (readErr) {
-        throwUnlessDevMysqlConnectionError(readErr, "تعذر قراءة بيانات الطلبية من قاعدة البيانات.");
+        throwUnlessDevDbConnectionError(readErr, "تعذر قراءة بيانات الطلبية من قاعدة البيانات.");
       } else if (row) {
         const remarks = Array.isArray(row.remarks) ? [...row.remarks, note] : [note];
         const { error: updErr } = await db.from("orders").update({ remarks }).eq("id", row.id);
         if (updErr) {
-          throwUnlessDevMysqlConnectionError(updErr, "تعذر حفظ الملاحظة في قاعدة البيانات.");
+          throwUnlessDevDbConnectionError(updErr, "تعذر حفظ الملاحظة في قاعدة البيانات.");
         } else {
           return;
         }
       }
     } catch (err) {
       if (err instanceof TeamValidationError) throw err;
-      throwUnlessDevMysqlConnectionError(err, "تعذر حفظ الملاحظة في قاعدة البيانات.");
+      throwUnlessDevDbConnectionError(err, "تعذر حفظ الملاحظة في قاعدة البيانات.");
     }
   }
 
@@ -1574,13 +2762,15 @@ export async function pushStaffOrderToCourier(params: {
     const shipKeys = canonicalOrderKeys(item, cleanOrder);
     let qualifyingConfirmedAt: string | undefined;
     try {
-      if (await ensureMysqlReady()) {
-        const placeholders = shipKeys.map(() => "?").join(", ");
-        const confRows = await queryRows<{ recorded_at: string }>(
-          `SELECT recorded_at FROM confirmation_outcomes WHERE order_id IN (${placeholders}) AND outcome = 'confirmed' LIMIT 1`,
-          shipKeys,
-        );
-        if (confRows[0]?.recorded_at) qualifyingConfirmedAt = String(confRows[0].recorded_at);
+      if (isDbReady()) {
+        const db = getDatabaseClient();
+        const { data: confRows } = await db
+          .from("confirmation_outcomes")
+          .select("recorded_at")
+          .in("order_id", shipKeys)
+          .eq("outcome", "confirmed")
+          .limit(1);
+        if (confRows?.[0]?.recorded_at) qualifyingConfirmedAt = String(confRows[0].recorded_at);
       } else {
         const confMem = memState.outcomes.find((o) => shipKeys.includes(o.orderId) && o.outcome === "confirmed");
         if (confMem?.at) qualifyingConfirmedAt = confMem.at;
@@ -1602,13 +2792,12 @@ export async function pushStaffOrderToCourier(params: {
       try {
         const db = getDatabaseClient() as any;
         const clean = (item.orderNumber || cleanOrder).trim();
-        const { data: row, error: readErr } = await applyOrEquals(db.from("orders").select("id, status, remarks"), [
-          ["id", item.id],
-          ["order_id", clean],
-          ["order_number", clean],
-        ]).maybeSingle();
+        const { data: row, error: readErr } = await applyOrEquals(
+          db.from("orders").select("id, status, remarks"),
+          buildOrderLookupPairs(clean, item.id),
+        ).maybeSingle();
         if (readErr) {
-          throwUnlessDevMysqlConnectionError(readErr, "تعذر قراءة بيانات الطلبية من قاعدة البيانات.");
+          throwUnlessDevDbConnectionError(readErr, "تعذر قراءة بيانات الطلبية من قاعدة البيانات.");
         } else if (row) {
           const previousStatus = String(row.status ?? item.status ?? "");
           const remarks = Array.isArray(row.remarks) ? [...row.remarks, note] : [note];
@@ -1632,15 +2821,15 @@ export async function pushStaffOrderToCourier(params: {
             updErr &&
             (updErr.code === "PGRST204" ||
               updErr.code === "42703" ||
-              updErr.code === "ER_BAD_FIELD_ERROR" ||
-              updErr.message?.includes("Unknown column"))
+              updErr.message?.includes("Unknown column") ||
+              updErr.message?.includes("does not exist"))
           ) {
             const retryRes = await db.from("orders").update(corePatch).eq("id", row.id);
             updErr = retryRes.error;
           }
           if (updErr) {
             console.error("[confirmation-team] pushStaffOrderToCourier orders update error:", updErr);
-            throwUnlessDevMysqlConnectionError(updErr, "تعذر حفظ بيانات الشحن في قاعدة البيانات.");
+            throwUnlessDevDbConnectionError(updErr, "تعذر حفظ بيانات الشحن في قاعدة البيانات.");
           } else {
             await emitStaffLifecycleSignal(
               item.orderNumber || cleanOrder,
@@ -1674,8 +2863,8 @@ export async function pushStaffOrderToCourier(params: {
                   delivRes?.error &&
                   (delivRes.error.code === "PGRST204" ||
                     delivRes.error.code === "42703" ||
-                    delivRes.error.code === "ER_BAD_FIELD_ERROR" ||
-                    delivRes.error.message?.includes("Unknown column"))
+                    delivRes.error.message?.includes("Unknown column") ||
+                    delivRes.error.message?.includes("does not exist"))
                 ) {
                   delivRes = await delivTable.upsert(
                     {
@@ -1701,7 +2890,7 @@ export async function pushStaffOrderToCourier(params: {
         }
       } catch (err) {
         if (err instanceof TeamValidationError) throw err;
-        throwUnlessDevMysqlConnectionError(err, "تعذر حفظ بيانات الشحن في قاعدة البيانات.");
+        throwUnlessDevDbConnectionError(err, "تعذر حفظ بيانات الشحن في قاعدة البيانات.");
       }
     }
 
@@ -1753,19 +2942,13 @@ export async function pushStaffOrderToCourier(params: {
       saveAllFallbackOrders(all);
     }
     if (!isDatabaseConfigured()) {
-      await emitStaffLifecycleSignal(
-        item.orderNumber || cleanOrder,
-        item.status,
-        "SHIPPED",
-        params.signalOptions,
-        {
-          occurredAt: qualifyingConfirmedAt ?? now,
-          orderSnapshot: {
-            ...(qualifyingConfirmedAt ? { confirmed_at: qualifyingConfirmedAt } : {}),
-            shipped_at: now,
-          },
+      await emitStaffLifecycleSignal(item.orderNumber || cleanOrder, item.status, "SHIPPED", params.signalOptions, {
+        occurredAt: qualifyingConfirmedAt ?? now,
+        orderSnapshot: {
+          ...(qualifyingConfirmedAt ? { confirmed_at: qualifyingConfirmedAt } : {}),
+          shipped_at: now,
         },
-      );
+      });
     }
 
     return { trackingCode, courierId: targetCourierId, courierName, carrierStatusAr };
@@ -1780,7 +2963,7 @@ export async function syncStaffOrderTracking(params: {
   orderId: string;
   signalOptions?: OrderLifecycleDispatchOptions;
 }): Promise<{ trackingCode: string; carrierStatus: string; carrierStatusAr: string }> {
-  const queue = await listStaffOrderQueue(params.memberId);
+  const queue = await listStaffOrderQueue(params.memberId, "all");
   const item = queue.find((o) => o.id === params.orderId || o.orderNumber === params.orderId);
   if (!item?.trackingCode) {
     throw new TeamValidationError("لا يوجد رقم تتبع مسجل لهذه الطلبية.", 404);
@@ -1831,14 +3014,13 @@ export async function syncStaffOrderTracking(params: {
       if (bridgePatch.storeStatusChanged && bridgePatch.status) {
         orderPatch.status = bridgePatch.status.toUpperCase();
       }
-      const { error: orderSyncErr } = await applyOrEquals(db.from("orders").update(orderPatch), [
-        ["id", item.id],
-        ["order_id", item.orderNumber],
-        ["order_number", item.orderNumber],
-      ]);
+      const { error: orderSyncErr } = await applyOrEquals(
+        db.from("orders").update(orderPatch),
+        buildOrderLookupPairs(item.orderNumber, item.id),
+      );
       if (orderSyncErr) {
         console.error("[confirmation-team] syncStaffOrderTracking orders update error:", orderSyncErr);
-        throwUnlessDevMysqlConnectionError(orderSyncErr, "تعذر حفظ حالة التتبع في قاعدة البيانات.");
+        throwUnlessDevDbConnectionError(orderSyncErr, "تعذر حفظ حالة التتبع في قاعدة البيانات.");
       } else {
         if (bridgePatch.storeStatusChanged && bridgePatch.status) {
           await emitStaffLifecycleSignal(
@@ -1846,6 +3028,7 @@ export async function syncStaffOrderTracking(params: {
             item.status,
             bridgePatch.status.toUpperCase(),
             params.signalOptions,
+            { statusSource: "courier_api" },
           );
         }
         try {
@@ -1868,7 +3051,7 @@ export async function syncStaffOrderTracking(params: {
       }
     } catch (err) {
       if (err instanceof TeamValidationError) throw err;
-      throwUnlessDevMysqlConnectionError(err, "تعذر حفظ حالة التتبع في قاعدة البيانات.");
+      throwUnlessDevDbConnectionError(err, "تعذر حفظ حالة التتبع في قاعدة البيانات.");
     }
   }
 
@@ -1893,6 +3076,7 @@ export async function syncStaffOrderTracking(params: {
       item.status,
       bridgePatch.status.toUpperCase(),
       params.signalOptions,
+      { statusSource: "courier_api" },
     );
   }
 

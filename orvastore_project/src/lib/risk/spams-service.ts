@@ -128,6 +128,14 @@ export async function countQuarantinedSpamQueue(options?: { demoMode?: boolean }
   if (isDatabaseConfigured()) {
     try {
       const db = getDatabaseClient() as any;
+      const res = await db
+        .from("orders")
+        .select("id, is_spam, risk_decision, metadata")
+        .order("created_at", { ascending: false })
+        .limit(500);
+      if (!res?.error && Array.isArray(res.data)) {
+        return countActiveSpamRows(res.data as Record<string, unknown>[]);
+      }
       const head = await db.from("orders").select("id", { count: "exact", head: true }).eq("is_spam", true);
       if (!head?.error && typeof head.count === "number" && Number.isFinite(head.count)) {
         return Math.max(0, head.count);
@@ -219,18 +227,13 @@ export async function listQuarantinedSpams(
     const db = getDatabaseClient() as any;
     let rawRows: Record<string, unknown>[] = [];
     try {
-      const { data, error } = await db
-        .from("orders")
-        .select("*")
-        .eq("is_spam", true)
-        .order("created_at", { ascending: false })
-        .limit(500);
+      const { data, error } = await db.from("orders").select("*").order("created_at", { ascending: false }).limit(500);
       if (!error && Array.isArray(data)) {
-        rawRows = data as Record<string, unknown>[];
+        rawRows = (data as Record<string, unknown>[]).filter((r) => extractRowIsSpam(r));
       } else if (error) {
-        const fallback = await db.from("orders").select("*").order("created_at", { ascending: false }).limit(500);
+        const fallback = await db.from("orders").select("*").eq("is_spam", true).limit(500);
         if (Array.isArray(fallback.data)) {
-          rawRows = (fallback.data as Record<string, unknown>[]).filter((r) => extractRowIsSpam(r));
+          rawRows = fallback.data as Record<string, unknown>[];
         }
       }
     } catch {
@@ -483,6 +486,7 @@ export async function mutateOrderRiskDisposition(params: {
       score: nextScore,
       level: nextLevel,
       decision: nextDecision,
+      releasedByAdmin: !nextIsSpam,
       reasons: updatedReasons,
       updatedBy: params.actor,
       updatedAt: nowIso,
@@ -507,11 +511,12 @@ export async function mutateOrderRiskDisposition(params: {
     : await db.from("orders").update(primaryPatch).eq("order_id", canonicalOrderNumber);
 
   if (updRes?.error) {
-    const { is_spam: _omitSpam, ...legacyPatch } = primaryPatch;
+    // Never drop is_spam on schema fallback; drop only optional risk_reasons column if it errored.
+    const { risk_reasons: _omitReasons, ...safePatch } = primaryPatch;
     if (targetRowId) {
-      await db.from("orders").update(legacyPatch).eq("id", targetRowId);
+      await db.from("orders").update(safePatch).eq("id", targetRowId);
     } else {
-      await db.from("orders").update(legacyPatch).eq("order_id", canonicalOrderNumber);
+      await db.from("orders").update(safePatch).eq("order_id", canonicalOrderNumber);
     }
   }
 
@@ -575,13 +580,13 @@ export async function mutateOrderRiskDisposition(params: {
     // Non-blocking
   }
 
-  // Rescue deferred Meta CAPI `Lead` signal when moving an order OUT of Spams into Orders Management
+  // Rescue deferred Meta CAPI `Purchase` signal once when moving an order OUT of Spams into Orders Management
   let leadSignalDispatched = false;
   if (wasSpam && !nextIsSpam) {
     try {
       const metaAttribution = asRecord(meta.attribution);
       const metaTelemetry = asRecord(meta.metaTelemetry);
-      const leadRes = await onOrderCreatedMetaCapi(
+      const purchaseRes = await onOrderCreatedMetaCapi(
         {
           orderNumber: canonicalOrderNumber,
           orderId: targetRowId || canonicalOrderNumber,
@@ -590,24 +595,47 @@ export async function mutateOrderRiskDisposition(params: {
           wilayaCode: Number(dbRow.wilaya_code ?? 0) || null,
           wilayaName: String(dbRow.wilaya_name ?? ""),
           communeName: String(dbRow.commune ?? ""),
+          email: (meta.customerEmail ?? null) as string | null,
+          visitorId: (metaTelemetry.visitorId ?? null) as string | null,
           packId: String(dbRow.pack_id ?? meta.packId ?? ""),
           productName: String(dbRow.product_name ?? ""),
-          subtotal: Number(dbRow.subtotal ?? dbRow.total ?? 0) || 0,
-          totalPayable: Number(dbRow.total ?? 0) || 0,
+          subtotal: (dbRow.subtotal ?? null) as number | null,
+          totalPayable: (dbRow.total ?? dbRow.total_price ?? null) as number | null,
           fbclid: (dbRow.fbclid ?? metaTelemetry.fbclid ?? metaAttribution.fbclid ?? null) as string | null,
           fbp: (dbRow.fbp ?? metaTelemetry.fbp ?? metaAttribution.fbp ?? null) as string | null,
           fbc: (dbRow.fbc ?? metaTelemetry.fbc ?? metaAttribution.fbc ?? null) as string | null,
           clientIp: (dbRow.client_ip ?? metaTelemetry.clientIp ?? null) as string | null,
           clientUserAgent: (dbRow.client_user_agent ?? metaTelemetry.clientUserAgent ?? null) as string | null,
           eventSourceUrl: (dbRow.event_source_url ?? metaTelemetry.eventSourceUrl ?? null) as string | null,
-          createdAt: (dbRow.created_at ?? nowIso) as string,
+          createdAt: (dbRow.created_at ?? null) as string | null,
           attributionSource: (dbRow.attribution_source ?? null) as string | null,
+          isSpam: false,
           metadata: nextMetadata,
         },
         params.metaOptions,
       );
-      leadSignalDispatched = Boolean(leadRes.enqueued || leadRes.duplicate);
-    } catch {
+      if (purchaseRes.skipped) {
+        console.warn(
+          "[Meta CAPI Rescue Purchase Skipped]",
+          JSON.stringify({
+            orderNumber: canonicalOrderNumber,
+            eventId: purchaseRes.eventId ?? `purchase:${canonicalOrderNumber}`,
+            reason: purchaseRes.reason ?? "unknown",
+          }),
+        );
+      }
+      leadSignalDispatched = Boolean(purchaseRes.enqueued || purchaseRes.duplicate);
+    } catch (rescueErr) {
+      console.error(
+        "[Meta CAPI Rescue Purchase Error]",
+        JSON.stringify({
+          orderNumber: canonicalOrderNumber,
+          error: (rescueErr instanceof Error ? rescueErr.message : String(rescueErr ?? "unknown")).replace(
+            /EAA[A-Za-z0-9_-]{8,}/g,
+            "[REDACTED_TOKEN]",
+          ),
+        }),
+      );
       leadSignalDispatched = false;
     }
   }

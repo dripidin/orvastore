@@ -98,7 +98,7 @@ function EcommerceOverviewContent() {
           </Button>
           <Button
             nativeButton={false}
-            render={<Link href="/dashboard/settings?tab=gateways" />}
+            render={<Link href="/dashboard/gateways" />}
             size="sm"
             variant="outline"
             className="gap-1.5"

@@ -5,23 +5,21 @@
  * Run: npx tsx tests/risk/behavioral-spam-quarantine.test.ts
  */
 
+import { NextRequest } from "next/server";
+
 import { submitCodOrderAction } from "../../src/app/actions/checkout";
+import { saveSettingsAction } from "../../src/app/actions/settings";
 import { GET as deliveryGET } from "../../src/app/api/delivery/route";
 import { GET as exclusionExportGET } from "../../src/app/api/risk/exclusion-export/route";
-import { PATCH as riskOrderPATCH } from "../../src/app/api/risk/orders/[orderId]/route";
 import { POST as riskAiVerdictPOST } from "../../src/app/api/risk/orders/[orderId]/ai-verdict/route";
+import { PATCH as riskOrderPATCH } from "../../src/app/api/risk/orders/[orderId]/route";
 import { GET as riskSpamsGET } from "../../src/app/api/risk/spams/route";
-import { saveSettingsAction } from "../../src/app/actions/settings";
+import type { CheckoutWilayaRiskEvaluation } from "../../src/lib/analytics/wilaya-risk-guardrails";
 import { generateSessionToken, SESSION_COOKIE_NAME } from "../../src/lib/auth/admin-auth";
 import { __testResetDatabaseInstance, __testSetDatabaseClient } from "../../src/lib/db";
 import { notifyOrderLifecycleStatusChange } from "../../src/lib/integrations/order-lifecycle-signals";
 import { evaluateOrderRiskForCheckout, hashClientIp } from "../../src/lib/risk/order-risk-engine";
-import {
-  generateDirectAiRiskVerdict,
-  sanitizeZeroPreambleVerdict,
-} from "../../src/lib/risk/spams-service";
-import type { CheckoutWilayaRiskEvaluation } from "../../src/lib/analytics/wilaya-risk-guardrails";
-import { NextRequest } from "next/server";
+import { generateDirectAiRiskVerdict, sanitizeZeroPreambleVerdict } from "../../src/lib/risk/spams-service";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -190,14 +188,14 @@ function createInMemoryDbMock() {
       single: async () => {
         const res = execute();
         if (res.error) return res;
-        const first = Array.isArray(res.data) ? res.data[0] ?? null : res.data;
+        const first = Array.isArray(res.data) ? (res.data[0] ?? null) : res.data;
         if (!first) return { data: null, error: { code: "PGRST116", message: "No row" } };
         return { data: first, error: null };
       },
       maybeSingle: async () => {
         const res = execute();
         if (res.error) return res;
-        const first = Array.isArray(res.data) ? res.data[0] ?? null : res.data;
+        const first = Array.isArray(res.data) ? (res.data[0] ?? null) : res.data;
         return { data: first, error: null };
       },
       then: (onfulfilled?: any, onrejected?: any) => Promise.resolve(execute()).then(onfulfilled, onrejected),
@@ -352,7 +350,7 @@ async function run() {
     try {
       const botResult = await submitCodOrderAction({
         customerName: "test",
-        customerPhone: "0555555555",
+        customerPhone: "0551234567",
         wilayaCode: 16,
         wilayaName: "الجزائر",
         communeName: "باب الزوار",
@@ -379,23 +377,26 @@ async function run() {
 
       assert.equal(botResult.success, true, `Bot order submit failed: ${botResult.error ?? ""}`);
       assert.ok(botResult.orderNumber);
-      assert.ok(botResult.redirectUrl?.includes("&q=1"), "Spam redirectUrl MUST include &q=1 to suppress browser pixels");
+      assert.ok(
+        botResult.redirectUrl?.includes("&q=1"),
+        "Spam redirectUrl MUST include &q=1 to suppress browser pixels",
+      );
       assert.equal(telegramPayloads.length, 0, "Quarantined spam MUST NOT send Telegram alert");
 
       const savedRow = mockDb.tables.orders.find((o) => o.order_id === botResult.orderNumber);
       assert.ok(savedRow);
       assert.equal(savedRow.is_spam, true);
 
-      const metaLeadsForBot = mockDb.tables.meta_conversion_events.filter(
-        (e) => e.order_id === botResult.orderNumber && e.event_name === "Lead",
+      const metaPurchasesForBot = mockDb.tables.meta_conversion_events.filter(
+        (e) => e.order_id === botResult.orderNumber && e.event_name === "Purchase",
       );
-      assert.equal(metaLeadsForBot.length, 0, "Quarantined spam MUST NOT enqueue Meta CAPI Lead");
+      assert.equal(metaPurchasesForBot.length, 0, "Quarantined spam MUST NOT enqueue Meta CAPI Purchase");
     } finally {
       globalThis.fetch = originalFetch;
     }
   });
 
-  await test("Clean customer order sends Lead CAPI, Telegram alert, appears in /api/delivery?scope=active while Spam stays hidden", async () => {
+  await test("Clean customer order sends Purchase CAPI, Telegram alert, appears in /api/delivery?scope=active while Spam stays hidden", async () => {
     const telegramPayloads: string[] = [];
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (url: any, init: any) => {
@@ -414,7 +415,7 @@ async function run() {
     try {
       const cleanResult = await submitCodOrderAction({
         customerName: "رياض منصوري",
-        customerPhone: "0551234567",
+        customerPhone: "0552847193",
         wilayaCode: 16,
         wilayaName: "الجزائر",
         communeName: "حيدرة",
@@ -445,10 +446,10 @@ async function run() {
       assert.ok(!cleanResult.redirectUrl?.includes("&q=1"), "Clean order must allow pixel firing");
       assert.equal(telegramPayloads.length, 1, "Clean order MUST trigger Telegram alert");
 
-      const leadRow = mockDb.tables.meta_conversion_events.find(
-        (e) => e.order_id === cleanOrderNum && e.event_name === "Lead",
+      const purchaseRow = mockDb.tables.meta_conversion_events.find(
+        (e) => e.order_id === cleanOrderNum && e.event_name === "Purchase",
       );
-      assert.ok(leadRow, "Clean order MUST enqueue Meta CAPI Lead");
+      assert.ok(purchaseRow, "Clean order MUST enqueue Meta CAPI Purchase");
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -514,12 +515,14 @@ async function run() {
     const csvText = await csvRes.text();
     assert.equal(csvRes.status, 200);
     assert.ok(csvText.startsWith("phone,phone_e164_plus,external_id,reason"));
-    assert.ok(!csvText.includes("0555555555"), "Exclusion CSV MUST NOT expose plaintext phone numbers");
+    assert.ok(!csvText.includes("0551234567"), "Exclusion CSV MUST NOT expose plaintext phone numbers");
 
     // Rescue order back to Orders Management (triggers deferred Meta CAPI Lead)
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async () =>
-      new Response(JSON.stringify({ events_received: 1, fbtrace_id: "trace_rescued" }), { status: 200 })) as typeof fetch;
+      new Response(JSON.stringify({ events_received: 1, fbtrace_id: "trace_rescued" }), {
+        status: 200,
+      })) as typeof fetch;
 
     try {
       const moveReq = new NextRequest(
@@ -564,9 +567,10 @@ async function run() {
     }
   });
 
-  await test("Actual Delivery (DELIVERED) promotes customer to TRUSTED_BUYER (-35 bonus) & sends Meta CAPI + TikTok OrderDelivered", async () => {
+  await test("Actual Delivery (DELIVERED) promotes customer to TRUSTED_BUYER & sends Meta CAPI + TikTok OrderDelivered", async () => {
     const cleanOrder = mockDb.tables.orders.find((o) => o.is_spam === false)!;
     assert.ok(cleanOrder);
+    cleanOrder.status = "DELIVERED";
 
     const capturedRequests: Array<{ url: string; body: any }> = [];
     const mockFetch: typeof fetch = async (url, init) => {
@@ -585,7 +589,10 @@ async function run() {
         orderId: cleanOrder.order_id,
         previousStatus: "CONFIRMED",
         nextStatus: "DELIVERED",
-        orderSnapshot: cleanOrder,
+        orderSnapshot: {
+          ...cleanOrder,
+          client_user_agent: cleanOrder.client_user_agent || "Mozilla/5.0 TestSuiteAgent",
+        },
       },
       {
         meta: { fetchImpl: mockFetch },
@@ -593,9 +600,7 @@ async function run() {
       },
     );
 
-    const profile = mockDb.tables.customer_risk_profiles.find(
-      (p) => p.phone_normalized === cleanOrder.customer_phone,
-    );
+    const profile = mockDb.tables.customer_risk_profiles.find((p) => p.phone_normalized === cleanOrder.customer_phone);
     assert.ok(profile, "Customer profile should be created/updated on delivery");
     assert.equal(profile.trust_status, "TRUSTED_BUYER");
     assert.equal(profile.delivered_count, 1);

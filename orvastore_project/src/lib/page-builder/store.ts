@@ -77,8 +77,8 @@ export interface PageBuilderState {
   hoverNode: (id: string | null) => void;
   setViewport: (viewport: Breakpoint) => void;
   setSaveStatus: (status: SaveStatus, error?: string | null) => void;
-  markSaved: (doc: PageSchema) => void;
-  markPublished: (doc: PageSchema) => void;
+  markSaved: (doc: PageSchema, sentBaseline?: PageSchema) => void;
+  markPublished: (doc: PageSchema, sentBaseline?: PageSchema) => void;
   destroy: () => void;
 }
 
@@ -350,32 +350,50 @@ export function createPageBuilderStore(initialDocument: PageSchema) {
       setViewport: (viewport) => set({ viewport }),
       setSaveStatus: (saveStatus, saveError = null) => set({ saveStatus, saveError }),
 
-      markSaved: (doc) => {
+      markSaved: (doc, sentBaseline) => {
         clearPendingTimer();
         pendingBeforeSnapshot = null;
         pendingGroupKey = null;
         const savedDoc: PageSchema = clonePage({ ...doc, status: "draft" });
+        const hasNewerLocalEdits =
+          Boolean(sentBaseline) && serializePage(get().present) !== serializePage(sentBaseline as PageSchema);
+        if (hasNewerLocalEdits) {
+          set({
+            savedSnapshot: clonePage(savedDoc),
+            saveStatus: "unsaved",
+            saveError: null,
+            lastSavedAt: new Date().toISOString(),
+          });
+          return;
+        }
         set({
           present: savedDoc,
           savedSnapshot: clonePage(savedDoc),
-          past: [],
-          future: [],
           saveStatus: "saved",
           saveError: null,
           lastSavedAt: new Date().toISOString(),
         });
       },
 
-      markPublished: (doc) => {
+      markPublished: (doc, sentBaseline) => {
         clearPendingTimer();
         pendingBeforeSnapshot = null;
         pendingGroupKey = null;
         const publishedDoc: PageSchema = clonePage({ ...doc, status: "published" });
+        const hasNewerLocalEdits =
+          Boolean(sentBaseline) && serializePage(get().present) !== serializePage(sentBaseline as PageSchema);
+        if (hasNewerLocalEdits) {
+          set({
+            savedSnapshot: clonePage(publishedDoc),
+            saveStatus: "unsaved",
+            saveError: null,
+            lastSavedAt: new Date().toISOString(),
+          });
+          return;
+        }
         set({
           present: publishedDoc,
           savedSnapshot: clonePage(publishedDoc),
-          past: [],
-          future: [],
           saveStatus: "saved",
           saveError: null,
           lastSavedAt: new Date().toISOString(),

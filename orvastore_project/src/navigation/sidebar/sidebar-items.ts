@@ -121,7 +121,7 @@ export const sidebarItems: NavGroup[] = [
       {
         id: "spree-studio",
         title: "قالب سبري",
-        url: "/dashboard/settings?tab=spree",
+        url: "/dashboard/settings?tab=theme",
         icon: Palette,
         badge: "new",
       },
@@ -169,8 +169,8 @@ export const sidebarItems: NavGroup[] = [
     items: [
       {
         id: "gateways",
-        title: "البوابات",
-        url: "/dashboard/settings?tab=gateways",
+        title: "البوابات والربط",
+        url: "/dashboard/gateways",
         icon: Cable,
         badge: "new",
       },

@@ -2,6 +2,7 @@
 
 import { evaluateWilayaRiskForCheckout } from "@/lib/analytics/wilaya-risk-guardrails";
 import { markAbandonedConverted } from "@/lib/conversion/abandoned-orders";
+import { signReceiptEmailToken } from "@/lib/conversion/receipt-email-token";
 import { signUpsellToken } from "@/lib/conversion/upsell-engine";
 import { renderWhatsAppTemplate, sendWhatsAppCloudMessage } from "@/lib/conversion/whatsapp-suite";
 import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
@@ -10,10 +11,12 @@ import { detectVpnProxySignals } from "@/lib/integrations/apps-extensions";
 import { onOrderCreatedMetaCapi } from "@/lib/integrations/meta/capi-service";
 import {
   extractFbclidFromMetaFbc,
+  isMatchingMetaFbcClick,
   isValidMetaFbc,
   isValidMetaFbclid,
   isValidMetaFbp,
 } from "@/lib/integrations/meta/hashing";
+import { resolveServerMetaParams } from "@/lib/integrations/meta/param-builder";
 import { dispatchOrderWebhooksAndSync, notifyLowStockIfNeeded } from "@/lib/integrations/outbound-webhooks";
 import {
   type FallbackOrderRecord,
@@ -24,6 +27,7 @@ import {
 import { computeCanonicalPayloadHash } from "@/lib/payload-hash";
 import type { OrderRiskAssessment } from "@/lib/risk/contracts";
 import { evaluateOrderRiskForCheckout, updateCustomerRiskReputation } from "@/lib/risk/order-risk-engine";
+import { resolvePreferredPublicIp } from "@/lib/security/client-ip";
 import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 import { getAdminSettingsInternal } from "@/lib/settings/server";
 import {
@@ -103,6 +107,8 @@ async function triggerTelegramAlert(params: {
   attributionSource?: string;
   utmCampaign?: string;
   wilayaWarningLine?: string | null;
+  spamReviewScore?: number | null;
+  spamReviewReason?: string | null;
 }) {
   try {
     let token = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
@@ -140,7 +146,10 @@ async function triggerTelegramAlert(params: {
       /\/$/,
       "",
     );
-    const dashboardOrderUrl = `${appUrl}/dashboard/orders?orderId=${encodeURIComponent(params.orderNumber)}`;
+    const dashboardOrderUrl =
+      params.spamReviewScore != null
+        ? `${appUrl}/dashboard/spams?search=${encodeURIComponent(params.orderNumber)}`
+        : `${appUrl}/dashboard/orders?orderId=${encodeURIComponent(params.orderNumber)}`;
 
     const meta = getPackNotificationMeta(params.packId, params.productName, params.productPrice ?? params.total);
 
@@ -155,8 +164,13 @@ async function triggerTelegramAlert(params: {
       hour12: true,
     });
 
+    const headerLine =
+      params.spamReviewScore != null
+        ? `⚠️ <b>[مراجعة سبام — ${params.spamReviewScore} نقطة]: ${escapeHtml(meta.headerTitle)}</b>`
+        : `👑 <b>طلب جديد: ${escapeHtml(meta.headerTitle)}</b>`;
+
     const lines: string[] = [
-      `👑 <b>طلب جديد: ${escapeHtml(meta.headerTitle)}</b>`,
+      headerLine,
       `━━━━━━━━━━━━━━━━━━`,
       `🆔 <b>رقم الطلب:</b> <code>${escapeHtml(params.orderNumber)}</code>`,
       `👤 <b>الاسم الكامل:</b> ${escapeHtml(params.customerName)}`,
@@ -196,6 +210,10 @@ async function triggerTelegramAlert(params: {
       lines.push(`📣 <b>المصدر:</b> <code>${escapeHtml(sourceText)}</code>${campaignText}`);
     }
     lines.push(`📅 <b>التاريخ:</b> ${formattedDate}`);
+    if (params.spamReviewReason) {
+      lines.push(`━━━━━━━━━━━━━━━━━━`);
+      lines.push(`🛡️ <b>سبب المراجعة:</b> ${escapeHtml(params.spamReviewReason)}`);
+    }
     if (params.wilayaWarningLine) {
       lines.push(`━━━━━━━━━━━━━━━━━━`);
       lines.push(params.wilayaWarningLine);
@@ -250,58 +268,85 @@ async function captureMetaRequestTelemetry(
   validatedFbp?: string,
   validatedFbclid?: string,
   validatedFbc?: string,
+  validatedVisitorId?: string,
 ): Promise<{
   fbp?: string;
   fbc?: string;
   fbclid?: string;
+  visitorId?: string;
   clientIp?: string;
   clientUserAgent?: string;
   eventSourceUrl?: string;
 }> {
-  let fbp = isValidMetaFbp(validatedFbp) ? validatedFbp!.trim().slice(0, 255) : undefined;
-  let fbc: string | undefined = isValidMetaFbc(validatedFbc) ? validatedFbc!.trim().slice(0, 2048) : undefined;
-  let fbclid = isValidMetaFbclid(validatedFbclid) ? validatedFbclid!.trim().slice(0, 2000) : undefined;
+  let fbp = isValidMetaFbp(validatedFbp) ? validatedFbp!.trim() : undefined;
+  let fbc: string | undefined = isValidMetaFbc(validatedFbc) ? validatedFbc!.trim() : undefined;
+  let fbclid = isValidMetaFbclid(validatedFbclid) ? validatedFbclid!.trim() : undefined;
+  let visitorId =
+    validatedVisitorId && /^[a-zA-Z0-9_-]{12,64}$/.test(validatedVisitorId.trim())
+      ? validatedVisitorId.trim()
+      : undefined;
   let clientIp: string | undefined;
   let clientUserAgent: string | undefined;
   let refererUrl: string | undefined;
+  let requestHost: string | undefined;
 
   try {
     const { headers, cookies } = await import("next/headers");
     try {
       const hdrs = await headers();
-      const rawIp =
-        hdrs.get("cf-connecting-ip") || hdrs.get("x-real-ip") || hdrs.get("x-forwarded-for")?.split(",")[0] || "";
-      const cleanIp = rawIp.trim();
-      if (cleanIp && cleanIp.toLowerCase() !== "unknown") {
-        clientIp = cleanIp.slice(0, 128);
+      const preferredIp = resolvePreferredPublicIp(hdrs);
+      if (preferredIp) {
+        clientIp = preferredIp;
       }
       const ua = hdrs.get("user-agent")?.trim();
       if (ua) clientUserAgent = ua.slice(0, 512);
       const ref = hdrs.get("referer")?.trim();
       if (ref) refererUrl = ref;
+      const hostHdr = (hdrs.get("x-forwarded-host") || hdrs.get("host") || "").trim();
+      if (hostHdr) requestHost = hostHdr;
     } catch {
       // Outside Next.js request scope (e.g. unit tests)
     }
 
     try {
       const cookieStore = await cookies();
-      const cookieFbp = cookieStore.get("_fbp")?.value?.trim();
-      if (cookieFbp && isValidMetaFbp(cookieFbp)) {
-        // Real browser _fbp cookie strictly wins over client storage value
-        fbp = cookieFbp.slice(0, 255);
+      const cookieVid = cookieStore.get("_orva_vid")?.value?.trim();
+      if (cookieVid && /^[a-zA-Z0-9_-]{12,64}$/.test(cookieVid)) {
+        visitorId = cookieVid;
       }
-      const cookieFbc = cookieStore.get("_fbc")?.value?.trim();
-      if (cookieFbc && isValidMetaFbc(cookieFbc)) {
-        const cleanCookieFbc = cookieFbc.slice(0, 2048);
-        const cookieFbclid = extractFbclidFromMetaFbc(cleanCookieFbc);
+      const serverCookieFbp = cookieStore.get("_fbp")?.value?.trim();
+      const serverCookieFbc = cookieStore.get("_fbc")?.value?.trim();
+      const resolved = resolveServerMetaParams({
+        host: requestHost,
+        refererUrl,
+        cookies: {
+          _fbp: serverCookieFbp,
+          _fbc: serverCookieFbc,
+        },
+        queryFbclid: fbclid,
+        clientIp,
+      });
+
+      // Preserve real server cookies/ParamBuilder outputs without mutating or truncating them.
+      if (serverCookieFbp && isValidMetaFbp(serverCookieFbp)) {
+        fbp = serverCookieFbp;
+      } else if (!fbp && resolved.fbp) {
+        fbp = resolved.fbp;
+      }
+
+      if (serverCookieFbc && isValidMetaFbc(serverCookieFbc)) {
+        const cookieFbclid = extractFbclidFromMetaFbc(serverCookieFbc);
         if (!fbclid) {
-          fbc = cleanCookieFbc;
+          fbc = serverCookieFbc;
           if (cookieFbclid) fbclid = cookieFbclid;
-        } else if (cookieFbclid === fbclid || !fbc) {
-          // Real server _fbc cookie strictly wins for matching fbclid
-          if (cookieFbclid === fbclid) {
-            fbc = cleanCookieFbc;
-          }
+        } else if (cookieFbclid && isMatchingMetaFbcClick(cookieFbclid, fbclid)) {
+          fbc = serverCookieFbc;
+        }
+      } else if (!fbc && resolved.fbc) {
+        const builtFbclid = extractFbclidFromMetaFbc(resolved.fbc);
+        if (!fbclid || (builtFbclid && isMatchingMetaFbcClick(builtFbclid, fbclid))) {
+          fbc = resolved.fbc;
+          if (!fbclid && builtFbclid) fbclid = builtFbclid;
         }
       }
     } catch {
@@ -316,7 +361,7 @@ async function captureMetaRequestTelemetry(
     const fbcClick = extractFbclidFromMetaFbc(fbc);
     if (!fbcClick) {
       fbc = undefined;
-    } else if (fbclid && fbcClick !== fbclid) {
+    } else if (fbclid && !isMatchingMetaFbcClick(fbcClick, fbclid)) {
       fbc = undefined;
     } else if (!fbclid) {
       fbclid = fbcClick;
@@ -327,6 +372,7 @@ async function captureMetaRequestTelemetry(
     fbp,
     fbc,
     fbclid,
+    visitorId,
     clientIp,
     clientUserAgent,
     eventSourceUrl: stripUrlQueryAndHash(validatedSourceUrl) ?? stripUrlQueryAndHash(refererUrl),
@@ -341,7 +387,9 @@ function buildConfirmationRedirectUrl(params: {
   shippingFee: number;
   deliveryType: string;
   quarantined?: boolean;
+  duplicate?: boolean;
   upsellToken?: string;
+  receiptEmailToken?: string;
 }): string {
   const searchParams = new URLSearchParams({
     orderNumber: params.orderNumber,
@@ -354,8 +402,14 @@ function buildConfirmationRedirectUrl(params: {
   if (params.quarantined) {
     searchParams.set("q", "1");
   }
+  if (params.duplicate) {
+    searchParams.set("dup", "1");
+  }
   if (params.upsellToken) {
     searchParams.set("upsell", params.upsellToken);
+  }
+  if (params.receiptEmailToken) {
+    searchParams.set("et", params.receiptEmailToken);
   }
   return `/checkout/confirmation?${searchParams.toString()}`;
 }
@@ -673,10 +727,119 @@ async function executeCodOrderSubmission(
           productPrice: validated.productPrice,
           shippingFee: validated.shippingFee,
           deliveryType: validated.deliveryType,
+          duplicate: true,
           quarantined: Boolean(
             existingOrder.is_spam ||
               existingOrder.risk_decision === "QUARANTINE" ||
               existingOrder.risk_decision === "SPAM",
+          ),
+        }),
+      };
+    }
+
+    // 2B. Server-side 10-minute duplicate guard (same normalized phone + pack_id)
+    const duplicateWindowStartMs = Date.now() - 10 * 60 * 1000;
+    const duplicateWindowStartIso = new Date(duplicateWindowStartMs).toISOString();
+    let recentDuplicateOrder: {
+      order_id: string;
+      is_spam?: boolean | null;
+      risk_decision?: string | null;
+    } | null = null;
+
+    if (normalizedPhone && cleanPack) {
+      try {
+        if (supabase) {
+          let { data: recentRows, error: recentErr } = await supabase
+            .from("orders")
+            .select("order_id, pack_id, phone, customer_phone, is_spam, risk_decision, created_at, metadata")
+            .gte("created_at", duplicateWindowStartIso)
+            .order("created_at", { ascending: false })
+            .limit(25);
+
+          if (
+            recentErr &&
+            (recentErr.code === "PGRST204" || recentErr.code === "42703" || recentErr.message?.includes("column"))
+          ) {
+            const fallbackRecent = await supabase
+              .from("orders")
+              .select("order_id, pack_id, phone, created_at, metadata")
+              .gte("created_at", duplicateWindowStartIso)
+              .order("created_at", { ascending: false })
+              .limit(25);
+            recentRows = fallbackRecent.data;
+            recentErr = fallbackRecent.error;
+          }
+
+          if (!recentErr && Array.isArray(recentRows)) {
+            const matched = recentRows.find((row: Record<string, unknown>) => {
+              const rowOrderId = String(row.order_id ?? "").trim();
+              if (!rowOrderId) return false;
+              const rowCreatedMs = Date.parse(String(row.created_at ?? ""));
+              if (!Number.isFinite(rowCreatedMs) || rowCreatedMs < duplicateWindowStartMs) return false;
+              const rowPhone = normalizeAlgerianPhone(String(row.phone ?? row.customer_phone ?? ""));
+              if (!rowPhone || rowPhone !== normalizedPhone) return false;
+              const metaObj =
+                row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+                  ? (row.metadata as Record<string, unknown>)
+                  : {};
+              const rowPack = String(row.pack_id ?? metaObj.packId ?? "")
+                .trim()
+                .toUpperCase();
+              return rowPack === cleanPack;
+            });
+
+            if (matched?.order_id) {
+              recentDuplicateOrder = {
+                order_id: String(matched.order_id),
+                is_spam: Boolean(matched.is_spam),
+                risk_decision: typeof matched.risk_decision === "string" ? matched.risk_decision : null,
+              };
+            }
+          }
+        }
+      } catch (dupErr: any) {
+        console.warn("[Checkout Duplicate Guard Warning]:", dupErr?.message || dupErr);
+      }
+
+      if (!recentDuplicateOrder) {
+        const fbMatch = getStoredFallbackOrders().find((fb) => {
+          const fbCreatedMs = Date.parse(String(fb.createdAt ?? ""));
+          if (!Number.isFinite(fbCreatedMs) || fbCreatedMs < duplicateWindowStartMs) return false;
+          const fbPhone = normalizeAlgerianPhone(String(fb.customerPhone ?? ""));
+          const fbPack = String(fb.packId ?? "")
+            .trim()
+            .toUpperCase();
+          return fbPhone === normalizedPhone && fbPack === cleanPack && Boolean(fb.orderNumber);
+        });
+        if (fbMatch?.orderNumber) {
+          recentDuplicateOrder = {
+            order_id: fbMatch.orderNumber,
+            is_spam: Boolean(fbMatch.isSpam),
+            risk_decision: fbMatch.riskDecision ?? null,
+          };
+        }
+      }
+    }
+
+    if (recentDuplicateOrder?.order_id) {
+      console.info(
+        `[Checkout Duplicate Guard]: Reusing recent order #${recentDuplicateOrder.order_id} (same phone + pack within 10m; skipping DB insert and Meta/Telegram events).`,
+      );
+      return {
+        success: true,
+        orderNumber: recentDuplicateOrder.order_id,
+        redirectUrl: buildConfirmationRedirectUrl({
+          orderNumber: recentDuplicateOrder.order_id,
+          packId: validated.packId,
+          totalPayable: validated.totalPayable,
+          productPrice: validated.productPrice,
+          shippingFee: validated.shippingFee,
+          deliveryType: validated.deliveryType,
+          duplicate: true,
+          quarantined: Boolean(
+            recentDuplicateOrder.is_spam ||
+              recentDuplicateOrder.risk_decision === "QUARANTINE" ||
+              recentDuplicateOrder.risk_decision === "SPAM",
           ),
         }),
       };
@@ -708,6 +871,7 @@ async function executeCodOrderSubmission(
       validated.fbp,
       validated.fbclid,
       validated.fbc,
+      validated.visitorId,
     );
     const orderCreatedAt = new Date().toISOString();
 
@@ -844,6 +1008,7 @@ async function executeCodOrderSubmission(
           status: "pending",
           in_redex: false,
           notes: address,
+          is_spam: riskAssessment.isSpam,
           risk_score: riskAssessment.score,
           risk_level: riskAssessment.level,
           risk_decision: riskAssessment.decision,
@@ -869,10 +1034,12 @@ async function executeCodOrderSubmission(
               fbc: telemetry.fbc ?? null,
               fbp: telemetry.fbp ?? null,
               fbclid: telemetry.fbclid ?? null,
+              visitorId: telemetry.visitorId ?? null,
               clientIp: telemetry.clientIp ?? null,
               clientUserAgent: telemetry.clientUserAgent ?? null,
               eventSourceUrl: telemetry.eventSourceUrl ?? null,
             },
+            ...(validated.customerEmail?.trim() ? { customerEmail: validated.customerEmail.trim().toLowerCase() } : {}),
             risk: {
               isSpam: riskAssessment.isSpam,
               score: riskAssessment.score,
@@ -908,20 +1075,47 @@ async function executeCodOrderSubmission(
         if (
           isMissingColumnMatching(
             orderErr,
-            /(is_spam|wilaya_warning|wilaya_delivery_rate|risk_reasons|device_id|client_ip_hash|behavioral_signals|ttclid|ttp)/,
+            /(wilaya_warning|wilaya_delivery_rate|risk_reasons|device_id|client_ip_hash|behavioral_signals|ttclid|ttp)/,
           )
         ) {
-          const retryWithoutRiskCols = await supabase
+          // Strip ONLY the truly optional extended columns; NEVER drop is_spam (lives in baseOrderRow).
+          const {
+            wilaya_delivery_rate: _omitRate,
+            ttclid: _omitTtclid,
+            ttp: _omitTtp,
+            ...coreRiskCols
+          } = riskExtendedPayload;
+          const retryWithoutMissingOptional = await supabase
             .from("orders")
             .insert({
               ...baseOrderRow,
               ...attributionPayload,
               ...telemetryPayload,
+              ...coreRiskCols,
             })
             .select("id, order_id")
             .single();
-          orderData = retryWithoutRiskCols.data;
-          orderErr = retryWithoutRiskCols.error;
+          orderData = retryWithoutMissingOptional.data;
+          orderErr = retryWithoutMissingOptional.error;
+
+          if (
+            isMissingColumnMatching(
+              orderErr,
+              /(wilaya_warning|risk_reasons|device_id|client_ip_hash|behavioral_signals)/,
+            )
+          ) {
+            const retryWithoutRiskCols = await supabase
+              .from("orders")
+              .insert({
+                ...baseOrderRow,
+                ...attributionPayload,
+                ...telemetryPayload,
+              })
+              .select("id, order_id")
+              .single();
+            orderData = retryWithoutRiskCols.data;
+            orderErr = retryWithoutRiskCols.error;
+          }
         }
 
         if (isMissingColumnMatching(orderErr, /\bfbc\b/i)) {
@@ -972,20 +1166,6 @@ async function executeCodOrderSubmission(
 
           // Persist order item snapshot into order_items table (Requirement R4)
           try {
-            let productId: string | null = null;
-            try {
-              const { data: productRow } = await (supabase as any)
-                .from("products")
-                .select("id")
-                .eq("slug", validated.packId.toLowerCase())
-                .maybeSingle();
-              if (productRow?.id) {
-                productId = productRow.id;
-              }
-            } catch {
-              // Non-fatal if product lookup fails
-            }
-
             const rawPack = (validated.packId || "").toUpperCase().trim();
             const validPack = ["PACK1", "PACK2", "PACK3"].includes(rawPack)
               ? (rawPack as "PACK1" | "PACK2" | "PACK3")
@@ -997,7 +1177,6 @@ async function executeCodOrderSubmission(
                 orderQuantity > 0 ? Math.round(validated.productPrice / orderQuantity) : validated.productPrice;
               const { error: itemErr } = await orderItemsTable.insert({
                 order_id: finalOrderNumber,
-                product_id: productId,
                 variant_id: null,
                 pack_id: validPack,
                 product_name: validated.productName,
@@ -1068,11 +1247,7 @@ async function executeCodOrderSubmission(
               .single();
 
             if (isMissingColumnMatching(legacyErr, /\bmetadata\b/i)) {
-              const strippedLegacy = await supabase
-                .from("orders")
-                .insert(legacyCore)
-                .select("id, order_id")
-                .single();
+              const strippedLegacy = await supabase.from("orders").insert(legacyCore).select("id, order_id").single();
               legacyData = strippedLegacy.data;
               legacyErr = strippedLegacy.error;
             }
@@ -1091,7 +1266,6 @@ async function executeCodOrderSubmission(
                     orderQuantity > 0 ? Math.round(validated.productPrice / orderQuantity) : validated.productPrice;
                   await orderItemsTable.insert({
                     order_id: finalOrderNumber,
-                    product_id: null,
                     variant_id: null,
                     pack_id: validPack,
                     product_name: validated.productName,
@@ -1208,6 +1382,7 @@ async function executeCodOrderSubmission(
                   productPrice: validated.productPrice,
                   shippingFee: validated.shippingFee,
                   deliveryType: validated.deliveryType,
+                  duplicate: true,
                   quarantined: Boolean(
                     racedOrder.is_spam ||
                       racedOrder.risk_decision === "QUARANTINE" ||
@@ -1327,16 +1502,44 @@ async function executeCodOrderSubmission(
       }
     }
 
-    // 4. Shadow Quarantine Gate vs Reliable External Alerts (Telegram & Meta CAPI)
+    // 4. Shadow Quarantine Gate vs Reliable External Alerts (Telegram & Meta CAPI Purchase)
     if (riskAssessment.isSpam) {
       console.info(
-        "[Meta CAPI Checkout Lead Skipped]",
+        "[Meta CAPI Checkout Purchase Skipped]",
         JSON.stringify({
           orderNumber: finalOrderNumber,
-          eventId: `lead:${finalOrderNumber}`,
+          eventId: `purchase:${finalOrderNumber}`,
           reason: "spam_quarantined",
+          riskDecision: riskAssessment.decision,
+          riskScore: riskAssessment.score,
         }),
       );
+      if (riskAssessment.decision === "SPAM") {
+        // Alert the owner for manual SPAM review (BLOCK stays silent); still skip Meta CAPI/Pixel.
+        await triggerTelegramAlert({
+          orderNumber: finalOrderNumber,
+          customerName: validated.customerName,
+          customerPhone: normalizedPhone,
+          customerPhone2: normalizedPhone2,
+          wilaya: `${validated.wilayaCode} - ${validated.wilayaName}`,
+          commune: validated.communeName,
+          deliveryType: validated.deliveryType === "DOMICILE" ? "توصيل للمنزل" : "توصيل للمكتب (Stop Desk)",
+          deliveryAddress: address,
+          productName: orderDisplayName,
+          packId: validated.packId,
+          productPrice: validated.productPrice,
+          shippingFee: validated.shippingFee,
+          quantity: orderQuantity,
+          total: validated.totalPayable,
+          attributionSource: validated.attributionSource?.trim() || "direct",
+          utmCampaign: validated.utmCampaign?.trim() || undefined,
+          wilayaWarningLine: riskAssessment.telegramWarningLine,
+          spamReviewScore: riskAssessment.score,
+          spamReviewReason: riskAssessment.reasons[0] ?? "مراجعة يدوية",
+        }).catch((tgErr) => {
+          console.warn("[Telegram SPAM Review Alert Failed Non-Blocking]:", tgErr);
+        });
+      }
       try {
         await updateCustomerRiskReputation({
           phone: normalizedPhone,
@@ -1374,6 +1577,7 @@ async function executeCodOrderSubmission(
           customerName: validated.customerName,
           customerPhone: normalizedPhone,
           customerPhone2: normalizedPhone2,
+          email: validated.customerEmail?.trim() || null,
           wilayaCode: validated.wilayaCode,
           wilayaName: validated.wilayaName,
           communeName: validated.communeName,
@@ -1384,6 +1588,7 @@ async function executeCodOrderSubmission(
           fbclid: telemetry.fbclid,
           fbc: telemetry.fbc,
           fbp: telemetry.fbp,
+          visitorId: telemetry.visitorId,
           clientIp: telemetry.clientIp,
           clientUserAgent: telemetry.clientUserAgent,
           eventSourceUrl: telemetry.eventSourceUrl,
@@ -1403,10 +1608,10 @@ async function executeCodOrderSubmission(
             ? alertResults[1].reason.message
             : String(alertResults[1].reason ?? "unknown");
         console.error(
-          "[Meta CAPI Checkout Lead Rejected]",
+          "[Meta CAPI Checkout Purchase Rejected]",
           JSON.stringify({
             orderNumber: finalOrderNumber,
-            eventId: `lead:${finalOrderNumber}`,
+            eventId: `purchase:${finalOrderNumber}`,
             error: rawErr.replace(/EAA[A-Za-z0-9_-]{8,}/g, "[REDACTED_TOKEN]"),
           }),
         );
@@ -1414,17 +1619,17 @@ async function executeCodOrderSubmission(
         const metaRes = alertResults[1].value;
         if (metaRes.skipped) {
           console.warn(
-            "[Meta CAPI Checkout Lead Skipped]",
+            "[Meta CAPI Checkout Purchase Skipped]",
             JSON.stringify({
               orderNumber: finalOrderNumber,
-              eventId: metaRes.eventId ?? `lead:${finalOrderNumber}`,
+              eventId: metaRes.eventId ?? `purchase:${finalOrderNumber}`,
               reason: metaRes.reason ?? "unknown",
               ...(metaRes.error ? { error: metaRes.error } : {}),
             }),
           );
         } else if (metaRes.status === "PERMANENT_FAILED") {
           console.error(
-            "[Meta CAPI Checkout Lead Permanent Failure]",
+            "[Meta CAPI Checkout Purchase Permanent Failure]",
             JSON.stringify({
               orderNumber: finalOrderNumber,
               eventId: metaRes.eventId,
@@ -1436,7 +1641,7 @@ async function executeCodOrderSubmission(
           );
         } else if (metaRes.status === "RETRY_SCHEDULED" || metaRes.status === "PENDING") {
           console.warn(
-            "[Meta CAPI Checkout Lead Deferred/Retry]",
+            "[Meta CAPI Checkout Purchase Deferred/Retry]",
             JSON.stringify({
               orderNumber: finalOrderNumber,
               eventId: metaRes.eventId,
@@ -1459,7 +1664,13 @@ async function executeCodOrderSubmission(
     }).catch(() => undefined);
 
     let upsellToken: string | undefined;
+    let receiptEmailToken: string | undefined;
     if (!riskAssessment.isSpam) {
+      try {
+        receiptEmailToken = signReceiptEmailToken(finalOrderNumber, 30);
+      } catch {
+        receiptEmailToken = undefined;
+      }
       const liveSettings = await getAdminSettingsInternal().catch(() => null);
       if (liveSettings?.upsell?.enabled) {
         try {
@@ -1493,11 +1704,26 @@ async function executeCodOrderSubmission(
           totalDzd: validated.totalPayable,
           wilayaName: validated.wilayaName,
         });
+        const useTemplate = Boolean(
+          liveSettings.whatsapp.useApprovedTemplate && liveSettings.whatsapp.approvedTemplateName?.trim(),
+        );
         void sendWhatsAppCloudMessage({
           phoneNumberId: liveSettings.whatsapp.cloudPhoneNumberId,
           accessToken: liveSettings.whatsapp.cloudAccessToken,
           toPhone: validated.customerPhone,
           message: waText,
+          ...(useTemplate
+            ? {
+                templateName: liveSettings.whatsapp.approvedTemplateName,
+                templateLanguage: liveSettings.whatsapp.approvedTemplateLanguage ?? "ar",
+                templateBodyParams: [
+                  validated.customerName,
+                  finalOrderNumber,
+                  validated.productName,
+                  String(Math.round(Number(validated.totalPayable) || 0)),
+                ],
+              }
+            : {}),
         }).catch(() => undefined);
       }
 
@@ -1564,6 +1790,7 @@ async function executeCodOrderSubmission(
         deliveryType: validated.deliveryType,
         quarantined: riskAssessment.isSpam,
         upsellToken,
+        receiptEmailToken,
       }),
     };
   } catch (err: any) {

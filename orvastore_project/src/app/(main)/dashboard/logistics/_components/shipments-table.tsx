@@ -131,11 +131,21 @@ export function ShipmentsTable({
   const totalPages = Math.ceil(filteredOrders.length / pageSize) || 1;
   const pageOrders = filteredOrders.slice(page * pageSize, (page + 1) * pageSize);
   const filterKey = `${searchQuery}\u0000${selectedWilayaCode ?? "all"}\u0000${statusFilter}\u0000${redexFilter}`;
+  const prevFilterKeyRef = React.useRef(filterKey);
 
-  // Reset page when filters change
+  // Reset to page 0 only when the user changes active filters; never reset on data polls.
   React.useEffect(() => {
-    if (filterKey) setPage(0);
+    if (prevFilterKeyRef.current !== filterKey) {
+      prevFilterKeyRef.current = filterKey;
+      setPage(0);
+    }
   }, [filterKey]);
+
+  React.useEffect(() => {
+    if (page >= totalPages) {
+      setPage(Math.max(0, totalPages - 1));
+    }
+  }, [page, totalPages]);
 
   return (
     <Card className="border-border shadow-xs" dir="rtl">
@@ -471,6 +481,7 @@ export function ShipmentsTable({
 
           <div className="flex items-center gap-2">
             <Button
+              type="button"
               size="xs"
               variant="outline"
               disabled={page === 0}
@@ -486,6 +497,7 @@ export function ShipmentsTable({
             </span>
 
             <Button
+              type="button"
               size="xs"
               variant="outline"
               disabled={page >= totalPages - 1}

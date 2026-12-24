@@ -1132,10 +1132,14 @@ async function main() {
         );
       }
 
-      // Verify TikTok Ads tab wired into settings-integrations.tsx
+      // Verify TikTok Ads gateway panel & card wired into settings-integrations.tsx + gateways hub
       const settingsSrc = fs.readFileSync(clientFiles[2], "utf8");
-      assert.ok(settingsSrc.includes('value="tiktok"'));
-      assert.ok(settingsSrc.includes("TikTokLeadsIntegrationCard"));
+      const tiktokPanelSrc = fs.readFileSync(
+        path.join(REPO_ROOT, "src/app/(main)/dashboard/settings/_components/tiktok-gateway-panel.tsx"),
+        "utf8",
+      );
+      assert.ok(settingsSrc.includes("TikTokGatewayPanel"));
+      assert.ok(tiktokPanelSrc.includes("TikTokLeadsIntegrationCard"));
 
       // Verify rendered HTML leaks zero secrets or encrypted fields
       const html = renderToStaticMarkup(
@@ -1187,13 +1191,17 @@ async function main() {
       );
       assert.equal(spoofRes.status, 400);
 
-      // Verify all existing Settings tabs remain intact alongside TikTok Ads
+      // Verify unified 4-tab Store Settings + 7-gateway Gateways Hub routes exist alongside TikTok Ads
       const settingsSrc = fs.readFileSync(
         path.join(REPO_ROOT, "src/app/(main)/dashboard/settings/settings-integrations.tsx"),
         "utf8",
       );
-      for (const tab of ["general", "gemini", "analytics", "tiktok", "delivery", "notifications"]) {
-        assert.ok(settingsSrc.includes(`value="${tab}"`), `Missing Settings tab value="${tab}"`);
+      const gatewaysNavSrc = fs.readFileSync(path.join(REPO_ROOT, "src/lib/navigation/gateways.ts"), "utf8");
+      for (const tab of ["general", "theme", "conversion", "security"]) {
+        assert.ok(settingsSrc.includes(`id: "${tab}"`), `Missing Settings tab id="${tab}"`);
+      }
+      for (const gw of ["whatsapp", "telegram", "meta", "tiktok", "delivery", "ai", "apps"]) {
+        assert.ok(gatewaysNavSrc.includes(`"${gw}"`), `Missing Gateway id="${gw}"`);
       }
 
       // Verify zero snap codes beside TikTok headlines

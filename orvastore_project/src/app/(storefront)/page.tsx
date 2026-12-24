@@ -17,7 +17,7 @@ const WaveMesh = dynamicImport(() => import("@/components/ui/wave-mesh"), {
   loading: () => <div className="h-full w-full" aria-hidden="true" />,
 });
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export const metadata: Metadata = {
   title: "متجر أورفا | ORVA STORE DZ — عتاد ومعدات الصيانة والورشة الأصلية",

@@ -9,7 +9,7 @@ import { StorefrontFooter } from "@/components/storefront/layout/storefront-foot
 import { StorefrontHeader } from "@/components/storefront/layout/storefront-header";
 import { StorefrontScrollChrome } from "@/components/storefront/layout/storefront-scroll-chrome";
 import { TopNoticeBar } from "@/components/storefront/layout/top-notice-bar";
-import { type MetaPixelScope, sanitizeMetaPixelId } from "@/lib/analytics/meta-pixel";
+import { type MetaPixelConfig, resolvePublicMetaPixelRuntimeConfig } from "@/lib/analytics/meta-pixel";
 import { listBestSellers, listPublishedProducts } from "@/lib/catalog/server";
 import { toNavProduct } from "@/lib/catalog/types";
 import { type AppsExtensionsConfig, DEFAULT_APPS_EXTENSIONS_CONFIG } from "@/lib/integrations/apps-extensions";
@@ -22,7 +22,7 @@ import {
   type StoreThemeTemplateId,
 } from "@/lib/settings/storefront-theme";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export async function generateMetadata(): Promise<Metadata> {
   let metaVerification = "";
@@ -58,18 +58,7 @@ export default async function StorefrontLayout({ children }: { children: React.R
   const navProducts = published.map(toNavProduct);
   // Navbar: only the 2 most ordered products; the footer keeps the full list.
   const bestSellers = (await listBestSellers(2, published)).map(toNavProduct);
-  let metaPixel: {
-    pixelId: string;
-    enabled: boolean;
-    scope: MetaPixelScope;
-    pages: string[];
-    usdToDzdRate?: number;
-  } = {
-    pixelId: sanitizeMetaPixelId(process.env.NEXT_PUBLIC_META_PIXEL_ID || process.env.META_PIXEL_ID),
-    enabled: true,
-    scope: "all",
-    pages: [],
-  };
+  let metaPixel: MetaPixelConfig = resolvePublicMetaPixelRuntimeConfig(null);
   let tiktokPixel = fallbackSettingsStore.tiktokPixel;
   let storeLogoUrl = OFFICIAL_STORE_LOGO_URL;
   let brandName = "ORVA Store";
@@ -82,20 +71,7 @@ export default async function StorefrontLayout({ children }: { children: React.R
   try {
     const settings = snapshotSettings ?? (await getCachedPublicSettingsSnapshot());
     if (settings.metaPixel) {
-      const rawPixelId = settings.metaPixel.pixelId?.trim() || "";
-      const resolvedRate = (settings.metaPixel as { usdToDzdRate?: unknown }).usdToDzdRate;
-      metaPixel = {
-        pixelId: rawPixelId
-          ? sanitizeMetaPixelId(rawPixelId)
-          : sanitizeMetaPixelId(process.env.NEXT_PUBLIC_META_PIXEL_ID || process.env.META_PIXEL_ID),
-        enabled: settings.metaPixel.enabled !== false,
-        scope: settings.metaPixel.scope === "selected" ? "selected" : "all",
-        pages: Array.isArray(settings.metaPixel.pages) ? settings.metaPixel.pages : [],
-        usdToDzdRate:
-          typeof resolvedRate === "number" && Number.isFinite(resolvedRate) && resolvedRate > 0
-            ? resolvedRate
-            : undefined,
-      };
+      metaPixel = resolvePublicMetaPixelRuntimeConfig(settings.metaPixel);
     }
     if (settings.tiktokPixel) {
       tiktokPixel = settings.tiktokPixel;

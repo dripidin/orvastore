@@ -50,6 +50,12 @@ export function CustomersOrdersTable({
   const [copiedId, setCopiedId] = React.useState<string | null>(null);
 
   const totalPages = Math.max(1, Math.ceil(orders.length / pageSize));
+  React.useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
   const paginatedOrders = React.useMemo(() => {
     const start = (currentPage - 1) * pageSize;
     return orders.slice(start, start + pageSize);
@@ -263,6 +269,7 @@ export function CustomersOrdersTable({
           </span>
           <div className="flex items-center gap-1">
             <Button
+              type="button"
               variant="outline"
               size="icon-xs"
               onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
@@ -271,6 +278,7 @@ export function CustomersOrdersTable({
               <ChevronRight className="size-3" />
             </Button>
             <Button
+              type="button"
               variant="outline"
               size="icon-xs"
               onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}

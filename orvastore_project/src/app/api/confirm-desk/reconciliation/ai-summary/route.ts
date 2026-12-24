@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { runReconciliationAiSummaryPost } from "@/app/api/reconciliation/ai-summary/route";
 import { verifyStaffCsrfOrigin } from "@/lib/auth/staff-auth";
+import { runReconciliationAiSummaryPost } from "@/lib/reconciliation/ai-summary-handler";
 import { stripAdSourceFields } from "@/lib/team/confirmation-payout";
 import { verifyActiveStaffSession } from "@/lib/team/confirmation-team";
 

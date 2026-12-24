@@ -8,7 +8,9 @@ import { normalizeOrvaOrder } from "@/lib/orva-api";
 import { getMemoryReconRuns, listStoredAiFiles } from "@/lib/reconciliation/reconciliation-engine";
 import { DEFAULT_MOCK_ORDERS } from "@/lib/repository/mock-orders-dataset";
 import { computeEstimatedOrderProfit, computeUnitMargin, type Product } from "@/lib/repository/product-types";
+import { computeOrderStrength, parseStrengthQueryIntent } from "@/lib/risk/order-strength";
 import { getAdminSettingsInternal } from "@/lib/settings/server";
+import { normalizeAlgerianPhone } from "@/lib/types/checkout";
 
 export interface NormalizedAiOrder {
   id: string;
@@ -24,6 +26,22 @@ export interface NormalizedAiOrder {
   campaign: string;
   source: string;
   createdAt: string;
+  riskScore: number;
+  riskLevel: string;
+  riskDecision: string;
+  strengthBars: 1 | 2 | 3 | 4;
+  strengthLabelAr: string;
+  customerDeliveredCount: number;
+  customerReturnedCount: number;
+  customerTrustStatus: string;
+}
+
+export interface OrderStrengthSummary {
+  bars1: number;
+  bars2: number;
+  bars3: number;
+  bars4: number;
+  weakCount: number;
 }
 
 export interface ProductEconomicsSummary {
@@ -64,6 +82,9 @@ export interface StoreReportSnapshot {
   deliveredRevenueDzd: number;
   totalPipelineDzd: number;
   redexTrackedCount: number;
+  orderStrengthSummary: OrderStrengthSummary;
+  weakOrdersSample: NormalizedAiOrder[];
+  strongOrdersSample: NormalizedAiOrder[];
   recentOrders: NormalizedAiOrder[];
   topWilayas: Array<{ wilaya: string; count: number }>;
   topProducts: Array<{ product: string; count: number; revenueDzd: number }>;
@@ -117,7 +138,10 @@ function parseAmountDzd(val: unknown): number {
   return 0;
 }
 
-function mapRawOrder(row: Record<string, unknown>): NormalizedAiOrder {
+function mapRawOrder(
+  row: Record<string, unknown>,
+  profile?: { trustStatus: string; deliveredCount: number; returnedCount: number; cancelledCount: number },
+): NormalizedAiOrder {
   const id = String(row.order_number ?? row.orderNumber ?? row.orderId ?? row.order_id ?? row.id ?? "—");
   const customer = String(
     row.customer_name ?? row.customerName ?? row.fullName ?? row.full_name ?? row.customer ?? "زبون",
@@ -141,6 +165,31 @@ function mapRawOrder(row: Record<string, unknown>): NormalizedAiOrder {
   const campaign = String(row.utm_campaign ?? row.utmCampaign ?? row.fb_campaign_id ?? row.fbCampaignId ?? "");
   const source = String(row.attribution_source ?? row.attributionSource ?? "direct");
   const createdAt = String(row.created_at ?? row.createdAt ?? row.date ?? "");
+  const rowMeta = row.metadata && typeof row.metadata === "object" ? (row.metadata as Record<string, unknown>) : {};
+  const metaRisk = rowMeta.risk && typeof rowMeta.risk === "object" ? (rowMeta.risk as Record<string, unknown>) : {};
+  const rawScore = Number(row.risk_score ?? row.riskScore ?? metaRisk.score ?? 0) || 0;
+  const riskLevel = String(row.risk_level ?? row.riskLevel ?? metaRisk.level ?? "LOW");
+  const riskDecision = String(row.risk_decision ?? row.riskDecision ?? metaRisk.decision ?? "ALLOW");
+  const wilayaWarning = Boolean(row.wilaya_warning ?? row.wilayaWarning ?? metaRisk.wilayaWarning ?? false);
+  const isSpam = Boolean(row.is_spam ?? row.isSpam ?? metaRisk.isSpam ?? false);
+
+  const deliveredCount = profile?.deliveredCount ?? (Number(row.customer_delivered_count ?? 0) || 0);
+  const returnedCount = profile?.returnedCount ?? (Number(row.customer_returned_count ?? 0) || 0);
+  const cancelledCount = profile?.cancelledCount ?? (Number(row.customer_cancelled_count ?? 0) || 0);
+  const trustStatus = profile?.trustStatus ?? String(row.customer_trust_status ?? "NEUTRAL");
+
+  const strength = computeOrderStrength({
+    riskScore: rawScore,
+    riskLevel,
+    riskDecision,
+    status,
+    isSpam,
+    wilayaWarning,
+    customerDeliveredCount: deliveredCount,
+    customerReturnedCount: returnedCount,
+    customerCancelledCount: cancelledCount,
+    customerTrustStatus: trustStatus,
+  });
 
   return {
     id,
@@ -156,32 +205,65 @@ function mapRawOrder(row: Record<string, unknown>): NormalizedAiOrder {
     campaign,
     source,
     createdAt,
+    riskScore: strength.effectiveRiskScore,
+    riskLevel,
+    riskDecision,
+    strengthBars: strength.bars,
+    strengthLabelAr: strength.labelAr,
+    customerDeliveredCount: deliveredCount,
+    customerReturnedCount: returnedCount,
+    customerTrustStatus: trustStatus,
   };
+}
+
+export function summarizeOrderStrength(orders: NormalizedAiOrder[]): OrderStrengthSummary {
+  const summary: OrderStrengthSummary = { bars1: 0, bars2: 0, bars3: 0, bars4: 0, weakCount: 0 };
+  for (const order of orders) {
+    if (order.strengthBars === 1) summary.bars1 += 1;
+    else if (order.strengthBars === 2) summary.bars2 += 1;
+    else if (order.strengthBars === 4) summary.bars4 += 1;
+    else summary.bars3 += 1;
+  }
+  summary.weakCount = summary.bars1 + summary.bars2;
+  return summary;
 }
 
 export async function loadLiveOrdersForAi(): Promise<NormalizedAiOrder[]> {
   try {
-    const supabase = getDatabaseClient() as unknown as {
-      from: (table: string) => {
-        select: (cols: string) => {
-          order: (
-            col: string,
-            opts: { ascending: boolean },
-          ) => {
-            limit: (n: number) => Promise<{ data: Array<Record<string, unknown>> | null; error: unknown }>;
-          };
-        };
-      };
-    } | null;
+    const supabase = getDatabaseClient() as any;
 
     if (supabase) {
-      const { data, error } = await supabase
-        .from("orders")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(250);
+      const [{ data, error }, profilesRes] = await Promise.all([
+        supabase.from("orders").select("*").order("created_at", { ascending: false }).limit(250),
+        supabase
+          .from("customer_risk_profiles")
+          .select("phone_normalized, trust_status, delivered_count, returned_count, cancelled_count")
+          .then((r: unknown) => r)
+          .catch(() => ({ data: null })),
+      ]);
+      const profMap = new Map<
+        string,
+        { trustStatus: string; deliveredCount: number; returnedCount: number; cancelledCount: number }
+      >();
+      const profRows = (profilesRes as { data?: Array<Record<string, unknown>> | null } | null)?.data;
+      if (Array.isArray(profRows)) {
+        for (const p of profRows) {
+          const norm = normalizeAlgerianPhone(String(p.phone_normalized ?? ""));
+          if (norm) {
+            profMap.set(norm, {
+              trustStatus: String(p.trust_status ?? "NEUTRAL"),
+              deliveredCount: Number(p.delivered_count ?? 0) || 0,
+              returnedCount: Number(p.returned_count ?? 0) || 0,
+              cancelledCount: Number(p.cancelled_count ?? 0) || 0,
+            });
+          }
+        }
+      }
       if (!error && Array.isArray(data) && data.length > 0) {
-        return data.map(mapRawOrder);
+        return data.map((row: Record<string, unknown>) => {
+          const normPhone = normalizeAlgerianPhone(String(row.customer_phone ?? row.phone ?? ""));
+          return mapRawOrder(row, normPhone ? profMap.get(normPhone) : undefined);
+        });
       }
     }
   } catch {
@@ -420,6 +502,10 @@ export async function buildStoreReportSnapshot(): Promise<{
     .sort((a, b) => b.totalOrders - a.totalOrders)
     .slice(0, 10);
 
+  const orderStrengthSummary = summarizeOrderStrength(allOrders);
+  const weakOrdersSample = allOrders.filter((o) => o.strengthBars <= 2).slice(0, 15);
+  const strongOrdersSample = allOrders.filter((o) => o.strengthBars >= 4).slice(0, 15);
+
   return {
     allOrders,
     snapshot: {
@@ -428,6 +514,9 @@ export async function buildStoreReportSnapshot(): Promise<{
       deliveredRevenueDzd,
       totalPipelineDzd,
       redexTrackedCount,
+      orderStrengthSummary,
+      weakOrdersSample,
+      strongOrdersSample,
       recentOrders: allOrders.slice(0, 8),
       topWilayas,
       topProducts,
@@ -511,6 +600,15 @@ const SEARCH_STOP_WORDS = new Set([
 export function searchOrdersByQuery(orders: NormalizedAiOrder[], query: string): NormalizedAiOrder[] {
   const clean = query.trim().toLowerCase();
   if (!clean) return [];
+
+  const targetStrengthBars = parseStrengthQueryIntent(query);
+  if (targetStrengthBars && targetStrengthBars.length > 0) {
+    const allowed = new Set<number>(targetStrengthBars);
+    const matches = orders.filter((o) => allowed.has(o.strengthBars));
+    return matches
+      .sort((a, b) => (targetStrengthBars[0] <= 2 ? a.strengthBars - b.strengthBars : b.strengthBars - a.strengthBars))
+      .slice(0, 15);
+  }
 
   const digitsOnly = clean.replace(/\D/g, "");
   const tokens = clean
@@ -1063,6 +1161,14 @@ export async function runOrvaGeminiAgentQuery(options: {
     `- إجمالي المبيعات المحصّلة (Delivered): ${snapshot.deliveredRevenueDzd} د.ج`,
     `- إجمالي قيمة الطلبيات النشطة: ${snapshot.totalPipelineDzd} د.ج`,
     `- الطلبيات المربوطة بـ Redex: ${snapshot.redexTrackedCount}`,
+    `- توزيع قوة الطلبيات بسلم الـ 4 أشرطة (Order Strength 4 Bars): 4/4 ممتازة/موثوقة=${snapshot.orderStrengthSummary.bars4}، 3/4 جيدة=${snapshot.orderStrengthSummary.bars3}، 2/4 حذرة=${snapshot.orderStrengthSummary.bars2}، 1/4 ضعيفة/خطر=${snapshot.orderStrengthSummary.bars1}`,
+    snapshot.weakOrdersSample.length > 0
+      ? `- عينة الطلبيات الضعيفة والحذرة (1–2 بار): ${JSON.stringify(snapshot.weakOrdersSample)}`
+      : `- لا توجد طلبيات ضعيفة (1–2 بار) في العينة الحالية.`,
+    snapshot.strongOrdersSample.length > 0
+      ? `- عينة الطلبيات القوية الموثوقة (4 بار): ${JSON.stringify(snapshot.strongOrdersSample)}`
+      : ``,
+    `- قاعدة مهمة لفلترة القوة: عندما يسأل الأدمن عن قوة الطلبيات أو الطلبيات الضعيفة أو القوية (1..4 بار)، اعتمد على حقول strengthBars وstrengthLabelAr وcustomerReturnedCount وcustomerDeliveredCount وصنّفها بوضوح.`,
     `- المؤشرات التسويقية والربحية الشاملة (Meta Ads & Profitability Engine):`,
     `  * إجمالي تكلفة الإعلانات (Meta Ads Spend): ${mkt?.totalAdSpendDzd ?? 0} د.ج`,
     `  * إجمالي تكلفة البضاعة المسلّمة (COGS): ${mkt?.totalCogsDzd ?? 0} د.ج`,
