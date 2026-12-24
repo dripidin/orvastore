@@ -2,9 +2,16 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  ATTRIBUTION_STORAGE_KEY,
   buildFbcFromFbclid,
+  captureAttributionFromUrl,
   parseAttributionFromUrl,
+  readFbcFromCookie,
+  readFbpFromCookie,
+  refreshAttributionFromCookies,
   resolveAttributionSource,
+  resolveCheckoutMetaIdentifiers,
+  writeFirstPartyFbcCookieIfNeeded,
 } from '../../src/lib/analytics/attribution-tracker';
 import { computeCampaignProfitability } from '../../src/lib/analytics/campaign-profitability';
 import { normalizeOrvaOrder } from '../../src/lib/orva-api';
@@ -40,10 +47,18 @@ async function runTests() {
   verify(unreplacedTemplate?.fbCampaignId === undefined, 'Ignores unreplaced Meta {{campaign.id}} macro');
 
   const fbcCookieParsed = parseAttributionFromUrl('?utm_source=tiktok&utm_campaign=tt_launch', {
-    cookieString: '_fbp=fb.1.100.200; _fbc=fb.1.1700000000.IwAR_cookie_val',
+    cookieString: '_fbp=fb.1.1700000000000.200; _fbc=fb.1.1700000000000.IwAR_cookie_val',
   });
-  verify(fbcCookieParsed?.fbclid === 'IwAR_cookie_val', 'Extracts fbclid from _fbc cookie');
+  verify(fbcCookieParsed?.fbclid === 'IwAR_cookie_val', 'Extracts fbclid from valid 13-digit ms _fbc cookie');
+  verify(fbcCookieParsed?.fbc === 'fb.1.1700000000000.IwAR_cookie_val', 'Preserves valid _fbc cookie verbatim');
   verify(fbcCookieParsed?.attributionSource === 'tiktok_ads', 'Infers attribution_source=tiktok_ads');
+
+  // Strict Meta fbc format validation rejects 10-digit seconds, bad subdomain index, spaces, and placeholders
+  verify(readFbcFromCookie('_fbc=fb.1.1700000000.IwAR_seconds') === undefined, 'Rejects 10-digit seconds _fbc cookie');
+  verify(readFbcFromCookie('_fbc=fb.9.1700000000000.IwAR_sub9') === undefined, 'Rejects out-of-range subdomain index _fbc');
+  verify(readFbcFromCookie('_fbc=fb.1.1700000000000.IwAR bad space') === undefined, 'Rejects _fbc with whitespace');
+  verify(readFbcFromCookie('_fbc=fb.1.1700000000000.{{ad.id}}') === undefined, 'Rejects _fbc containing template macro');
+  verify(buildFbcFromFbclid('fb.1.1700000000.IwAR_seconds', 1733170000000) === undefined, 'Never fabricates new timestamp for invalid fb.* value');
 
   verify(
     resolveAttributionSource({ referrer: 'https://l.instagram.com/' }) === 'instagram_organic',
@@ -53,6 +68,95 @@ async function runTests() {
     buildFbcFromFbclid('IwAR123', 1700000000000) === 'fb.1.1700000000000.IwAR123',
     'Formats Meta CAPI fbc from raw fbclid'
   );
+
+  // Browser cookie precedence, pixel init delay sync, and mismatch guard with mocked window/document
+  const origWin = (globalThis as Record<string, unknown>).window;
+  const origDoc = (globalThis as Record<string, unknown>).document;
+  try {
+    const lsMap = new Map<string, string>();
+    const cookieJar = new Map<string, string>();
+    const docProxy = {
+      referrer: '',
+      get cookie() {
+        return Array.from(cookieJar.entries())
+          .map(([k, v]) => `${k}=${v}`)
+          .join('; ');
+      },
+      set cookie(rawHeader: string) {
+        const pair = rawHeader.split(';')[0] ?? '';
+        const eqIdx = pair.indexOf('=');
+        if (eqIdx > 0) {
+          cookieJar.set(pair.slice(0, eqIdx).trim(), pair.slice(eqIdx + 1).trim());
+        }
+      },
+    };
+    (globalThis as Record<string, unknown>).document = docProxy;
+    (globalThis as Record<string, unknown>).window = {
+      location: { pathname: '/pack1/', origin: 'https://orva-store.com', protocol: 'https:', search: '' },
+      localStorage: {
+        getItem: (k: string) => lsMap.get(k) ?? null,
+        setItem: (k: string, v: string) => lsMap.set(k, v),
+        removeItem: (k: string) => lsMap.delete(k),
+      },
+    };
+
+    // Synthesized pre-pixel localStorage value must be overridden when real _fbc cookie arrives after Pixel init
+    lsMap.set(
+      ATTRIBUTION_STORAGE_KEY,
+      JSON.stringify({
+        fbclid: 'IwAR_Click_Real_01',
+        fbc: 'fb.1.1733170000111.IwAR_Click_Real_01',
+        attributionSource: 'facebook_ads',
+        capturedAt: new Date().toISOString(),
+        expiresAt: Date.now() + 60_000,
+      }),
+    );
+    cookieJar.set('_fbc', encodeURIComponent('fb.1.1733170005999.IwAR_Click_Real_01'));
+    cookieJar.set('_fbp', encodeURIComponent('fb.1.1733170005000.9988776655'));
+
+    const syncedAfterPixel = refreshAttributionFromCookies();
+    verify(
+      syncedAfterPixel?.fbc === 'fb.1.1733170005999.IwAR_Click_Real_01',
+      'Real _fbc cookie overrides pre-pixel synthesized localStorage timestamp after Pixel init'
+    );
+    verify(
+      syncedAfterPixel?.fbp === 'fb.1.1733170005000.9988776655',
+      'Delayed _fbp cookie syncs cleanly into localStorage after Pixel init'
+    );
+
+    // Mismatching localStorage click ID must not contradict real _fbc cookie at checkout submit
+    lsMap.set(
+      ATTRIBUTION_STORAGE_KEY,
+      JSON.stringify({
+        fbclid: 'IwAR_Stale_Different_Click',
+        fbc: 'fb.1.1733170000111.IwAR_Stale_Different_Click',
+        attributionSource: 'facebook_ads',
+        capturedAt: new Date().toISOString(),
+        expiresAt: Date.now() + 60_000,
+      }),
+    );
+    const resolvedCheckout = resolveCheckoutMetaIdentifiers();
+    verify(
+      resolvedCheckout.fbc === 'fb.1.1733170005999.IwAR_Click_Real_01' &&
+        resolvedCheckout.fbclid === 'IwAR_Click_Real_01',
+      'Checkout resolution aligns fbclid with real _fbc cookie so they never contradict'
+    );
+
+    // Must never overwrite an already valid _fbc cookie belonging to the same fbclid
+    const didOverwrite = writeFirstPartyFbcCookieIfNeeded('fb.1.1733170099999.IwAR_Click_Real_01');
+    verify(didOverwrite === false, 'Never overwrites existing valid _fbc cookie for the same fbclid');
+
+    // No fbclid + no _fbc cookie -> fbc remains omitted (never invented)
+    cookieJar.delete('_fbc');
+    lsMap.clear();
+    const directAttr = captureAttributionFromUrl('?utm_source=facebook&utm_medium=paid', '/pack1/');
+    verify(directAttr?.fbc === undefined && directAttr?.fbclid === undefined, 'Omits fbc when no fbclid or _fbc exists');
+  } finally {
+    if (origWin === undefined) delete (globalThis as Record<string, unknown>).window;
+    else (globalThis as Record<string, unknown>).window = origWin;
+    if (origDoc === undefined) delete (globalThis as Record<string, unknown>).document;
+    else (globalThis as Record<string, unknown>).document = origDoc;
+  }
 
   // Regression: >320-char mixed-case & dotted fbclid values are preserved verbatim (never truncated/lowercased)
   const longFbclid = `IwZXh0bgNhZW0CMTAAAR.${'AbCdEfGhIjKlMnOpQrStUvWxYz_0123456789-'.repeat(8)}End`;
@@ -80,6 +184,7 @@ async function runTests() {
       fb_adset_id TEXT,
       fb_ad_id TEXT,
       fbclid TEXT,
+      fbp TEXT,
       utm_campaign TEXT,
       attribution_source TEXT,
       redex_tracking_id TEXT,
@@ -90,6 +195,8 @@ async function runTests() {
 
   let sawAttributionColumnsOnFirstAttempt = false;
   let simulateMissingColumns = true;
+  let simulateMissingFbcOnly = false;
+  let simulateLegacyMissingIdempotency = false;
 
   __testSetDatabaseClient({
     from(table: string) {
@@ -130,6 +237,24 @@ async function runTests() {
             select() {
               return {
                 async single() {
+                  if (simulateLegacyMissingIdempotency && 'idempotency_key' in payload) {
+                    return {
+                      data: null,
+                      error: {
+                        code: 'PGRST204',
+                        message: "Could not find the 'idempotency_key' column of 'orders' in the schema cache",
+                      },
+                    };
+                  }
+                  if (simulateMissingFbcOnly && 'fbc' in payload) {
+                    return {
+                      data: null,
+                      error: {
+                        code: 'ER_BAD_FIELD_ERROR',
+                        message: "Unknown column 'fbc' in 'field list'",
+                      },
+                    };
+                  }
                   if (simulateMissingColumns && 'fb_campaign_id' in payload) {
                     sawAttributionColumnsOnFirstAttempt = true;
                     return {
@@ -144,10 +269,10 @@ async function runTests() {
                   db.prepare(
                     `INSERT INTO orders (
                       id, order_id, idempotency_key, payload_hash,
-                      fb_campaign_id, fb_adset_id, fb_ad_id, fbclid,
+                      fb_campaign_id, fb_adset_id, fb_ad_id, fbclid, fbp,
                       utm_campaign, attribution_source, redex_tracking_id,
                       metadata, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
                   ).run(
                     id,
                     payload.order_id,
@@ -157,6 +282,7 @@ async function runTests() {
                     payload.fb_adset_id ?? null,
                     payload.fb_ad_id ?? null,
                     payload.fbclid ?? null,
+                    payload.fbp ?? null,
                     payload.utm_campaign ?? null,
                     payload.attribution_source ?? null,
                     payload.redex_tracking_id ?? null,
@@ -250,6 +376,71 @@ async function runTests() {
         postMigRow?.attribution_source === 'facebook_ads',
       'Writes all 6 attribution fields directly into dedicated SQL columns'
     );
+
+    // Pre-migration orders.fbc missing ONLY: keeps fbp column while preserving fbc in metadata.metaTelemetry
+    simulateMissingFbcOnly = true;
+    const fbcFallbackRes = await submitCodOrderAction({
+      customerName: 'Nadia Fallback',
+      customerPhone: '0552112233',
+      wilayaCode: 16,
+      wilayaName: 'Alger',
+      communeName: 'Hydra',
+      deliveryType: 'DOMICILE',
+      deliveryAddress: 'Rue 5',
+      packId: 'PACK1',
+      productName: 'Pack 1 Pro',
+      productPrice: 4950,
+      shippingFee: 500,
+      totalPayable: 5450,
+      idempotencyKey: 'attr-test-missing-fbc-123456',
+      fbclid: 'IwAR_missing_fbc_col',
+      fbc: 'fb.1.1733170001111.IwAR_missing_fbc_col',
+      fbp: 'fb.1.1733170001000.55667788',
+      attributionSource: 'facebook_ads',
+    });
+    verify(fbcFallbackRes.success === true, 'Checkout succeeds cleanly when only orders.fbc column is missing');
+    const missingFbcRow = db
+      .prepare('SELECT fbp, fbclid, metadata FROM orders WHERE order_id = ?')
+      .get(fbcFallbackRes.orderNumber!) as any;
+    const missingFbcMeta = JSON.parse(missingFbcRow.metadata);
+    verify(
+      missingFbcRow?.fbp === 'fb.1.1733170001000.55667788' &&
+        missingFbcRow?.fbclid === 'IwAR_missing_fbc_col' &&
+        missingFbcMeta?.metaTelemetry?.fbc === 'fb.1.1733170001111.IwAR_missing_fbc_col',
+      'Keeps fbp & fbclid in columns and mirrors fbc into metadata.metaTelemetry when orders.fbc column is absent'
+    );
+    simulateMissingFbcOnly = false;
+
+    // Legacy idempotency_key missing fallback still preserves metadata.metaTelemetry
+    simulateLegacyMissingIdempotency = true;
+    const legacyIdempRes = await submitCodOrderAction({
+      customerName: 'Kamel Legacy',
+      customerPhone: '0772112233',
+      wilayaCode: 16,
+      wilayaName: 'Alger',
+      communeName: 'Hydra',
+      deliveryType: 'DOMICILE',
+      deliveryAddress: 'Rue 7',
+      packId: 'PACK1',
+      productName: 'Pack 1 Pro',
+      productPrice: 4950,
+      shippingFee: 500,
+      totalPayable: 5450,
+      idempotencyKey: 'attr-test-legacy-idemp-123456',
+      fbclid: 'IwAR_legacy_fallback',
+      fbc: 'fb.1.1733170002222.IwAR_legacy_fallback',
+      fbp: 'fb.1.1733170002000.99001122',
+      attributionSource: 'facebook_ads',
+    });
+    verify(legacyIdempRes.success === true, 'Legacy fallback insert without idempotency_key succeeds');
+    const legacyRow = db.prepare('SELECT metadata FROM orders WHERE order_id = ?').get(legacyIdempRes.orderNumber!) as any;
+    const legacyMeta = JSON.parse(legacyRow.metadata);
+    verify(
+      legacyMeta?.metaTelemetry?.fbc === 'fb.1.1733170002222.IwAR_legacy_fallback' &&
+        legacyMeta?.metaTelemetry?.fbp === 'fb.1.1733170002000.99001122',
+      'Legacy pre-migration fallback insert preserves fbc and fbp inside metadata.metaTelemetry'
+    );
+    simulateLegacyMissingIdempotency = false;
   } finally {
     __testResetDatabaseInstance();
     (process.env as any).NODE_ENV = origNodeEnv;

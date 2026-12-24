@@ -36,6 +36,11 @@ export interface FallbackOrderRecord {
   fbAdsetId?: string;
   fbAdId?: string;
   fbclid?: string;
+  fbc?: string;
+  fbp?: string;
+  clientIp?: string;
+  clientUserAgent?: string;
+  eventSourceUrl?: string;
   utmCampaign?: string;
   attributionSource?: string;
   redexTrackingId?: string | null;

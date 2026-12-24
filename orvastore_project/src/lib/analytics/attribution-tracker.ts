@@ -30,9 +30,32 @@ export interface OrderAttribution {
   expiresAt: number;
 }
 
-const FBP_COOKIE_REGEX = /^fb\.\d+\.\d+\.[A-Za-z0-9_-]+$/;
-const FBC_COOKIE_REGEX = /^fb\.\d+\.\d+\..+$/;
+const FBP_COOKIE_REGEX = /^fb\.[0-2]\.[1-9]\d{9,12}\.[A-Za-z0-9_.-]+$/;
+const FBC_COOKIE_REGEX = /^fb\.[0-2]\.[1-9]\d{12}\.[A-Za-z0-9_.=-]+$/;
+const FBCLID_VALUE_REGEX = /^[A-Za-z0-9_.=-]+$/;
 const MAX_CLICK_ID_LENGTH = 2048;
+const FBC_COOKIE_MAX_AGE_SECONDS = 90 * 24 * 60 * 60; // 90 days per Meta specification
+
+/** Validates a raw Meta `fbclid` query parameter value. */
+export function isValidFbclid(raw?: string | null): boolean {
+  const clean = typeof raw === "string" ? raw.trim() : "";
+  return Boolean(clean) && clean.length <= 2000 && !clean.startsWith("{{") && FBCLID_VALUE_REGEX.test(clean);
+}
+
+/** Extracts verbatim `fbclid` from a strictly valid `fbc` value (`fb.<0-2>.<13-digit-ms>.<fbclid>`). */
+export function extractFbclidFromFbc(fbc?: string | null): string | undefined {
+  const clean = typeof fbc === "string" ? fbc.trim() : "";
+  if (!clean || clean.length > MAX_CLICK_ID_LENGTH || !FBC_COOKIE_REGEX.test(clean)) return undefined;
+  const parts = clean.split(".");
+  if (parts.length < 4) return undefined;
+  const extracted = parts.slice(3).join(".");
+  return isValidFbclid(extracted) ? extracted : undefined;
+}
+
+/** Validates official Meta `fbc` format (`fb.<0-2>.<13-digit-ms>.<fbclid>`). */
+export function isValidFbc(raw?: string | null): boolean {
+  return Boolean(extractFbclidFromFbc(raw));
+}
 
 function readCleanParam(params: URLSearchParams, ...keys: string[]): string | undefined {
   return readParamWithLimit(params, 255, ...keys);
@@ -48,7 +71,7 @@ function readParamWithLimit(params: URLSearchParams, maxLen: number, ...keys: st
   return undefined;
 }
 
-/** Extracts Meta browser `_fbc` cookie verbatim if present and matching Meta's format. */
+/** Extracts Meta browser `_fbc` cookie verbatim ONLY if strictly valid (`fb.<0-2>.<13-digit-ms>.<fbclid>`). */
 export function readFbcFromCookie(cookieString?: string): string | undefined {
   const source = cookieString ?? (typeof document !== "undefined" ? document.cookie : "");
   if (!source) return undefined;
@@ -56,7 +79,7 @@ export function readFbcFromCookie(cookieString?: string): string | undefined {
   if (!match) return undefined;
   try {
     const value = decodeURIComponent(match[1]).trim();
-    return FBC_COOKIE_REGEX.test(value) ? value.slice(0, MAX_CLICK_ID_LENGTH) : undefined;
+    return isValidFbc(value) ? value.slice(0, MAX_CLICK_ID_LENGTH) : undefined;
   } catch {
     return undefined;
   }
@@ -89,22 +112,61 @@ export function buildCleanLandingUrl(rawUrl?: string | null): string | undefined
   }
 }
 
-/** Extracts full fbclid from browser `_fbc` cookie if present (format: fb.1.<ts>.<fbclid>). */
+/** Extracts full fbclid from browser `_fbc` cookie if strictly valid (`fb.<0-2>.<13-digit-ms>.<fbclid>`). */
 export function readFbclidFromCookie(cookieString?: string): string | undefined {
-  const fbc = readFbcFromCookie(cookieString);
-  if (!fbc) return undefined;
-  const parts = fbc.split(".");
-  if (parts.length < 4) return undefined;
-  const extracted = parts.slice(3).join(".").trim();
-  return extracted ? extracted.slice(0, MAX_CLICK_ID_LENGTH) : undefined;
+  return extractFbclidFromFbc(readFbcFromCookie(cookieString));
 }
 
-/** Converts a raw fbclid into Meta CAPI `fbc` format (`fb.1.<unix_ms>.<fbclid>`). */
+/**
+ * Converts a genuine `fbclid` into Meta CAPI `fbc` format (`fb.1.<unix_ms>.<fbclid>`).
+ * Rejects invalid click IDs or malformed `fb.*` values without fabricating timestamps.
+ */
 export function buildFbcFromFbclid(fbclid?: string | null, timestampMs = Date.now()): string | undefined {
-  const clean = fbclid?.trim();
+  const clean = typeof fbclid === "string" ? fbclid.trim() : "";
   if (!clean) return undefined;
-  if (clean.startsWith("fb.")) return clean;
-  return `fb.1.${timestampMs}.${clean}`;
+  if (clean.startsWith("fb.")) {
+    return isValidFbc(clean) ? clean.slice(0, MAX_CLICK_ID_LENGTH) : undefined;
+  }
+  if (!isValidFbclid(clean)) return undefined;
+  if (!Number.isFinite(timestampMs) || timestampMs < 1_000_000_000_000 || timestampMs > 9_999_999_999_999) {
+    return undefined;
+  }
+  return `fb.1.${Math.round(timestampMs)}.${clean.slice(0, 2000)}`;
+}
+
+/**
+ * Persists a valid first-party `_fbc` cookie if none exists yet for the given `fbc` click ID.
+ * Never overwrites an already-valid `_fbc` cookie belonging to the same `fbclid`.
+ */
+export function writeFirstPartyFbcCookieIfNeeded(
+  fbcValue?: string | null,
+  options?: { cookieString?: string; protocol?: string; writeCookie?: (cookieHeader: string) => void },
+): boolean {
+  if (!isValidFbc(fbcValue)) return false;
+  const cleanFbc = String(fbcValue).trim();
+  const targetFbclid = extractFbclidFromFbc(cleanFbc);
+  if (!targetFbclid) return false;
+
+  const currentCookieFbc = readFbcFromCookie(options?.cookieString);
+  if (currentCookieFbc && extractFbclidFromFbc(currentCookieFbc) === targetFbclid) {
+    // Preserve real existing _fbc cookie verbatim (never overwrite with artificial value)
+    return false;
+  }
+
+  const protocol =
+    options?.protocol ?? (typeof window !== "undefined" ? window.location?.protocol : undefined) ?? "http:";
+  const secureFlag = protocol === "https:" ? "; Secure" : "";
+  const cookieHeader = `_fbc=${encodeURIComponent(cleanFbc)}; Path=/; Max-Age=${FBC_COOKIE_MAX_AGE_SECONDS}; SameSite=Lax${secureFlag}`;
+
+  if (options?.writeCookie) {
+    options.writeCookie(cookieHeader);
+    return true;
+  }
+  if (typeof document !== "undefined") {
+    document.cookie = cookieHeader;
+    return true;
+  }
+  return false;
 }
 
 /** Infers normalized attribution_source from URL parameters, click IDs, and referrer. */
@@ -166,14 +228,15 @@ export function parseAttributionFromUrl(
   const fbCampaignId = readCleanParam(params, "fb_campaign_id", "campaign_id", "utm_id");
   const fbAdsetId = readCleanParam(params, "fb_adset_id", "adset_id");
   const fbAdId = readCleanParam(params, "fb_ad_id", "ad_id");
-  const urlFbclid = readParamWithLimit(params, MAX_CLICK_ID_LENGTH, "fbclid");
+  const rawUrlFbclid = readParamWithLimit(params, MAX_CLICK_ID_LENGTH, "fbclid");
+  const urlFbclid = rawUrlFbclid && isValidFbclid(rawUrlFbclid) ? rawUrlFbclid : undefined;
   const cookieFbc = readFbcFromCookie(options?.cookieString);
-  const cookieFbclid = readFbclidFromCookie(options?.cookieString);
+  const cookieFbclid = extractFbclidFromFbc(cookieFbc);
   const fbclid = urlFbclid ?? cookieFbclid;
   const nowMs = options?.nowMs ?? Date.now();
-  let fbc = cookieFbc;
+  let fbc: string | undefined = cookieFbc;
   if (urlFbclid) {
-    fbc = cookieFbc?.endsWith(`.${urlFbclid}`) ? cookieFbc : buildFbcFromFbclid(urlFbclid, nowMs);
+    fbc = cookieFbc && cookieFbclid === urlFbclid ? cookieFbc : buildFbcFromFbclid(urlFbclid, nowMs);
   }
   const fbp = readFbpFromCookie(options?.cookieString);
   const ttclid = readParamWithLimit(params, MAX_CLICK_ID_LENGTH, "ttclid");
@@ -267,6 +330,7 @@ export function captureAttributionFromUrl(
   const cookieString = typeof document !== "undefined" ? document.cookie : "";
   const currentFbp = readFbpFromCookie(cookieString);
   const currentFbc = readFbcFromCookie(cookieString);
+  const currentCookieFbclid = extractFbclidFromFbc(currentFbc);
   const cleanLandingPath = (landingPathOverride ?? window.location.pathname).split("?")[0].split("#")[0] || "/";
   const origin = window.location?.origin && window.location.origin !== "null" ? window.location.origin : "";
   const currentLandingUrl = buildCleanLandingUrl(origin ? `${origin}${cleanLandingPath}` : undefined);
@@ -279,16 +343,29 @@ export function captureAttributionFromUrl(
   });
 
   if (!parsed) {
-    // Keep any previous non-expired ad click attribution; refresh fbp/fbc/landingUrl if newly available.
+    // Keep previous non-expired attribution; real _fbc / _fbp cookies ALWAYS win over synthesized localStorage.
     if (existing) {
-      const nextFbp = currentFbp ?? existing.fbp;
-      const nextFbc =
-        existing.fbc ??
-        (currentFbc && (!existing.fbclid || currentFbc.endsWith(`.${existing.fbclid}`)) ? currentFbc : undefined);
+      const existingFbclid = isValidFbclid(existing.fbclid) ? existing.fbclid?.trim() : undefined;
+      const validStoredFbc =
+        isValidFbc(existing.fbc) &&
+        (!existingFbclid || extractFbclidFromFbc(existing.fbc) === existingFbclid)
+          ? existing.fbc
+          : undefined;
+      const nextFbp = currentFbp ?? (existing.fbp && FBP_COOKIE_REGEX.test(existing.fbp) ? existing.fbp : undefined);
+      // Real _fbc cookie overrides any synthesized localStorage fbc and keeps fbclid consistent
+      const nextFbc = currentFbc ?? validStoredFbc;
+      const nextFbclid = (currentFbc ? currentCookieFbclid : undefined) ?? existingFbclid;
       const nextLandingUrl = existing.landingUrl ?? currentLandingUrl;
-      if (nextFbp !== existing.fbp || nextFbc !== existing.fbc || nextLandingUrl !== existing.landingUrl) {
+
+      if (
+        nextFbp !== existing.fbp ||
+        nextFbc !== existing.fbc ||
+        nextFbclid !== existing.fbclid ||
+        nextLandingUrl !== existing.landingUrl
+      ) {
         const refreshed: OrderAttribution = {
           ...existing,
+          fbclid: nextFbclid,
           fbp: nextFbp,
           fbc: nextFbc,
           landingUrl: nextLandingUrl,
@@ -302,8 +379,10 @@ export function captureAttributionFromUrl(
       }
       return existing;
     }
+
     const direct: OrderAttribution = {
-      attributionSource: "direct",
+      attributionSource: currentFbc ? "facebook_ads" : "direct",
+      fbclid: currentCookieFbclid,
       fbp: currentFbp,
       fbc: currentFbc,
       landingPath: cleanLandingPath,
@@ -319,19 +398,40 @@ export function captureAttributionFromUrl(
     return direct;
   }
 
+  // Only persist first-party _fbc cookie when URL carries a genuine fbclid and no matching _fbc cookie exists yet.
+  if (parsed.fbclid && parsed.fbc) {
+    writeFirstPartyFbcCookieIfNeeded(parsed.fbc);
+  }
+
+  const reReadFbc = readFbcFromCookie();
+  const reReadFbclid = extractFbclidFromFbc(reReadFbc);
+  const reReadFbp = readFbpFromCookie();
+
+  const existingFbclid = isValidFbclid(existing?.fbclid) ? existing?.fbclid?.trim() : undefined;
   const sameSource = existing && existing.attributionSource === parsed.attributionSource;
-  const mergedFbclid = parsed.fbclid ?? (sameSource ? existing?.fbclid : undefined);
-  const mergedFbc =
-    parsed.fbc ??
-    (currentFbc && (!mergedFbclid || currentFbc.endsWith(`.${mergedFbclid}`)) ? currentFbc : undefined) ??
-    (sameSource ? existing?.fbc : undefined);
+  const mergedFbclid = parsed.fbclid ?? reReadFbclid ?? (sameSource ? existingFbclid : undefined);
+
+  let mergedFbc: string | undefined;
+  if (reReadFbc && (!mergedFbclid || reReadFbclid === mergedFbclid)) {
+    // Real _fbc cookie strictly wins over synthesized localStorage value
+    mergedFbc = reReadFbc;
+  } else if (parsed.fbc && (!mergedFbclid || extractFbclidFromFbc(parsed.fbc) === mergedFbclid)) {
+    mergedFbc = parsed.fbc;
+  } else if (
+    sameSource &&
+    isValidFbc(existing?.fbc) &&
+    (!mergedFbclid || extractFbclidFromFbc(existing?.fbc) === mergedFbclid)
+  ) {
+    mergedFbc = existing?.fbc;
+  }
+
   const merged: OrderAttribution = {
     fbCampaignId: parsed.fbCampaignId ?? (sameSource ? existing?.fbCampaignId : undefined),
     fbAdsetId: parsed.fbAdsetId ?? (sameSource ? existing?.fbAdsetId : undefined),
     fbAdId: parsed.fbAdId ?? (sameSource ? existing?.fbAdId : undefined),
     fbclid: mergedFbclid,
     fbc: mergedFbc,
-    fbp: parsed.fbp ?? currentFbp ?? existing?.fbp,
+    fbp: reReadFbp ?? parsed.fbp ?? existing?.fbp,
     ttclid: parsed.ttclid ?? (sameSource ? existing?.ttclid : undefined),
     ttp: parsed.ttp ?? existing?.ttp,
     utmCampaign: parsed.utmCampaign ?? (sameSource ? existing?.utmCampaign : undefined),
@@ -351,4 +451,93 @@ export function captureAttributionFromUrl(
   }
 
   return merged;
+}
+
+/**
+ * Re-synchronizes stored attribution with live `_fbc` / `_fbp` cookies (e.g. after Meta Pixel script finishes loading).
+ */
+export function refreshAttributionFromCookies(cookieStringOverride?: string): OrderAttribution | null {
+  if (typeof window === "undefined") return null;
+  const cookieString = cookieStringOverride ?? (typeof document !== "undefined" ? document.cookie : "");
+  const cookieFbc = readFbcFromCookie(cookieString);
+  const cookieFbclid = extractFbclidFromFbc(cookieFbc);
+  const cookieFbp = readFbpFromCookie(cookieString);
+  const existing = getStoredAttribution();
+
+  if (!existing && !cookieFbc && !cookieFbp) return null;
+
+  const existingFbclid = isValidFbclid(existing?.fbclid) ? existing?.fbclid?.trim() : undefined;
+  const validExistingFbc =
+    isValidFbc(existing?.fbc) && (!existingFbclid || extractFbclidFromFbc(existing?.fbc) === existingFbclid)
+      ? existing?.fbc
+      : undefined;
+
+  const nextFbc = cookieFbc ?? validExistingFbc;
+  const nextFbclid = cookieFbclid ?? existingFbclid;
+  const nextFbp = cookieFbp ?? (existing?.fbp && FBP_COOKIE_REGEX.test(existing.fbp) ? existing.fbp : undefined);
+
+  const base: OrderAttribution = existing ?? {
+    attributionSource: cookieFbc ? "facebook_ads" : "direct",
+    capturedAt: new Date().toISOString(),
+    expiresAt: Date.now() + ATTRIBUTION_TTL_MS,
+  };
+  const updated: OrderAttribution = {
+    ...base,
+    fbclid: nextFbclid,
+    fbc: nextFbc,
+    fbp: nextFbp,
+    attributionSource: base.attributionSource === "direct" && cookieFbc ? "facebook_ads" : base.attributionSource,
+  };
+
+  if (
+    !existing ||
+    updated.fbc !== existing.fbc ||
+    updated.fbclid !== existing.fbclid ||
+    updated.fbp !== existing.fbp
+  ) {
+    try {
+      window.localStorage.setItem(ATTRIBUTION_STORAGE_KEY, JSON.stringify(updated));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return updated;
+}
+
+/**
+ * Resolves checkout submission `fbclid`, `fbc`, and `fbp` enforcing cookie-over-localStorage priority,
+ * strict Meta format validation, and zero contradiction between cookie and click identifiers.
+ */
+export function resolveCheckoutMetaIdentifiers(options?: {
+  cookieString?: string;
+  storedAttribution?: OrderAttribution | null;
+}): { fbclid?: string; fbc?: string; fbp?: string } {
+  const cookieFbc = readFbcFromCookie(options?.cookieString);
+  const cookieFbclid = extractFbclidFromFbc(cookieFbc);
+  const cookieFbp = readFbpFromCookie(options?.cookieString);
+  const attr = options?.storedAttribution ?? getStoredAttribution();
+
+  const storedFbclid = isValidFbclid(attr?.fbclid) ? attr?.fbclid?.trim() : undefined;
+  const validStoredFbc =
+    isValidFbc(attr?.fbc) && (!storedFbclid || extractFbclidFromFbc(attr?.fbc) === storedFbclid)
+      ? attr?.fbc?.trim()
+      : undefined;
+  const validStoredFbp = attr?.fbp && FBP_COOKIE_REGEX.test(attr.fbp.trim()) ? attr.fbp.trim() : undefined;
+
+  // Real valid _fbc cookie strictly takes priority over synthesized localStorage; keep fbclid aligned with fbc
+  let fbc: string | undefined;
+  let fbclid: string | undefined;
+  if (cookieFbc && cookieFbclid) {
+    fbc = cookieFbc;
+    fbclid = cookieFbclid;
+  } else {
+    fbc = validStoredFbc;
+    fbclid = storedFbclid ?? extractFbclidFromFbc(validStoredFbc);
+  }
+
+  return {
+    fbclid,
+    fbc,
+    fbp: cookieFbp ?? validStoredFbp,
+  };
 }

@@ -54,6 +54,7 @@ import {
   resolvePurchaseEventTimeSeconds,
   retryMetaOutboxEvent,
 } from "../../src/lib/integrations/meta/capi-service";
+import { mutateOrderRiskDisposition } from "../../src/lib/risk/spams-service";
 import { notifyOrderLifecycleStatusChange } from "../../src/lib/integrations/order-lifecycle-signals";
 import {
   buildMetaFbc,
@@ -102,6 +103,18 @@ const META_MIGRATION_PATH = path.join(
 const META_MIGRATION_MIRROR_PATH = path.join(
   REPO_ROOT,
   "migrations/20261203_000001_meta_capi_outbox_and_telemetry.sql",
+);
+const ORDERS_FBC_MIGRATION_PATH = path.join(
+  REPO_ROOT,
+  "src/lib/supabase/migrations/20261215_000001_orders_fbc_column.sql",
+);
+const ORDERS_FBC_MIGRATION_MIRROR_PATH = path.join(
+  REPO_ROOT,
+  "migrations/20261215_000001_orders_fbc_column.sql",
+);
+const MYSQL_FBC_MIGRATION_PATH = path.join(
+  REPO_ROOT,
+  "migrations/mysql/004_orders_fbc_column.sql",
 );
 
 const TEST_PIXEL_ID = "123456789012345";
@@ -537,17 +550,26 @@ async function main() {
         const mirrorSql = fs.readFileSync(META_MIGRATION_MIRROR_PATH, "utf8");
         assert.equal(primarySql, mirrorSql, "Mirror SQL in migrations/ must match src/lib/supabase/migrations/");
 
+        const fbcMigrationSql = fs.readFileSync(ORDERS_FBC_MIGRATION_PATH, "utf8");
+        const fbcMirrorSql = fs.readFileSync(ORDERS_FBC_MIGRATION_MIRROR_PATH, "utf8");
+        assert.equal(fbcMigrationSql, fbcMirrorSql, "orders.fbc mirror SQL must match src/lib/supabase/migrations/");
+        const mysqlFbcSql = fs.readFileSync(MYSQL_FBC_MIGRATION_PATH, "utf8");
+        assert.ok(mysqlFbcSql.includes("ADD COLUMN IF NOT EXISTS fbc TEXT NULL"), "MySQL migration adds orders.fbc");
+
         await pg.exec(fs.readFileSync(BASELINE_MIGRATION_PATH, "utf8"));
         await pg.exec(fs.readFileSync(FEES_MIGRATION_PATH, "utf8"));
         await pg.exec(fs.readFileSync(ATTR_MIGRATION_PATH, "utf8"));
         await pg.exec(fs.readFileSync(TIKTOK_MIGRATION_PATH, "utf8"));
         await pg.exec(primarySql);
         await pg.exec(primarySql);
+        await pg.exec(fbcMigrationSql);
+        await pg.exec(fbcMigrationSql);
 
         // Verify fresh schema.sql also executes cleanly in an independent DB
         const freshDb = await createIsolatedDb();
         await freshDb.exec(fs.readFileSync(SCHEMA_SQL_PATH, "utf8"));
         await freshDb.exec(primarySql);
+        await freshDb.exec(fbcMigrationSql);
         await freshDb.close();
 
         const rlsRes = await pg.query<{
@@ -620,8 +642,29 @@ async function main() {
         assert.equal(normalizeCountryForMeta(undefined), "dz");
 
         const createdAt = "2026-12-01T10:00:00.000Z";
-        const expectedFbc = `fb.1.${Date.parse(createdAt)}.IwAR_test_click`;
-        assert.equal(buildMetaFbc("IwAR_test_click", createdAt), expectedFbc);
+        const clickTsMs = 1733170000123;
+        const expectedFbc = `fb.1.${clickTsMs}.IwAR_test_click`;
+        assert.equal(buildMetaFbc("IwAR_test_click", clickTsMs), expectedFbc);
+        // Invalid/missing timestamp or malformed fb.* fbc MUST be rejected without fabricating a timestamp
+        assert.equal(buildMetaFbc("IwAR_test_click"), undefined);
+        assert.equal(buildMetaFbc("fb.1.1700000000.IwAR_seconds", clickTsMs), undefined);
+        assert.equal(buildMetaFbc("fb.9.1733170000123.IwAR_bad_sub", clickTsMs), undefined);
+
+        // Missing genuine fbc MUST be omitted rather than fabricated from createdAt (checkout time)
+        const userDataWithoutFbc = buildMetaUserData({
+          phone: "+213 550 12 34 56",
+          fullName: "Karim Ben Ali",
+          city: "Bab Ezzouar",
+          wilaya: "16 - Alger",
+          externalId: "PACK1-123456",
+          fbp: "fb.1.1700000000000.987654321",
+          fbclid: "IwAR_test_click",
+          createdAt,
+          clientIpAddress: "41.100.1.5",
+          clientUserAgent: "Mozilla/5.0 TestAgent",
+        });
+        assert.equal(userDataWithoutFbc.fbc, undefined, "Missing fbc must be omitted, not fabricated from createdAt");
+        assert.equal(userDataWithoutFbc.fbp, "fb.1.1700000000000.987654321");
 
         const userData = buildMetaUserData({
           phone: "+213 550 12 34 56",
@@ -630,6 +673,7 @@ async function main() {
           wilaya: "16 - Alger",
           externalId: "PACK1-123456",
           fbp: "fb.1.1700000000000.987654321",
+          fbc: expectedFbc,
           fbclid: "IwAR_test_click",
           createdAt,
           clientIpAddress: "41.100.1.5",
@@ -643,6 +687,16 @@ async function main() {
         assert.deepEqual(userData.country, [sha256Hex("dz")]);
         assert.equal(userData.fbc, expectedFbc);
         assert.equal(userData.fbp, "fb.1.1700000000000.987654321");
+
+        // Invalid & mismatching fbc values must be rejected in buildMetaUserData
+        assert.equal(
+          buildMetaUserData({ fbc: "fb.1.1700000000.IwAR_seconds", fbclid: "IwAR_seconds" }).fbc,
+          undefined,
+        );
+        assert.equal(
+          buildMetaUserData({ fbc: "fb.1.1733170000123.IwAR_click_A", fbclid: "IwAR_click_B" }).fbc,
+          undefined,
+        );
 
         // Regression: Meta Ads >320-char mixed-case fbclid & _fbc must NEVER be truncated or lowercased
         const longFbclid = `PAZXh0bgNhZW0BMABhZGlk.${"MixedCaseToken_0123456789-XYZ_".repeat(11)}END`;
@@ -1834,6 +1888,158 @@ async function main() {
         assert.equal(expiredRetryRow.status, "PERMANENT_FAILED");
         assert.equal(expiredRetryRow.attempt_count, 4);
         assert.equal(Number(expiredRetryRow.event_time), sevenHalfDaysAgoSec, "Delayed outbox retry must never mutate event_time");
+      },
+    );
+
+    // ── 13. Phase 2 End-to-End fbc/fbp Persistence, Spam Rescue, Purchase & OrderDelivered Attribution ──
+    await runTest(
+      "13. Persists orders.fbc, survives spam rescue & delayed Purchase/OrderDelivered unhashed, and omits missing/invalid fbc",
+      async () => {
+        const { submitCodOrderAction } = await import("../../src/app/actions/checkout");
+        mockGraphStatus = 200;
+        mockGraphBody = { events_received: 1, fbtrace_id: "fb_phase2_e2e_ok" };
+        graphCalls.length = 0;
+
+        await pg.exec(`ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS is_spam BOOLEAN NOT NULL DEFAULT false;`);
+
+        // 13a. Storefront order with genuine 13-digit ms _fbc + _fbp persists orders.fbc & dispatches Lead unhashed
+        const realLongFbclid = `IwAR_Phase2_Verbatim_${"AbC123_XyZ-".repeat(32)}End`;
+        const realFbc = `fb.1.1733170000456.${realLongFbclid}`;
+        const realFbp = "fb.1.1733170000111.7788990011";
+
+        const orderRes = await submitCodOrderAction({
+          customerName: "Farah Attribution",
+          customerPhone: "0553998877",
+          wilayaCode: 16,
+          wilayaName: "Alger",
+          communeName: "Hydra",
+          deliveryAddress: "Rue 10",
+          deliveryType: "DOMICILE",
+          packId: "PACK1",
+          productName: "Pack 1",
+          productPrice: 4950,
+          shippingFee: 500,
+          totalPayable: 5450,
+          idempotencyKey: `phase2-fbc-e2e-${Date.now()}`,
+          fbclid: realLongFbclid,
+          fbc: realFbc,
+          fbp: realFbp,
+          sourceUrl: "https://orva-store.com/pack1/?utm_campaign=p2_test",
+          attributionSource: "facebook_ads",
+        });
+        assert.equal(orderRes.success, true, `submitCodOrderAction failed: ${orderRes.error}`);
+        const ordNum = orderRes.orderNumber!;
+
+        const dbOrd = (
+          await pg.query<{ fbc: string; fbp: string; fbclid: string }>(
+            "SELECT fbc, fbp, fbclid FROM public.orders WHERE order_id = $1",
+            [ordNum],
+          )
+        ).rows[0];
+        assert.equal(dbOrd.fbc, realFbc, "orders.fbc column must persist full verbatim fbc");
+        assert.equal(dbOrd.fbp, realFbp);
+        assert.equal(dbOrd.fbclid, realLongFbclid);
+
+        // Delayed confirmation (3 days after order) & OrderDelivered must retrieve exact unhashed fbc & fbp
+        await pg.query("UPDATE public.orders SET created_at = now() - interval '3 days' WHERE order_id = $1", [ordNum]);
+        const twoDaysAgoIso = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+
+        await notifyOrderLifecycleStatusChange({
+          orderId: ordNum,
+          previousStatus: "pending",
+          nextStatus: "CONFIRMED",
+          occurredAt: twoDaysAgoIso,
+        });
+        await notifyOrderLifecycleStatusChange({
+          orderId: ordNum,
+          previousStatus: "CONFIRMED",
+          nextStatus: "DELIVERED",
+          occurredAt: new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString(),
+        });
+
+        const lifecycleEvents = (
+          await pg.query<{ event_name: string; status: string; user_data: Record<string, unknown> }>(
+            "SELECT event_name, status, user_data FROM public.meta_conversion_events WHERE order_id = $1 ORDER BY event_name",
+            [ordNum],
+          )
+        ).rows;
+        assert.equal(lifecycleEvents.length, 3, "Lead, OrderDelivered, Purchase must all exist exactly once");
+        for (const ev of lifecycleEvents) {
+          assert.equal(ev.status, "SENT");
+          assert.equal(ev.user_data.fbc, realFbc, `${ev.event_name} user_data.fbc must be raw unhashed realFbc`);
+          assert.equal(ev.user_data.fbp, realFbp, `${ev.event_name} user_data.fbp must be raw unhashed realFbp`);
+          assert.notEqual(ev.user_data.fbc, sha256Hex(realFbc));
+          assert.notEqual(ev.user_data.fbp, sha256Hex(realFbp));
+        }
+
+        // 13b. Spam rescue recovers fbc, fbp & telemetry from metadata.metaTelemetry when top-level columns are null (legacy fallback parity)
+        const spamOrdNum = "ORV-P2-SPAM-RESCUE-01";
+        await pg.query(
+          `INSERT INTO public.orders (order_id, order_number, customer_name, full_name, customer_phone, phone, wilaya_code, wilaya_name, commune_name, pack_id, product_name, subtotal, delivery_fee, total, total_payable, is_spam, status, metadata)
+           VALUES ($1, $1, 'Salim Spam', 'Salim Spam', '0661998877', '0661998877', 16, 'Alger', 'Hydra', 'PACK1', 'Pack 1', 4950, 500, 5450, 5450, true, 'pending', $2)`,
+          [
+            spamOrdNum,
+            JSON.stringify({
+              metaTelemetry: {
+                fbc: "fb.1.1733170009001.IwAR_SpamRescueClick",
+                fbp: "fb.1.1733170009000.11223344",
+                fbclid: "IwAR_SpamRescueClick",
+                clientIp: "41.100.2.9",
+                clientUserAgent: "Mozilla/5.0 RescueAgent",
+                eventSourceUrl: "https://orva-store.com/pack1/",
+              },
+            }),
+          ],
+        );
+
+        const rescueRes = await mutateOrderRiskDisposition({
+          orderId: spamOrdNum,
+          action: "MOVE_TO_ORDERS",
+          actor: "Admin:Test",
+          reason: "Verified human customer",
+        });
+        assert.equal(rescueRes.found, true);
+        assert.equal(rescueRes.leadSignalDispatched, true);
+
+        const rescuedLead = (
+          await pg.query<{ user_data: Record<string, unknown>; status: string }>(
+            "SELECT status, user_data FROM public.meta_conversion_events WHERE event_id = $1",
+            [`lead:${spamOrdNum}`],
+          )
+        ).rows[0];
+        assert.equal(rescuedLead.status, "SENT");
+        assert.equal(rescuedLead.user_data.fbc, "fb.1.1733170009001.IwAR_SpamRescueClick");
+        assert.equal(rescuedLead.user_data.fbp, "fb.1.1733170009000.11223344");
+        assert.equal(rescuedLead.user_data.client_ip_address, "41.100.2.9");
+
+        // 13c. Order submitted with invalid/10-digit fbc or missing fbc omits user_data.fbc completely
+        const noFbcRes = await submitCodOrderAction({
+          customerName: "Meriem Organic",
+          customerPhone: "0771223344",
+          wilayaCode: 16,
+          wilayaName: "Alger",
+          communeName: "Hydra",
+          deliveryAddress: "Rue 12",
+          deliveryType: "DOMICILE",
+          packId: "PACK1",
+          productName: "Pack 1",
+          productPrice: 4950,
+          shippingFee: 500,
+          totalPayable: 5450,
+          idempotencyKey: `phase2-invalid-fbc-${Date.now()}`,
+          fbclid: "IwAR_ClickOnlyNoCookie",
+          fbc: "fb.1.1700000000.IwAR_ClickOnlyNoCookie", // invalid 10-digit seconds fbc
+          fbp: "fb.1.1733170000999.44556677",
+        });
+        assert.equal(noFbcRes.success, true);
+        const noFbcLead = (
+          await pg.query<{ user_data: Record<string, unknown> }>(
+            "SELECT user_data FROM public.meta_conversion_events WHERE event_id = $1",
+            [`lead:${noFbcRes.orderNumber}`],
+          )
+        ).rows[0];
+        assert.equal(noFbcLead.user_data.fbc, undefined, "Invalid/missing fbc must be omitted rather than fabricated");
+        assert.equal(noFbcLead.user_data.fbp, "fb.1.1733170000999.44556677");
       },
     );
   } finally {

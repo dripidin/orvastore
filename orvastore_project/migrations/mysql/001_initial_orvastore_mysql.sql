@@ -172,6 +172,7 @@ CREATE TABLE IF NOT EXISTS orders (
     fb_adset_id VARCHAR(128) NULL,
     fb_ad_id VARCHAR(128) NULL,
     fbclid TEXT NULL,
+    fbc TEXT NULL,
     fbp VARCHAR(255) NULL,
     utm_campaign VARCHAR(191) NULL,
     attribution_source VARCHAR(100) NULL DEFAULT 'direct',

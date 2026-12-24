@@ -1380,6 +1380,40 @@ function asNullableString(val: unknown): string | null {
   return String(val);
 }
 
+function extractOrderMetaTelemetry(order: Record<string, unknown>, fallbackOrderId: string) {
+  const orderNumber = String(order.orderNumber ?? order.order_id ?? order.order_number ?? fallbackOrderId ?? "").trim();
+  const createdAt = (order.createdAt ?? order.created_at) as string | Date | number | null | undefined;
+  const metadata = asRecord(order.metadata);
+  const metadataAttribution = asRecord(metadata.attribution);
+  const metaTelemetry = asRecord(metadata.metaTelemetry);
+  const eventSourceUrl = sanitizeEventSourceUrl(
+    asNullableString(
+      order.eventSourceUrl ??
+        order.event_source_url ??
+        metaTelemetry.eventSourceUrl ??
+        metadataAttribution.eventSourceUrl,
+    ),
+  );
+  const userData = buildMetaUserData({
+    phone: asNullableString(order.customerPhone ?? order.customer_phone ?? order.phone),
+    phone2: asNullableString(order.customerPhone2 ?? order.customer_phone2),
+    fullName: asNullableString(order.customerName ?? order.customer_name ?? order.full_name),
+    city: asNullableString(order.communeName ?? order.commune_name ?? order.commune),
+    wilaya: asNullableString(order.wilayaName ?? order.wilaya_name ?? order.wilaya),
+    country: "dz",
+    externalId: orderNumber,
+    fbp: asNullableString(order.fbp ?? metaTelemetry.fbp ?? metadataAttribution.fbp),
+    fbc: asNullableString(order.fbc ?? metaTelemetry.fbc ?? metadataAttribution.fbc),
+    fbclid: asNullableString(order.fbclid ?? metaTelemetry.fbclid ?? metadataAttribution.fbclid),
+    createdAt,
+    clientIpAddress: asNullableString(order.clientIp ?? order.client_ip ?? metaTelemetry.clientIp),
+    clientUserAgent: asNullableString(
+      order.clientUserAgent ?? order.client_user_agent ?? metaTelemetry.clientUserAgent,
+    ),
+  });
+  return { orderNumber, metadata, eventSourceUrl, userData };
+}
+
 /**
  * Enqueues and best-effort dispatches a Meta `Purchase` (`purchase:<orderNumber>`) ONLY when
  * an order transitions from a pre-confirmation state (`pending` / `new`) into `CONFIRMED` or `PUSHED`.
@@ -1420,33 +1454,12 @@ export async function onOrderStatusChangedMetaCapi(
     return { enqueued: false, skipped: true, reason: "tiktok_lead_gen_excluded" };
   }
 
-  const orderNumber = String(order.orderNumber ?? order.order_id ?? order.order_number ?? input.orderId ?? "").trim();
+  const { orderNumber, metadata, eventSourceUrl, userData } = extractOrderMetaTelemetry(order, input.orderId);
   if (!orderNumber) {
     return { enqueued: false, skipped: true, reason: "missing_order_number" };
   }
 
   const eventId = `purchase:${orderNumber}`;
-  const eventSourceUrl = sanitizeEventSourceUrl(asNullableString(order.eventSourceUrl ?? order.event_source_url));
-  const createdAt = (order.createdAt ?? order.created_at) as string | Date | number | null | undefined;
-  const metadata = asRecord(order.metadata);
-  const metadataAttribution = asRecord(metadata.attribution);
-  const metaTelemetry = asRecord(metadata.metaTelemetry);
-
-  const userData = buildMetaUserData({
-    phone: asNullableString(order.customerPhone ?? order.customer_phone ?? order.phone),
-    phone2: asNullableString(order.customerPhone2 ?? order.customer_phone2),
-    fullName: asNullableString(order.customerName ?? order.customer_name ?? order.full_name),
-    city: asNullableString(order.communeName ?? order.commune_name ?? order.commune),
-    wilaya: asNullableString(order.wilayaName ?? order.wilaya_name ?? order.wilaya),
-    country: "dz",
-    externalId: orderNumber,
-    fbp: asNullableString(order.fbp),
-    fbc: asNullableString(order.fbc ?? metadataAttribution.fbc ?? metaTelemetry.fbc),
-    fbclid: asNullableString(order.fbclid ?? metadataAttribution.fbclid ?? metaTelemetry.fbclid),
-    createdAt,
-    clientIpAddress: asNullableString(order.clientIp ?? order.client_ip),
-    clientUserAgent: asNullableString(order.clientUserAgent ?? order.client_user_agent),
-  });
 
   const subtotalDzd = resolveOrderSubtotalDzd(order);
   const packId = order.packId ?? order.pack_id ?? metadata.packId;
@@ -1524,32 +1537,10 @@ export async function onOrderDeliveredMetaCapi(
     return { enqueued: false, skipped: true, reason: "tiktok_lead_gen_excluded" };
   }
 
-  const orderNumber = String(order.orderNumber ?? order.order_id ?? order.order_number ?? input.orderId ?? "").trim();
+  const { orderNumber, metadata, eventSourceUrl, userData } = extractOrderMetaTelemetry(order, input.orderId);
   if (!orderNumber) {
     return { enqueued: false, skipped: true, reason: "missing_order_number" };
   }
-
-  const eventSourceUrl = sanitizeEventSourceUrl(asNullableString(order.eventSourceUrl ?? order.event_source_url));
-  const createdAt = (order.createdAt ?? order.created_at) as string | Date | number | null | undefined;
-  const metadata = asRecord(order.metadata);
-  const metadataAttribution = asRecord(metadata.attribution);
-  const metaTelemetry = asRecord(metadata.metaTelemetry);
-
-  const userData = buildMetaUserData({
-    phone: asNullableString(order.customerPhone ?? order.customer_phone ?? order.phone),
-    phone2: asNullableString(order.customerPhone2 ?? order.customer_phone2),
-    fullName: asNullableString(order.customerName ?? order.customer_name ?? order.full_name),
-    city: asNullableString(order.communeName ?? order.commune_name ?? order.commune),
-    wilaya: asNullableString(order.wilayaName ?? order.wilaya_name ?? order.wilaya),
-    country: "dz",
-    externalId: orderNumber,
-    fbp: asNullableString(order.fbp),
-    fbc: asNullableString(order.fbc ?? metadataAttribution.fbc ?? metaTelemetry.fbc),
-    fbclid: asNullableString(order.fbclid ?? metadataAttribution.fbclid ?? metaTelemetry.fbclid),
-    createdAt,
-    clientIpAddress: asNullableString(order.clientIp ?? order.client_ip),
-    clientUserAgent: asNullableString(order.clientUserAgent ?? order.client_user_agent),
-  });
 
   const subtotalDzd = resolveOrderSubtotalDzd(order);
   const valueUsd = convertDzdToUsd(subtotalDzd, config.usdToDzdRate);

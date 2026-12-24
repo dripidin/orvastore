@@ -3,8 +3,9 @@ import crypto from "node:crypto";
 export const DEFAULT_EVENT_SOURCE_URL = "https://orva-store.com/";
 export const DEFAULT_USD_TO_DZD_RATE = 245;
 
-const FBP_REGEX = /^fb\.\d+\.\d+\.[A-Za-z0-9_.-]+$/;
-const FBC_REGEX = /^fb\.\d+\.\d+\..+$/;
+export const STRICT_META_FBCLID_REGEX = /^[A-Za-z0-9_.=-]+$/;
+export const STRICT_META_FBP_REGEX = /^fb\.[0-2]\.[1-9]\d{9,12}\.[A-Za-z0-9_.-]+$/;
+export const STRICT_META_FBC_REGEX = /^fb\.[0-2]\.[1-9]\d{12}\.[A-Za-z0-9_.=-]+$/;
 
 const PII_QUERY_PARAM_KEYS = new Set([
   "name",
@@ -215,29 +216,65 @@ export function convertDzdToUsd(amountDzd: number, exchangeRateDzd = DEFAULT_USD
   return Number((safeDzd / rate).toFixed(2));
 }
 
-function resolveTimestampMs(value?: string | Date | number | null): number {
+function parseStrictTimestampMs(value?: string | Date | number | null): number | undefined {
+  let ms: number | null = null;
   if (value instanceof Date) {
-    return Number.isFinite(value.getTime()) ? value.getTime() : Date.now();
-  }
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-    return value < 1_000_000_000_000 ? Math.round(value * 1000) : Math.round(value);
-  }
-  if (typeof value === "string" && value.trim()) {
+    ms = Number.isFinite(value.getTime()) ? Math.round(value.getTime()) : null;
+  } else if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    ms = value < 1_000_000_000_000 ? Math.round(value * 1000) : Math.round(value);
+  } else if (typeof value === "string" && value.trim()) {
     const parsed = Date.parse(value);
-    if (Number.isFinite(parsed)) return parsed;
+    if (Number.isFinite(parsed)) ms = Math.round(parsed);
   }
-  return Date.now();
+  if (ms === null || ms < 1_000_000_000_000 || ms > 9_999_999_999_999) return undefined;
+  return ms;
 }
 
-/** Builds Meta `fbc` (`fb.1.<unix_ms>.<fbclid>`) without lowercasing or truncating real fbclid values. */
+/** Validates a raw Meta `fbclid` click ID (non-empty, URL-safe, no whitespace or template placeholders). */
+export function isValidMetaFbclid(raw?: string | null): boolean {
+  const clean = String(raw ?? "").trim();
+  return Boolean(clean) && clean.length <= 2000 && !clean.startsWith("{{") && STRICT_META_FBCLID_REGEX.test(clean);
+}
+
+/** Extracts verbatim `fbclid` from a strictly valid Meta `fbc` string (`fb.<0-2>.<13-digit-ms>.<fbclid>`). */
+export function extractFbclidFromMetaFbc(raw?: string | null): string | undefined {
+  const clean = String(raw ?? "").trim();
+  if (!clean || clean.length > 2048 || !STRICT_META_FBC_REGEX.test(clean)) return undefined;
+  const parts = clean.split(".");
+  if (parts.length < 4) return undefined;
+  const clickPart = parts.slice(3).join(".");
+  return isValidMetaFbclid(clickPart) ? clickPart : undefined;
+}
+
+/** Validates official Meta Conversions API `fbc` format (`fb.<0-2>.<13-digit-ms>.<fbclid>`). */
+export function isValidMetaFbc(raw?: string | null): boolean {
+  return Boolean(extractFbclidFromMetaFbc(raw));
+}
+
+/** Validates official Meta `fbp` format (`fb.<0-2>.<timestamp>.<id>`). */
+export function isValidMetaFbp(raw?: string | null): boolean {
+  const clean = String(raw ?? "").trim();
+  return Boolean(clean) && clean.length <= 255 && STRICT_META_FBP_REGEX.test(clean);
+}
+
+/**
+ * Formats a Meta `fbc` (`fb.1.<unix_ms>.<fbclid>`) ONLY when given an already valid `fbc`
+ * or a genuine `fbclid` paired with an explicit valid millisecond click timestamp.
+ * Rejects malformed values and never fabricates a timestamp from missing/invalid inputs.
+ */
 export function buildMetaFbc(
   fbclidOrFbc?: string | null,
-  createdAt?: string | Date | number | null,
+  clickTimestampMs?: string | Date | number | null,
 ): string | undefined {
   const clean = String(fbclidOrFbc ?? "").trim();
   if (!clean) return undefined;
-  if (FBC_REGEX.test(clean)) return clean.slice(0, 2048);
-  return `fb.1.${resolveTimestampMs(createdAt)}.${clean.slice(0, 2000)}`;
+  if (clean.startsWith("fb.")) {
+    return isValidMetaFbc(clean) ? clean.slice(0, 2048) : undefined;
+  }
+  if (!isValidMetaFbclid(clean)) return undefined;
+  const resolvedMs = parseStrictTimestampMs(clickTimestampMs);
+  if (resolvedMs === undefined) return undefined;
+  return `fb.1.${resolvedMs}.${clean.slice(0, 2000)}`;
 }
 
 function normalizeClientIp(raw?: string | null): string | undefined {
@@ -283,28 +320,30 @@ export function buildMetaUserData(input: MetaUserDataInput): MetaUserData {
   if (extIdNorm) userData.external_id = [sha256Hex(extIdNorm)];
 
   const cleanFbp = String(input.fbp ?? "").trim();
-  if (cleanFbp && FBP_REGEX.test(cleanFbp)) {
+  if (isValidMetaFbp(cleanFbp)) {
     userData.fbp = cleanFbp.slice(0, 255);
   }
 
   const explicitFbc = String(input.fbc ?? "").trim();
   const cleanFbclid = String(input.fbclid ?? "").trim();
-  let fbc: string | undefined;
-  if (explicitFbc && FBC_REGEX.test(explicitFbc)) {
-    const parts = explicitFbc.split(".");
-    const cookieFbclid = parts.slice(3).join(".");
-    // If the stored _fbc suffix was truncated compared to full fbclid, keep original timestamp + full fbclid
-    if (cleanFbclid && cleanFbclid.length > cookieFbclid.length && cleanFbclid.startsWith(cookieFbclid)) {
-      fbc = `${parts.slice(0, 3).join(".")}.${cleanFbclid.slice(0, 2000)}`;
-    } else {
-      fbc = explicitFbc.slice(0, 2048);
+  if (isValidMetaFbc(explicitFbc)) {
+    const cookieFbclid = extractFbclidFromMetaFbc(explicitFbc);
+    if (cookieFbclid) {
+      if (isValidMetaFbclid(cleanFbclid)) {
+        if (cleanFbclid === cookieFbclid) {
+          userData.fbc = explicitFbc.slice(0, 2048);
+        } else if (cleanFbclid.length > cookieFbclid.length && cleanFbclid.startsWith(cookieFbclid)) {
+          // Recover longer exact fbclid while keeping original click timestamp from valid stored _fbc
+          const prefix = explicitFbc.split(".").slice(0, 3).join(".");
+          userData.fbc = `${prefix}.${cleanFbclid.slice(0, 2000)}`.slice(0, 2048);
+        }
+        // If explicitFbc belongs to a different click ID than cleanFbclid, omit mismatched fbc rather than attributing to wrong click
+      } else {
+        userData.fbc = explicitFbc.slice(0, 2048);
+      }
     }
-  } else {
-    fbc = buildMetaFbc(cleanFbclid, input.createdAt);
   }
-  if (fbc) {
-    userData.fbc = fbc;
-  }
+  // Never fabricate user_data.fbc from createdAt or current time when genuine fbc is absent or invalid
 
   const cleanIp = normalizeClientIp(input.clientIpAddress);
   if (cleanIp) userData.client_ip_address = cleanIp;

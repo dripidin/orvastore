@@ -38,8 +38,7 @@ interface RawCommune {
 import {
   captureAttributionFromUrl,
   getStoredAttribution,
-  readFbcFromCookie,
-  readFbpFromCookie,
+  resolveCheckoutMetaIdentifiers,
 } from "@/lib/analytics/attribution-tracker";
 import { readTtpFromCookie, StorefrontBehaviorTracker } from "@/lib/analytics/behavioral-telemetry";
 import { trackMetaInitiateCheckout } from "@/lib/analytics/meta-pixel";
@@ -461,8 +460,7 @@ export function EmbeddedCodOrderForm({
     }
 
     const attribution = captureAttributionFromUrl() ?? getStoredAttribution();
-    const fbp = attribution?.fbp ?? readFbpFromCookie();
-    const fbc = attribution?.fbc ?? readFbcFromCookie();
+    const { fbclid, fbc, fbp } = resolveCheckoutMetaIdentifiers({ storedAttribution: attribution });
     const ttclid = attribution?.ttclid;
     const ttp = attribution?.ttp ?? readTtpFromCookie();
     const behavioralSignals = getBehaviorTracker().snapshot({ ttclid, ttp });
@@ -495,7 +493,7 @@ export function EmbeddedCodOrderForm({
       fbCampaignId: attribution?.fbCampaignId,
       fbAdsetId: attribution?.fbAdsetId,
       fbAdId: attribution?.fbAdId,
-      fbclid: attribution?.fbclid,
+      fbclid,
       fbc,
       fbp,
       ttclid,

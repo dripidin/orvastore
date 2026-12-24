@@ -22,6 +22,8 @@ const CLOSED_NON_DELIVERED_STATUSES = new Set(["CANCELLED", "CANCELED", "RETURNE
 
 const AD_SOURCE_KEYS = new Set<string>([
   "fbclid",
+  "fbc",
+  "fbp",
   "fb_campaign_id",
   "fbCampaignId",
   "fb_adset_id",

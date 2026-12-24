@@ -160,6 +160,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
     fb_adset_id TEXT,
     fb_ad_id TEXT,
     fbclid TEXT,
+    fbc TEXT,
     utm_campaign TEXT,
     attribution_source TEXT DEFAULT 'direct',
     in_redex BOOLEAN DEFAULT false,

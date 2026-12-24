@@ -580,6 +580,7 @@ export async function mutateOrderRiskDisposition(params: {
   if (wasSpam && !nextIsSpam) {
     try {
       const metaAttribution = asRecord(meta.attribution);
+      const metaTelemetry = asRecord(meta.metaTelemetry);
       const leadRes = await onOrderCreatedMetaCapi(
         {
           orderNumber: canonicalOrderNumber,
@@ -593,12 +594,12 @@ export async function mutateOrderRiskDisposition(params: {
           productName: String(dbRow.product_name ?? ""),
           subtotal: Number(dbRow.subtotal ?? dbRow.total ?? 0) || 0,
           totalPayable: Number(dbRow.total ?? 0) || 0,
-          fbclid: (dbRow.fbclid ?? metaAttribution.fbclid ?? null) as string | null,
-          fbp: (dbRow.fbp ?? null) as string | null,
-          fbc: (dbRow.fbc ?? metaAttribution.fbc ?? null) as string | null,
-          clientIp: (dbRow.client_ip ?? null) as string | null,
-          clientUserAgent: (dbRow.client_user_agent ?? null) as string | null,
-          eventSourceUrl: (dbRow.event_source_url ?? null) as string | null,
+          fbclid: (dbRow.fbclid ?? metaTelemetry.fbclid ?? metaAttribution.fbclid ?? null) as string | null,
+          fbp: (dbRow.fbp ?? metaTelemetry.fbp ?? metaAttribution.fbp ?? null) as string | null,
+          fbc: (dbRow.fbc ?? metaTelemetry.fbc ?? metaAttribution.fbc ?? null) as string | null,
+          clientIp: (dbRow.client_ip ?? metaTelemetry.clientIp ?? null) as string | null,
+          clientUserAgent: (dbRow.client_user_agent ?? metaTelemetry.clientUserAgent ?? null) as string | null,
+          eventSourceUrl: (dbRow.event_source_url ?? metaTelemetry.eventSourceUrl ?? null) as string | null,
           createdAt: (dbRow.created_at ?? nowIso) as string,
           attributionSource: (dbRow.attribution_source ?? null) as string | null,
           metadata: nextMetadata,

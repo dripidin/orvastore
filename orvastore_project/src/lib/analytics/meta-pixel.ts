@@ -145,6 +145,7 @@ export function buildMetaPixelHeadScript(config: MetaPixelConfig): string {
     n.callMethod.apply(n,arguments):n.queue.push(arguments)};
     if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
     n.queue=[];t=b.createElement(e);t.async=!0;
+    t.onload=function(){try{if(typeof CustomEvent==='function'){window.dispatchEvent(new CustomEvent('orva:meta-pixel-loaded'));}}catch(err){}};
     t.src=v;s=b.getElementsByTagName(e)[0];
     s.parentNode.insertBefore(t,s)}(window, document,'script',
     'https://connect.facebook.net/en_US/fbevents.js');
@@ -153,6 +154,7 @@ export function buildMetaPixelHeadScript(config: MetaPixelConfig): string {
       window.fbq('init', pixelId);
     }
     window.fbq('track', 'PageView');
+    try { if (typeof CustomEvent === 'function') window.dispatchEvent(new CustomEvent('orva:meta-pixel-loaded')); } catch (err) {}
     if (Array.isArray(window.__orvaMetaPendingQueue) && window.__orvaMetaPendingQueue.length) {
       var q = window.__orvaMetaPendingQueue.splice(0);
       for (var i = 0; i < q.length; i++) {

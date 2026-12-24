@@ -8,6 +8,12 @@ import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
 import { resolveAuthoritativeDeliveryFee, resolveCatalogSelection } from "@/lib/delivery/shipping-policy";
 import { detectVpnProxySignals } from "@/lib/integrations/apps-extensions";
 import { onOrderCreatedMetaCapi } from "@/lib/integrations/meta/capi-service";
+import {
+  extractFbclidFromMetaFbc,
+  isValidMetaFbc,
+  isValidMetaFbclid,
+  isValidMetaFbp,
+} from "@/lib/integrations/meta/hashing";
 import { dispatchOrderWebhooksAndSync, notifyLowStockIfNeeded } from "@/lib/integrations/outbound-webhooks";
 import {
   type FallbackOrderRecord,
@@ -225,9 +231,6 @@ async function triggerTelegramAlert(params: {
 
 // ── Request Telemetry & Confirmation URL Helpers ────────────────────────────
 
-const FBP_COOKIE_REGEX = /^fb\.\d+\.\d+\.[A-Za-z0-9_.-]+$/;
-const FBC_COOKIE_REGEX = /^fb\.\d+\.\d+\..+$/;
-
 function stripUrlQueryAndHash(raw?: string | null): string | undefined {
   const trimmed = raw?.trim();
   if (!trimmed) return undefined;
@@ -255,10 +258,9 @@ async function captureMetaRequestTelemetry(
   clientUserAgent?: string;
   eventSourceUrl?: string;
 }> {
-  let fbp = validatedFbp?.trim() || undefined;
-  let fbc: string | undefined =
-    validatedFbc?.trim() && FBC_COOKIE_REGEX.test(validatedFbc.trim()) ? validatedFbc.trim().slice(0, 2048) : undefined;
-  let fbclid = validatedFbclid?.trim() ? validatedFbclid.trim().slice(0, 2048) : undefined;
+  let fbp = isValidMetaFbp(validatedFbp) ? validatedFbp!.trim().slice(0, 255) : undefined;
+  let fbc: string | undefined = isValidMetaFbc(validatedFbc) ? validatedFbc!.trim().slice(0, 2048) : undefined;
+  let fbclid = isValidMetaFbclid(validatedFbclid) ? validatedFbclid!.trim().slice(0, 2000) : undefined;
   let clientIp: string | undefined;
   let clientUserAgent: string | undefined;
   let refererUrl: string | undefined;
@@ -283,32 +285,23 @@ async function captureMetaRequestTelemetry(
 
     try {
       const cookieStore = await cookies();
-      if (!fbp) {
-        const cookieFbp = cookieStore.get("_fbp")?.value?.trim();
-        if (cookieFbp && FBP_COOKIE_REGEX.test(cookieFbp)) {
-          fbp = cookieFbp.slice(0, 255);
-        }
+      const cookieFbp = cookieStore.get("_fbp")?.value?.trim();
+      if (cookieFbp && isValidMetaFbp(cookieFbp)) {
+        // Real browser _fbp cookie strictly wins over client storage value
+        fbp = cookieFbp.slice(0, 255);
       }
       const cookieFbc = cookieStore.get("_fbc")?.value?.trim();
-      if (cookieFbc && FBC_COOKIE_REGEX.test(cookieFbc)) {
+      if (cookieFbc && isValidMetaFbc(cookieFbc)) {
         const cleanCookieFbc = cookieFbc.slice(0, 2048);
-        const parts = cleanCookieFbc.split(".");
-        const cookieFbclid = parts.length >= 4 ? parts.slice(3).join(".").trim().slice(0, 2048) : "";
+        const cookieFbclid = extractFbclidFromMetaFbc(cleanCookieFbc);
         if (!fbclid) {
           fbc = cleanCookieFbc;
           if (cookieFbclid) fbclid = cookieFbclid;
         } else if (cookieFbclid === fbclid || !fbc) {
-          // Only adopt cookie _fbc when it matches current fbclid (or preserves a longer unmodified fbclid)
+          // Real server _fbc cookie strictly wins for matching fbclid
           if (cookieFbclid === fbclid) {
             fbc = cleanCookieFbc;
           }
-        }
-      }
-      // If client supplied _fbc for a different stale ad click than current fbclid, let buildMetaFbc synthesize from fresh fbclid
-      if (fbc && fbclid) {
-        const fbcSuffix = fbc.split(".").slice(3).join(".").trim();
-        if (fbcSuffix && fbcSuffix !== fbclid) {
-          fbc = undefined;
         }
       }
     } catch {
@@ -316,6 +309,18 @@ async function captureMetaRequestTelemetry(
     }
   } catch {
     // next/headers unavailable outside Next runtime
+  }
+
+  // Enforce consistency: reject mismatched/contradictory fbc rather than attributing wrong click or fabricating timestamps
+  if (fbc) {
+    const fbcClick = extractFbclidFromMetaFbc(fbc);
+    if (!fbcClick) {
+      fbc = undefined;
+    } else if (fbclid && fbcClick !== fbclid) {
+      fbc = undefined;
+    } else if (!fbclid) {
+      fbclid = fbcClick;
+    }
   }
 
   return {
@@ -772,6 +777,7 @@ async function executeCodOrderSubmission(
       };
 
       const telemetryPayload = {
+        fbc: telemetry.fbc ?? null,
         fbp: telemetry.fbp ?? null,
         client_ip: telemetry.clientIp ?? null,
         client_user_agent: telemetry.clientUserAgent ?? null,
@@ -855,12 +861,17 @@ async function executeCodOrderSubmission(
             attribution: {
               ...attributionPayload,
               ...(telemetry.fbc ? { fbc: telemetry.fbc } : {}),
+              ...(telemetry.fbp ? { fbp: telemetry.fbp } : {}),
               ...(resolvedTtclid ? { ttclid: resolvedTtclid } : {}),
               ...(resolvedTtp ? { ttp: resolvedTtp } : {}),
             },
             metaTelemetry: {
               fbc: telemetry.fbc ?? null,
+              fbp: telemetry.fbp ?? null,
               fbclid: telemetry.fbclid ?? null,
+              clientIp: telemetry.clientIp ?? null,
+              clientUserAgent: telemetry.clientUserAgent ?? null,
+              eventSourceUrl: telemetry.eventSourceUrl ?? null,
             },
             risk: {
               isSpam: riskAssessment.isSpam,
@@ -911,6 +922,22 @@ async function executeCodOrderSubmission(
             .single();
           orderData = retryWithoutRiskCols.data;
           orderErr = retryWithoutRiskCols.error;
+        }
+
+        if (isMissingColumnMatching(orderErr, /\bfbc\b/i)) {
+          console.warn("[Pre-Migration Notice]: orders.fbc column not in DB yet; persisting fbc in metadata JSONB.");
+          const { fbc: _omitFbc, ...telemetryWithoutFbc } = telemetryPayload;
+          const retryWithoutFbcRes = await supabase
+            .from("orders")
+            .insert({
+              ...baseOrderRow,
+              ...attributionPayload,
+              ...telemetryWithoutFbc,
+            })
+            .select("id, order_id")
+            .single();
+          orderData = retryWithoutFbcRes.data;
+          orderErr = retryWithoutFbcRes.error;
         }
 
         if (isMissingColumnMatching(orderErr, /(fbp|client_ip|client_user_agent|event_source_url)/)) {
@@ -1008,33 +1035,47 @@ async function executeCodOrderSubmission(
             console.warn(
               "[Pre-Migration Notice]: idempotency_key/payload_hash column not in DB yet. Retrying insert without them.",
             );
-            const { data: legacyData, error: legacyErr } = await supabase
+            const legacyCore = {
+              order_id: orderNumber,
+              store_id: "orvastore",
+              full_name: validated.customerName,
+              phone: normalizedPhone,
+              wilaya: wilayaFull,
+              commune: validated.communeName,
+              delivery_type: deliveryLabel,
+              delivery_time: "24 - 48 H",
+              quantity: orderQuantity,
+              product_name: orderDisplayName,
+              product_total: `${validated.productPrice.toLocaleString()} د.ج`,
+              shipping_fee: `${validated.shippingFee.toLocaleString()} د.ج`,
+              price_num: validated.totalPayable,
+              grand_total: `${validated.totalPayable.toLocaleString()} د.ج`,
+              status: "pending",
+              in_redex: false,
+              notes: address,
+              risk_score: wilayaRisk.riskScore,
+              risk_level: wilayaRisk.riskLevel,
+              risk_decision: wilayaRisk.riskDecision,
+              courier: "REDEX",
+            };
+            let { data: legacyData, error: legacyErr } = await supabase
               .from("orders")
               .insert({
-                order_id: orderNumber,
-                store_id: "orvastore",
-                full_name: validated.customerName,
-                phone: normalizedPhone,
-                wilaya: wilayaFull,
-                commune: validated.communeName,
-                delivery_type: deliveryLabel,
-                delivery_time: "24 - 48 H",
-                quantity: orderQuantity,
-                product_name: orderDisplayName,
-                product_total: `${validated.productPrice.toLocaleString()} د.ج`,
-                shipping_fee: `${validated.shippingFee.toLocaleString()} د.ج`,
-                price_num: validated.totalPayable,
-                grand_total: `${validated.totalPayable.toLocaleString()} د.ج`,
-                status: "pending",
-                in_redex: false,
-                notes: address,
-                risk_score: wilayaRisk.riskScore,
-                risk_level: wilayaRisk.riskLevel,
-                risk_decision: wilayaRisk.riskDecision,
-                courier: "REDEX",
+                ...legacyCore,
+                metadata: baseOrderRow.metadata,
               })
               .select("id, order_id")
               .single();
+
+            if (isMissingColumnMatching(legacyErr, /\bmetadata\b/i)) {
+              const strippedLegacy = await supabase
+                .from("orders")
+                .insert(legacyCore)
+                .select("id, order_id")
+                .single();
+              legacyData = strippedLegacy.data;
+              legacyErr = strippedLegacy.error;
+            }
 
             if (!legacyErr && legacyData?.id) {
               persistedToDatabase = true;
@@ -1089,7 +1130,12 @@ async function executeCodOrderSubmission(
                 fbCampaignId: validated.fbCampaignId?.trim() || undefined,
                 fbAdsetId: validated.fbAdsetId?.trim() || undefined,
                 fbAdId: validated.fbAdId?.trim() || undefined,
-                fbclid: validated.fbclid?.trim() || undefined,
+                fbclid: telemetry.fbclid,
+                fbc: telemetry.fbc,
+                fbp: telemetry.fbp,
+                clientIp: telemetry.clientIp,
+                clientUserAgent: telemetry.clientUserAgent,
+                eventSourceUrl: telemetry.eventSourceUrl,
                 utmCampaign: validated.utmCampaign?.trim() || undefined,
                 attributionSource: validated.attributionSource?.trim() || "direct",
                 redexTrackingId: null,
@@ -1230,6 +1276,11 @@ async function executeCodOrderSubmission(
           fbAdsetId: validated.fbAdsetId?.trim() || undefined,
           fbAdId: validated.fbAdId?.trim() || undefined,
           fbclid: telemetry.fbclid,
+          fbc: telemetry.fbc,
+          fbp: telemetry.fbp,
+          clientIp: telemetry.clientIp,
+          clientUserAgent: telemetry.clientUserAgent,
+          eventSourceUrl: telemetry.eventSourceUrl,
           utmCampaign: validated.utmCampaign?.trim() || undefined,
           attributionSource: validated.attributionSource?.trim() || "direct",
           redexTrackingId: null,
@@ -1243,6 +1294,24 @@ async function executeCodOrderSubmission(
           metadata: {
             productName: validated.productName,
             packId: validated.packId,
+            attribution: {
+              fb_campaign_id: validated.fbCampaignId?.trim() || null,
+              fb_adset_id: validated.fbAdsetId?.trim() || null,
+              fb_ad_id: validated.fbAdId?.trim() || null,
+              fbclid: telemetry.fbclid ?? null,
+              utm_campaign: validated.utmCampaign?.trim() || null,
+              attribution_source: validated.attributionSource?.trim() || "direct",
+              ...(telemetry.fbc ? { fbc: telemetry.fbc } : {}),
+              ...(telemetry.fbp ? { fbp: telemetry.fbp } : {}),
+            },
+            metaTelemetry: {
+              fbc: telemetry.fbc ?? null,
+              fbp: telemetry.fbp ?? null,
+              fbclid: telemetry.fbclid ?? null,
+              clientIp: telemetry.clientIp ?? null,
+              clientUserAgent: telemetry.clientUserAgent ?? null,
+              eventSourceUrl: telemetry.eventSourceUrl ?? null,
+            },
             risk: riskAssessment,
           },
         });
@@ -1313,8 +1382,8 @@ async function executeCodOrderSubmission(
           subtotal: validated.productPrice,
           totalPayable: validated.totalPayable,
           fbclid: telemetry.fbclid,
-          fbp: telemetry.fbp,
           fbc: telemetry.fbc,
+          fbp: telemetry.fbp,
           clientIp: telemetry.clientIp,
           clientUserAgent: telemetry.clientUserAgent,
           eventSourceUrl: telemetry.eventSourceUrl,

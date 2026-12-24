@@ -317,6 +317,7 @@ export interface Database {
           fbp?: string | null;
           event_source_url?: string | null;
           fbclid?: string | null;
+          fbc?: string | null;
           import_source?: string | null;
           attribution_source?: string | null;
           risk_score: number;
@@ -369,6 +370,7 @@ export interface Database {
           fbp?: string | null;
           event_source_url?: string | null;
           fbclid?: string | null;
+          fbc?: string | null;
           import_source?: string | null;
           attribution_source?: string | null;
           risk_score?: number;
@@ -421,6 +423,7 @@ export interface Database {
           fbp?: string | null;
           event_source_url?: string | null;
           fbclid?: string | null;
+          fbc?: string | null;
           import_source?: string | null;
           attribution_source?: string | null;
           risk_score?: number;
