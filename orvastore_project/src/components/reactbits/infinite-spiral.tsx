@@ -102,6 +102,7 @@ export function InfiniteSpiral<TPayload = unknown>({
   const targetProgressRef = useRef(0);
   const autoSpeedRef = useRef(0);
   const hoveredRef = useRef(false);
+  const hoveredIndexRef = useRef<number | null>(null);
   const visibleRef = useRef(true);
   const draggingRef = useRef(false);
   const lastPointerYRef = useRef(0);
@@ -203,10 +204,12 @@ export function InfiniteSpiral<TPayload = unknown>({
         let offset = index - progressRef.current;
         offset = modulo(offset + half, count) - half;
 
+        const isHoveredCard = hoveredIndexRef.current === index;
         const edge = Math.min(Math.abs(offset) / Math.max(half, 1), 1);
-        const opacity = 1 - smoothstep(fadeStart, 1, edge);
+        const rawOpacity = 1 - smoothstep(fadeStart, 1, edge);
+        const opacity = isHoveredCard ? Math.max(rawOpacity, 0.96) : rawOpacity;
         const focus = 1 - Math.min(Math.abs(offset) / Math.max(turnSize * 0.65, 1), 1);
-        const scale = (1 + (centerScale - 1) * focus) * fit;
+        const scale = (1 + (centerScale - 1) * focus) * fit * (isHoveredCard ? 1.07 : 1);
         const angle = offset * (360 / turnSize) + rotation;
         const angleRadians = (angle * Math.PI) / 180;
         const x = Math.sin(angleRadians) * responsiveRadius;
@@ -214,13 +217,13 @@ export function InfiniteSpiral<TPayload = unknown>({
         const depthScale = clamp(perspective / Math.max(perspective - z, 1), 0.72, 1.45);
         const visualScale = scale * depthScale;
         const depth = (z / Math.max(responsiveRadius, 1) + 1) / 2;
-        const blur = edgeBlur * smoothstep(0.35, 1, edge);
+        const blur = isHoveredCard ? 0 : edgeBlur * smoothstep(0.35, 1, edge);
 
         card.style.transform = `translate(-50%, -50%) translate3d(${x}px, ${offset * verticalSpacing * fit}px, 0) rotateZ(${cardTilt}deg) scale(${visualScale})`;
         card.style.opacity = opacity.toFixed(3);
         card.style.filter = blur > 0.01 ? `blur(${blur.toFixed(2)}px)` : "none";
         card.style.zIndex = String(Math.round(depth * 100000) + index);
-        card.style.pointerEvents = opacity > 0.08 ? "auto" : "none";
+        card.style.pointerEvents = rawOpacity > 0.08 ? "auto" : "none";
       });
 
       frameId = requestAnimationFrame(render);
@@ -286,6 +289,7 @@ export function InfiniteSpiral<TPayload = unknown>({
       }}
       onMouseLeave={() => {
         hoveredRef.current = false;
+        hoveredIndexRef.current = null;
         onHoverItemChange?.(null);
       }}
       onPointerDown={(event) => {
@@ -351,6 +355,26 @@ export function InfiniteSpiral<TPayload = unknown>({
               }}
               className="infinite-spiral__item"
               style={{ width: cardWidth, height: cardHeight, borderRadius: cardRadius }}
+              onMouseMove={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect();
+                const x = event.clientX - rect.left;
+                const y = event.clientY - rect.top;
+                const deg = (Math.atan2(y - rect.height / 2, x - rect.width / 2) * 180) / Math.PI + 90;
+                event.currentTarget.style.setProperty("--spiral-px", `${x.toFixed(1)}px`);
+                event.currentTarget.style.setProperty("--spiral-py", `${y.toFixed(1)}px`);
+                event.currentTarget.style.setProperty("--spiral-angle", `${deg.toFixed(1)}deg`);
+              }}
+              onMouseEnter={(event) => {
+                hoveredIndexRef.current = index;
+                event.currentTarget.dataset.hovered = "true";
+                onHoverItemChange?.(item);
+              }}
+              onMouseLeave={(event) => {
+                if (hoveredIndexRef.current === index) {
+                  hoveredIndexRef.current = null;
+                }
+                delete event.currentTarget.dataset.hovered;
+              }}
             >
               {item.href && !onSelectItem ? (
                 <a
@@ -359,9 +383,14 @@ export function InfiniteSpiral<TPayload = unknown>({
                   target={item.target}
                   rel={item.target === "_blank" ? "noreferrer" : undefined}
                   aria-label={item.label}
-                  onMouseEnter={() => onHoverItemChange?.(item)}
-                  onFocus={() => onHoverItemChange?.(item)}
-                  onBlur={() => onHoverItemChange?.(null)}
+                  onFocus={() => {
+                    hoveredIndexRef.current = index;
+                    onHoverItemChange?.(item);
+                  }}
+                  onBlur={() => {
+                    if (hoveredIndexRef.current === index) hoveredIndexRef.current = null;
+                    onHoverItemChange?.(null);
+                  }}
                 >
                   {cardContent}
                 </a>
@@ -370,9 +399,14 @@ export function InfiniteSpiral<TPayload = unknown>({
                   type="button"
                   className="relative block h-full w-full cursor-pointer border-0 bg-transparent p-0"
                   aria-label={item.label}
-                  onMouseEnter={() => onHoverItemChange?.(item)}
-                  onFocus={() => onHoverItemChange?.(item)}
-                  onBlur={() => onHoverItemChange?.(null)}
+                  onFocus={() => {
+                    hoveredIndexRef.current = index;
+                    onHoverItemChange?.(item);
+                  }}
+                  onBlur={() => {
+                    if (hoveredIndexRef.current === index) hoveredIndexRef.current = null;
+                    onHoverItemChange?.(null);
+                  }}
                   onClick={(event) => {
                     if (dragMovedRef.current) return;
                     onSelectItem?.(item, event);
@@ -381,6 +415,8 @@ export function InfiniteSpiral<TPayload = unknown>({
                   {cardContent}
                 </button>
               )}
+              <span className="infinite-spiral__specular-pool" aria-hidden="true" />
+              <span className="infinite-spiral__specular-rim" aria-hidden="true" />
             </li>
           );
         })}

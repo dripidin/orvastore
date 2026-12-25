@@ -44,6 +44,7 @@ import type {
 } from "@/navigation/sidebar/sidebar-items";
 
 import { QuickOrderDialog } from "../quick-order-dialog";
+import { TemporalGatewaysButtonBg } from "./temporal-gateways-button-bg";
 
 interface NavMainProps {
   readonly items: readonly NavGroup[];
@@ -294,11 +295,17 @@ function NavItem({ item, isItemActive, isSubItemActive, isSubmenuOpen, chatUnrea
 function NavLinkItem({ item, isActive, showIconFallback, liveUnread = 0, spamCount = 0 }: NavLinkItemProps) {
   const href = item.id === "confirm-team" && liveUnread > 0 ? "/dashboard/confirm?chat=1" : item.url;
   const hasTrailingBadge = liveUnread > 0 || spamCount > 0 || Boolean(item.badge);
+  const isTemporalGateways = item.id === "gateways";
 
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
-        className={hasTrailingBadge ? "pe-14" : undefined}
+        className={cn(
+          hasTrailingBadge && "pe-14",
+          isTemporalGateways &&
+            "relative overflow-hidden border border-primary/25 [&>svg]:relative [&>svg]:z-10 [&>span]:relative [&>span]:z-10",
+          isTemporalGateways && isActive && "!bg-[#060e1a] !text-white shadow-sm",
+        )}
         render={
           <Link
             prefetch={false}
@@ -314,19 +321,20 @@ function NavLinkItem({ item, isActive, showIconFallback, liveUnread = 0, spamCou
         tooltip={item.title}
         isActive={isActive}
       >
+        {isTemporalGateways ? <TemporalGatewaysButtonBg isActive={isActive} /> : null}
         <NavLinkIcon item={item} showFallback={showIconFallback} />
-        <span>{item.title}</span>
+        <span className={cn(isTemporalGateways && "font-semibold")}>{item.title}</span>
       </SidebarMenuButton>
       {liveUnread > 0 ? (
-        <SidebarMenuBadge className="rounded-sm border border-destructive/40 bg-destructive font-bold text-[10px] text-white">
+        <SidebarMenuBadge className="z-10 rounded-sm border border-destructive/40 bg-destructive font-bold text-[10px] text-white">
           {liveUnread > 99 ? "99+" : liveUnread}
         </SidebarMenuBadge>
       ) : spamCount > 0 ? (
-        <SidebarMenuBadge className="rounded-sm border border-destructive/40 bg-destructive font-bold text-[10px] text-white">
+        <SidebarMenuBadge className="z-10 rounded-sm border border-destructive/40 bg-destructive font-bold text-[10px] text-white">
           {spamCount > 99 ? "99+" : spamCount}
         </SidebarMenuBadge>
       ) : (
-        <NavItemBadge badge={item.badge} />
+        <NavItemBadge badge={item.badge} onTemporalBg={isTemporalGateways && isActive} />
       )}
     </SidebarMenuItem>
   );
@@ -441,7 +449,7 @@ function NavCollapsibleItem({ item, isActive, defaultOpen, isSubItemActive }: Na
   );
 }
 
-function NavItemBadge({ badge }: { badge?: NavBadge }) {
+function NavItemBadge({ badge, onTemporalBg = false }: { badge?: NavBadge; onTemporalBg?: boolean }) {
   if (!badge) {
     return null;
   }
@@ -449,9 +457,11 @@ function NavItemBadge({ badge }: { badge?: NavBadge }) {
   return (
     <SidebarMenuBadge
       className={cn(
-        "rounded-sm border",
+        "z-10 rounded-sm border backdrop-blur-xs",
         badge === "new" &&
-          "border-success/25 bg-success/10 text-success-foreground dark:text-success peer-hover/menu-button:text-success-foreground peer-data-active/menu-button:text-success-foreground",
+          (onTemporalBg
+            ? "border-emerald-300/40 bg-emerald-500/25 text-white"
+            : "border-success/25 bg-success/10 text-success-foreground dark:text-success peer-hover/menu-button:text-success-foreground peer-data-active/menu-button:text-success-foreground"),
         badge === "soon" && "border-border text-muted-foreground",
       )}
     >

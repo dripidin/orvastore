@@ -14,6 +14,9 @@
 }
 
 .infinite-spiral__item {
+  --spiral-px: 50%;
+  --spiral-py: 50%;
+  --spiral-angle: 135deg;
   position: absolute;
   top: 50%;
   left: 50%;
@@ -31,11 +34,81 @@
   text-decoration: none;
   padding: 0;
   cursor: pointer;
+  transition:
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease;
 }
 
+.infinite-spiral__item[data-hovered="true"],
+.infinite-spiral__item:hover,
 .infinite-spiral__item:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  border-color: rgba(127, 178, 255, 0.85);
+  box-shadow:
+    0 0 0 1px rgba(127, 178, 255, 0.55),
+    0 0 22px rgba(47, 107, 255, 0.45),
+    0 18px 38px rgb(8 6 18 / 0.34);
+  outline: none;
+}
+
+.infinite-spiral__item:active {
+  box-shadow:
+    0 0 0 2px rgba(242, 245, 255, 0.85),
+    0 0 26px rgba(47, 107, 255, 0.65);
+}
+
+/* SpecularButton-matched sliding two-lobe rim & cursor entry pool */
+.infinite-spiral__specular-rim {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  padding: 2px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  background: conic-gradient(
+    from var(--spiral-angle, 135deg),
+    rgba(242, 245, 255, 0.98) 0deg,
+    rgba(127, 178, 255, 0.92) 28deg,
+    rgba(47, 107, 255, 0.28) 72deg,
+    rgba(82, 82, 82, 0.25) 140deg,
+    rgba(127, 178, 255, 0.72) 190deg,
+    rgba(82, 82, 82, 0.25) 265deg,
+    rgba(242, 245, 255, 0.98) 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.infinite-spiral__specular-pool {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  background: radial-gradient(
+    circle 72px at var(--spiral-px, 50%) var(--spiral-py, 50%),
+    rgba(242, 245, 255, 0.28),
+    rgba(127, 178, 255, 0.14) 45%,
+    transparent 76%
+  );
+}
+
+.infinite-spiral__item[data-hovered="true"] .infinite-spiral__specular-rim,
+.infinite-spiral__item[data-hovered="true"] .infinite-spiral__specular-pool,
+.infinite-spiral__item:hover .infinite-spiral__specular-rim,
+.infinite-spiral__item:hover .infinite-spiral__specular-pool,
+.infinite-spiral__item:focus-visible .infinite-spiral__specular-rim,
+.infinite-spiral__item:focus-visible .infinite-spiral__specular-pool {
+  opacity: 1;
 }
 
 .infinite-spiral__image {
@@ -64,7 +137,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .infinite-spiral__item {
+  .infinite-spiral__item,
+  .infinite-spiral__specular-rim,
+  .infinite-spiral__specular-pool {
     transition: none;
   }
 }

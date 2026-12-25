@@ -70,7 +70,8 @@ function testIntegrationWiring() {
     drawer.includes("المزيد من تفاصيل الطلبية"),
     "OrderDetailsDrawer must include المزيد من تفاصيل الطلبية button",
   );
-  assert.ok(spiral.includes('opacity > 0.08 ? "auto" : "none"'), "Back & front visible cards must stay clickable");
+  assert.ok(spiral.includes('rawOpacity > 0.08 ? "auto" : "none"'), "Back & front visible cards must stay clickable");
+  assert.ok(spiral.includes("infinite-spiral__specular-rim"), "Spiral cards must include specular rim highlight");
 }
 
 testMapOrvaOrderToOrderRow();
