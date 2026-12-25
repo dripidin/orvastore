@@ -211,6 +211,10 @@ export function AiGatewayPanel({
                 <Input
                   id="gemini-tab-api-key"
                   type={showGeminiKey ? "text" : "password"}
+                  autoComplete="new-password"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-form-type="other"
                   value={apiKey}
                   onChange={(e) => onApiKeyChange(e.target.value)}
                   placeholder={isConfigured ? `${apiKeyMask ?? "••••••••"} (محفوظ)` : "ألصق مفتاح Gemini API"}

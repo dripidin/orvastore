@@ -59,100 +59,112 @@ export async function GET(request: NextRequest) {
           ? "Legacy DB"
           : "Not Configured";
 
-  return NextResponse.json({
-    success: true,
-    settings: {
-      metaPixel: {
-        ...settings.metaPixel,
-        capiToken: "",
-        isConfigured: isMetaConfigured,
-        hasCapiToken: hasMetaCapi,
-        capiTokenMask: settings.metaPixel.capiTokenMask || metaConfig.capiTokenMask,
-        apiVersion: settings.metaPixel.apiVersion || metaConfig.apiVersion,
-        usdToDzdRate: settings.metaPixel.usdToDzdRate || metaConfig.usdToDzdRate,
-        tokenSource: metaTokenSource,
-        tokenDecryptionHealth: metaConfig.tokenDecryptionStatus,
-        tokenDecryptionError: metaConfig.tokenDecryptionError,
-        encryptionKeyConfigured: metaConfig.encryptionKeyConfigured,
-        encryptionKeyStatus: metaConfig.encryptionKeyStatus,
-        status: isMetaConfigured ? (settings.metaPixel.enabled ? "operational" : "not_connected") : "not_configured",
-        updatedAt: settings.updatedAt || null,
-      },
-      tiktokPixel: {
-        ...settings.tiktokPixel,
-        eventsApiToken: "",
-        isConfigured: isTikTokPixelConfigured,
-        status: isTikTokPixelConfigured
-          ? settings.tiktokPixel.enabled
-            ? "operational"
-            : "not_connected"
-          : "not_configured",
-        updatedAt: settings.updatedAt || null,
-      },
-      telegram: {
-        ...settings.telegram,
-        botToken: "",
-        isConfigured: isTgConfigured,
-        tokenSource: rawSettings.telegram.botToken ? "Server Config / BotFather" : "Not Configured",
-        status: isTgConfigured ? (settings.telegram.enabled ? "operational" : "not_connected") : "not_configured",
-        updatedAt: settings.updatedAt || null,
-      },
-      couriers: settings.couriers,
-      store: settings.store,
-      media: settings.media,
-      redex: {
-        enabled: redex.enabled,
-        baseUrl: redex.baseUrl,
-        isConfigured: isRedexConfigured,
-        hasApiToken: isRedexConfigured,
-        apiTokenMask: maskSecret(redex.apiToken),
-        tokenSource: isRedexConfigured ? "Server Encrypted / Env" : "Not Configured",
-        status: isRedexConfigured
-          ? redex.enabled
-            ? "operational"
-            : "not_connected"
-          : redex.enabled
-            ? "reachable"
+  return NextResponse.json(
+    {
+      success: true,
+      settings: {
+        metaPixel: {
+          ...settings.metaPixel,
+          capiToken: "",
+          isConfigured: isMetaConfigured,
+          hasCapiToken: hasMetaCapi,
+          capiTokenMask: settings.metaPixel.capiTokenMask || metaConfig.capiTokenMask,
+          apiVersion: settings.metaPixel.apiVersion || metaConfig.apiVersion,
+          usdToDzdRate: settings.metaPixel.usdToDzdRate || metaConfig.usdToDzdRate,
+          tokenSource: metaTokenSource,
+          tokenDecryptionHealth: metaConfig.tokenDecryptionStatus,
+          tokenDecryptionError: metaConfig.tokenDecryptionError,
+          encryptionKeyConfigured: metaConfig.encryptionKeyConfigured,
+          encryptionKeyStatus: metaConfig.encryptionKeyStatus,
+          status: isMetaConfigured ? (settings.metaPixel.enabled ? "operational" : "not_connected") : "not_configured",
+          updatedAt: settings.updatedAt || null,
+        },
+        tiktokPixel: {
+          ...settings.tiktokPixel,
+          eventsApiToken: "",
+          isConfigured: isTikTokPixelConfigured,
+          status: isTikTokPixelConfigured
+            ? settings.tiktokPixel.enabled
+              ? "operational"
+              : "not_connected"
             : "not_configured",
-        updatedAt: redex.updatedAt,
+          updatedAt: settings.updatedAt || null,
+        },
+        telegram: {
+          ...settings.telegram,
+          botToken: "",
+          isConfigured: isTgConfigured,
+          tokenSource: rawSettings.telegram.botToken ? "Server Config / BotFather" : "Not Configured",
+          status: isTgConfigured ? (settings.telegram.enabled ? "operational" : "not_connected") : "not_configured",
+          updatedAt: settings.updatedAt || null,
+        },
+        couriers: settings.couriers,
+        store: settings.store,
+        media: settings.media,
+        redex: {
+          enabled: redex.enabled,
+          baseUrl: redex.baseUrl,
+          isConfigured: isRedexConfigured,
+          hasApiToken: isRedexConfigured,
+          apiTokenMask: maskSecret(redex.apiToken),
+          tokenSource: isRedexConfigured ? "Server Encrypted / Env" : "Not Configured",
+          status: isRedexConfigured
+            ? redex.enabled
+              ? "operational"
+              : "not_connected"
+            : redex.enabled
+              ? "reachable"
+              : "not_configured",
+          updatedAt: redex.updatedAt,
+        },
+        ecotrack: {
+          enabled: true,
+          baseUrl: "https://api.ecotrack.dz",
+          isConfigured: false,
+          tokenSource: "Not Configured",
+          status: "not_configured",
+          updatedAt: null,
+        },
+        geminiAi: {
+          ...settings.geminiAi,
+          apiKey: "",
+          isConfigured: isGeminiConfigured,
+          tokenSource: isGeminiConfigured ? "Server Config / Google Gemini API" : "Not Configured",
+          status: isGeminiConfigured ? (settings.geminiAi.enabled ? "operational" : "not_connected") : "not_configured",
+          updatedAt: settings.updatedAt || null,
+        },
+        vercelAnalytics: {
+          enabled: vercelRuntime.enabled,
+          projectId: vercelRuntime.project.projectId,
+          teamId: vercelRuntime.project.teamId,
+          projectName: vercelRuntime.project.projectName,
+          teamSlug: vercelRuntime.project.teamSlug,
+          dashboardUrl: vercelRuntime.dashboardUrl,
+          isConfigured: isVercelTokenConfigured,
+          hasToken: isVercelTokenConfigured,
+          tokenMask: settings.vercelAnalytics.tokenMask,
+          tokenSource: vercelRuntime.tokenSource,
+          status: isVercelTokenConfigured
+            ? vercelRuntime.enabled
+              ? "operational"
+              : "not_connected"
+            : "not_configured",
+          updatedAt: settings.updatedAt || null,
+        },
+        whatsapp: settings.whatsapp,
+        upsell: settings.upsell,
+        profitability: settings.profitability,
+        appsExtensions: settings.appsExtensions,
+        imageStudio: settings.imageStudio,
       },
-      ecotrack: {
-        enabled: true,
-        baseUrl: "https://api.ecotrack.dz",
-        isConfigured: false,
-        tokenSource: "Not Configured",
-        status: "not_configured",
-        updatedAt: null,
-      },
-      geminiAi: {
-        ...settings.geminiAi,
-        apiKey: "",
-        isConfigured: isGeminiConfigured,
-        tokenSource: isGeminiConfigured ? "Server Config / Google Gemini API" : "Not Configured",
-        status: isGeminiConfigured ? (settings.geminiAi.enabled ? "operational" : "not_connected") : "not_configured",
-        updatedAt: settings.updatedAt || null,
-      },
-      vercelAnalytics: {
-        enabled: vercelRuntime.enabled,
-        projectId: vercelRuntime.project.projectId,
-        teamId: vercelRuntime.project.teamId,
-        projectName: vercelRuntime.project.projectName,
-        teamSlug: vercelRuntime.project.teamSlug,
-        dashboardUrl: vercelRuntime.dashboardUrl,
-        isConfigured: isVercelTokenConfigured,
-        hasToken: isVercelTokenConfigured,
-        tokenMask: settings.vercelAnalytics.tokenMask,
-        tokenSource: vercelRuntime.tokenSource,
-        status: isVercelTokenConfigured ? (vercelRuntime.enabled ? "operational" : "not_connected") : "not_configured",
-        updatedAt: settings.updatedAt || null,
-      },
-      whatsapp: settings.whatsapp,
-      upsell: settings.upsell,
-      profitability: settings.profitability,
-      appsExtensions: settings.appsExtensions,
-      imageStudio: settings.imageStudio,
     },
-  });
+    {
+      headers: {
+        "Cache-Control": "no-store, no-cache, must-revalidate",
+        Pragma: "no-cache",
+      },
+    },
+  );
 }
 
 export async function POST(request: NextRequest) {

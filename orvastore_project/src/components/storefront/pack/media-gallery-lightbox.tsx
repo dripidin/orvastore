@@ -135,7 +135,7 @@ export function MediaGalleryLightbox({
   extraImages = [],
   packName,
   enableLightbox = true,
-  aspectRatio = "4/3",
+  aspectRatio = "portrait",
   studioBackground = "default",
   dotsEnabled = false,
   dotStyle = "dots",
@@ -307,8 +307,8 @@ export function MediaGalleryLightbox({
           ref={scrollerRef}
           dir="rtl"
           className={cn(
-            "flex select-none snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-            hasMultiple ? "gap-3 px-4 sm:px-0 sm:pe-6" : "px-0",
+            "flex touch-pan-x snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+            hasMultiple ? "gap-3 px-4 sm:px-0" : "px-0",
           )}
           style={{ WebkitOverflowScrolling: "touch" }}
         >
@@ -331,13 +331,13 @@ export function MediaGalleryLightbox({
                 setLightboxOpen(true);
               }}
               className={cn(
-                "relative block shrink-0 snap-start overflow-hidden border bg-white p-0 shadow-xs transition-shadow focus-visible:outline-2 focus-visible:outline-amber-500",
+                "relative block shrink-0 snap-start overflow-hidden border bg-white p-0 shadow-xs outline -outline-offset-1 outline-black/10 transition-shadow focus-visible:outline-2 focus-visible:outline-amber-500",
                 stageAspectClass,
-                hasMultiple ? "flex-[0_0_88%] sm:flex-[0_0_86%]" : "flex-[0_0_100%]",
+                hasMultiple ? "flex-[0_0_86%] sm:flex-[0_0_88%]" : "flex-[0_0_100%]",
                 monochrome
                   ? "rounded-[20px] border-neutral-200"
                   : pureWhite
-                    ? "rounded-[20px] border-slate-200/80 ring-1 ring-slate-100 sm:rounded-3xl"
+                    ? "rounded-[20px] border-slate-200/90 sm:rounded-3xl"
                     : "rounded-[20px] border-slate-200 sm:rounded-3xl",
                 enableLightbox && "cursor-zoom-in",
               )}
@@ -350,10 +350,10 @@ export function MediaGalleryLightbox({
                 fetchPriority={index === 0 ? "high" : undefined}
                 loading={index > 1 ? "lazy" : undefined}
                 quality={82}
-                sizes="(max-width: 768px) 88vw, 520px"
+                sizes="(max-width: 768px) 86vw, 520px"
                 unoptimized={shouldUseUnoptimizedImage(slide.src)}
                 draggable={false}
-                className={cn("p-2 sm:p-3", monochrome ? "object-cover p-0 sm:p-0" : "object-contain")}
+                className="object-cover"
               />
             </button>
           ))}
@@ -426,11 +426,11 @@ export function MediaGalleryLightbox({
                 aria-label={`${index + 1}/${slides.length}`}
                 onClick={() => scrollToIndex(index)}
                 className={cn(
-                  "relative size-14 shrink-0 cursor-pointer overflow-hidden rounded-xl border bg-white transition-all sm:size-16",
+                  "relative aspect-4/5 w-12 shrink-0 cursor-pointer overflow-hidden rounded-xl border bg-white p-0 transition-all sm:w-14",
                   isActive
                     ? monochrome
                       ? "border-neutral-900 ring-2 ring-neutral-900/25"
-                      : "border-amber-500 bg-amber-50/40 ring-1 ring-amber-500/35"
+                      : "border-amber-500 ring-1 ring-amber-500/40"
                     : "border-slate-200 opacity-75 hover:opacity-100",
                 )}
               >
@@ -438,9 +438,9 @@ export function MediaGalleryLightbox({
                   src={slide.src}
                   alt=""
                   fill
-                  sizes="64px"
+                  sizes="56px"
                   unoptimized={shouldUseUnoptimizedImage(slide.src)}
-                  className={cn("p-1", monochrome ? "object-cover p-0" : "object-contain")}
+                  className="object-cover"
                 />
               </button>
             );

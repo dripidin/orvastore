@@ -423,7 +423,7 @@ export function DynamicPackLayout({
         extraImages={extraImages}
         packName={pack.nameAr}
         enableLightbox={spreeTheme?.enableGalleryLightbox ?? true}
-        aspectRatio={isSpreeVisual ? "square" : "4/3"}
+        aspectRatio="portrait"
         studioBackground={studioBg}
         dotsEnabled={dotsEnabled}
         dotStyle={dotStyle}

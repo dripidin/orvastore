@@ -85,6 +85,7 @@ export interface AdminSettingsPayload {
     usdToDzdRate?: number;
     enabled?: boolean;
     capiEnabled?: boolean;
+    orderDeliveredEnabled?: boolean;
     scope?: "all" | "selected";
     pages?: string[];
     metaAppId?: string;
@@ -178,6 +179,7 @@ export interface AdminSettingsRecord {
     testEventCode: string;
     enabled: boolean;
     capiEnabled: boolean;
+    orderDeliveredEnabled?: boolean;
     scope: "all" | "selected";
     pages: string[];
     sha256DeduplicationActive: boolean;
@@ -273,6 +275,7 @@ export const fallbackSettingsStore: AdminSettingsRecord = {
     testEventCode: process.env.META_TEST_EVENT_CODE || "",
     enabled: true,
     capiEnabled: true,
+    orderDeliveredEnabled: true,
     scope: "all",
     pages: ["/checkout", "/pack1", "/pack2", "/pack3"],
     sha256DeduplicationActive: true,

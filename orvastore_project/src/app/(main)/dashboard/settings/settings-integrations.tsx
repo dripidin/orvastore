@@ -74,6 +74,13 @@ const STORE_LANGUAGE_OPTIONS = [
   { value: "en", label: "English" },
 ];
 
+/** Rejects empty strings and browser-autofilled / masked bullet placeholders from triggering dirty state or overwrites. */
+function hasFreshSecretInput(value: string): boolean {
+  const clean = value.trim();
+  if (!clean) return false;
+  return !clean.includes("•••") && !clean.includes("***") && !/^[•*]+$/.test(clean);
+}
+
 const STORE_LANGUAGE_MODE_OPTIONS = [
   { value: "fixed", label: "الإبقاء على لغة المتجر" },
   { value: "device", label: "حسب لغة جهاز الزبون" },
@@ -818,16 +825,22 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
         enabled: tgEnabled,
         chatId: tgChatId.trim(),
       };
-      if (tgBotToken.trim()) {
+      if (hasFreshSecretInput(tgBotToken)) {
         payload.botToken = tgBotToken.trim();
       }
 
-      await callSettingsApi({ action: "save", telegram: payload });
+      const saveRes = await callSettingsApi({ action: "save", telegram: payload });
+      if (saveRes?.success === false) {
+        throw new Error(saveRes.message || "تعذر حفظ إعدادات تيليجرام.");
+      }
+      if (saveRes?.settings) {
+        applyServerSettings(saveRes.settings as PublicSettingsPayload);
+      }
       setTgBotToken("");
       setTgVerifiedReadyToSave(false);
       setTgFeedback({
         type: "success",
-        message: "تم حفظ وتثبيت إعدادات بوت تيليجرام ORVA Store ومعرّف القناة بنجاح.",
+        message: "تم حفظ إعدادات تيليجرام بنجاح.",
       });
       await fetchSettings();
     } catch (err: unknown) {
@@ -993,13 +1006,13 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
         scope: metaScope,
         pages: metaScope === "all" ? STOREFRONT_PAGE_OPTIONS.map((p) => p.path) : metaPages,
       };
-      if (metaCapiToken.trim()) {
+      if (hasFreshSecretInput(metaCapiToken)) {
         payload.capiToken = metaCapiToken.trim();
       }
-      if (metaAppSecret.trim()) {
+      if (hasFreshSecretInput(metaAppSecret)) {
         payload.metaAppSecret = metaAppSecret.trim();
       }
-      if (metaAdsToken.trim()) {
+      if (hasFreshSecretInput(metaAdsToken)) {
         payload.metaAdsAccessToken = metaAdsToken.trim();
       }
 
@@ -1007,13 +1020,16 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
       if (saveRes?.success === false) {
         throw new Error(saveRes.message || "تعذر حفظ إعدادات Meta Pixel.");
       }
+      if (saveRes?.settings) {
+        applyServerSettings(saveRes.settings as PublicSettingsPayload);
+      }
       setMetaCapiToken("");
       setMetaAppSecret("");
       setMetaAdsToken("");
       setMetaVerifiedReadyToSave(false);
       setMetaFeedback({
         type: "success",
-        message: "تم حفظ وتثبيت إعدادات Meta Pixel & CAPI لمتجر ORVA Store بنجاح.",
+        message: "تم حفظ إعدادات Meta Pixel & CAPI بنجاح.",
       });
       await fetchSettings();
     } catch (err: unknown) {
@@ -1257,16 +1273,22 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
         throw new Error("اختر صفحة واحدة على الأقل عند تفعيل النطاق المحدّد.");
       }
 
-      await callSettingsApi({
+      const savedTtRes = await callSettingsApi({
         action: "save",
         tiktokPixel: {
           enabled: ttPixelEnabled,
           pixelId: cleanId,
-          ...(ttEventsApiToken.trim() ? { eventsApiToken: ttEventsApiToken.trim() } : {}),
+          ...(hasFreshSecretInput(ttEventsApiToken) ? { eventsApiToken: ttEventsApiToken.trim() } : {}),
           scope: ttPixelScope,
           pages: ttPixelScope === "all" ? STOREFRONT_PAGE_OPTIONS.map((p) => p.path) : ttPixelPages,
         },
       });
+      if (savedTtRes?.success === false) {
+        throw new Error(savedTtRes.message || "تعذر حفظ إعدادات TikTok Pixel.");
+      }
+      if (savedTtRes?.settings) {
+        applyServerSettings(savedTtRes.settings as PublicSettingsPayload);
+      }
       setTtEventsApiToken("");
       setTtPixelFeedback({
         type: "success",
@@ -1336,14 +1358,20 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
         projectNumber: geminiProjectNumber.trim() || "347934146406",
         model: nextModel,
       };
-      if (geminiApiKey.trim()) {
+      if (hasFreshSecretInput(geminiApiKey)) {
         payload.apiKey = geminiApiKey.trim();
       }
 
-      await callSettingsApi({
+      const savedGeminiRes = await callSettingsApi({
         action: "save",
         geminiAi: payload,
       });
+      if (savedGeminiRes?.success === false) {
+        throw new Error(savedGeminiRes.message || "تعذر حفظ إعدادات Orva Agent AI.");
+      }
+      if (savedGeminiRes?.settings) {
+        applyServerSettings(savedGeminiRes.settings as PublicSettingsPayload);
+      }
       setGeminiApiKey("");
       setGeminiFeedback({
         type: "success",
@@ -1625,24 +1653,31 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
       onConnectAdsOAuth={handleConnectMetaAdsOAuth}
       onDisconnectAds={handleDisconnectMetaAds}
       adsOAuthBusy={adsOAuthBusy}
-      isDirty={Boolean(
+      connectionDirty={Boolean(
         serverSettings?.metaPixel &&
-          (metaEnabled !== Boolean(serverSettings.metaPixel.enabled) ||
-            metaCapiEnabled !== (serverSettings.metaPixel.capiEnabled !== false) ||
-            metaOrderDeliveredEnabled !== (serverSettings.metaPixel.orderDeliveredEnabled !== false) ||
-            metaPixelId !== (serverSettings.metaPixel.pixelId || "") ||
-            metaAppId !== (serverSettings.metaPixel.metaAppId ?? "") ||
-            metaAdAccountId !== (serverSettings.metaPixel.metaAdAccountId ?? "") ||
-            metaTestEventCode !== (serverSettings.metaPixel.testEventCode ?? "") ||
-            metaUsdToDzdRate !==
-              String(
+          (metaPixelId.trim() !== (serverSettings.metaPixel.pixelId || "").trim() ||
+            metaTestEventCode.trim() !== (serverSettings.metaPixel.testEventCode ?? "").trim() ||
+            Number(metaUsdToDzdRate) !==
+              Number(
                 serverSettings.metaPixel.usdToDzdRate && serverSettings.metaPixel.usdToDzdRate > 0
                   ? serverSettings.metaPixel.usdToDzdRate
                   : 245,
               ) ||
-            Boolean(metaCapiToken.trim()) ||
-            Boolean(metaAppSecret.trim()) ||
-            Boolean(metaAdsToken.trim())),
+            hasFreshSecretInput(metaCapiToken)),
+      )}
+      trackingDirty={Boolean(
+        serverSettings?.metaPixel &&
+          (metaEnabled !== Boolean(serverSettings.metaPixel.enabled) ||
+            metaCapiEnabled !== (serverSettings.metaPixel.capiEnabled !== false) ||
+            metaOrderDeliveredEnabled !== (serverSettings.metaPixel.orderDeliveredEnabled !== false) ||
+            metaScope !== (serverSettings.metaPixel.scope === "selected" ? "selected" : "all")),
+      )}
+      adsDirty={Boolean(
+        serverSettings?.metaPixel &&
+          (metaAppId.trim() !== (serverSettings.metaPixel.metaAppId ?? "").trim() ||
+            metaAdAccountId.trim() !== (serverSettings.metaPixel.metaAdAccountId ?? "").trim() ||
+            hasFreshSecretInput(metaAppSecret) ||
+            hasFreshSecretInput(metaAdsToken)),
       )}
     />
   );
@@ -1674,8 +1709,8 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
       isDirty={Boolean(
         serverSettings?.tiktokPixel &&
           (ttPixelEnabled !== (serverSettings.tiktokPixel.enabled !== false) ||
-            ttPixelId !== (serverSettings.tiktokPixel.pixelId || "") ||
-            Boolean(ttEventsApiToken.trim())),
+            ttPixelId.trim() !== (serverSettings.tiktokPixel.pixelId || "").trim() ||
+            hasFreshSecretInput(ttEventsApiToken)),
       )}
     />
   );
@@ -1705,8 +1740,8 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
       isDirty={Boolean(
         serverSettings?.telegram &&
           (tgEnabled !== Boolean(serverSettings.telegram.enabled) ||
-            tgChatId !== (serverSettings.telegram.chatId || "") ||
-            Boolean(tgBotToken.trim())),
+            tgChatId.trim() !== (serverSettings.telegram.chatId || "").trim() ||
+            hasFreshSecretInput(tgBotToken)),
       )}
     />
   );
@@ -1951,11 +1986,11 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
       isDirty={Boolean(
         serverSettings?.geminiAi &&
           (geminiEnabled !== Boolean(serverSettings.geminiAi.enabled) ||
-            geminiName !== (serverSettings.geminiAi.name || "Orva Agent AI") ||
-            geminiProjectName !== (serverSettings.geminiAi.projectName || "projects/347934146406") ||
-            geminiProjectNumber !== (serverSettings.geminiAi.projectNumber || "347934146406") ||
-            geminiModel !== (serverSettings.geminiAi.model || "auto") ||
-            Boolean(geminiApiKey.trim())),
+            geminiName.trim() !== (serverSettings.geminiAi.name || "Orva Agent AI").trim() ||
+            geminiProjectName.trim() !== (serverSettings.geminiAi.projectName || "projects/347934146406").trim() ||
+            geminiProjectNumber.trim() !== (serverSettings.geminiAi.projectNumber || "347934146406").trim() ||
+            geminiModel.trim() !== (serverSettings.geminiAi.model || "auto").trim() ||
+            hasFreshSecretInput(geminiApiKey)),
       )}
     />
   );
@@ -1998,9 +2033,7 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
     return (
       <div className="space-y-3 sm:space-y-4" dir="rtl">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/80 px-3 py-2 backdrop-blur-md">
-          <div className="hidden text-muted-foreground text-xs md:block">
-            مساحة موحّدة لكل بوابات الربط الخارجية — WhatsApp، Telegram، Meta، TikTok، شركات التوصيل، والذكاء الاصطناعي.
-          </div>
+          <div className="hidden text-muted-foreground text-xs md:block">بوابات الربط المستقلة.</div>
           <div className="flex w-full items-center justify-between gap-2 md:w-auto md:justify-end">
             <Button
               type="button"

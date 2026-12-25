@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 
 import { SettingsIntegrations } from "../settings/settings-integrations";
+import { GatewaysThreadsShell } from "./_components/gateways-threads-shell";
 
 export const metadata: Metadata = {
   title: "البوبات الزمنية | متجر أورفا ORVA Store",
@@ -11,17 +12,18 @@ export const metadata: Metadata = {
 
 export default function GatewaysPage() {
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-3 sm:gap-5 sm:px-6" dir="rtl">
-      <header className="space-y-0.5">
-        <h1 className="font-semibold text-xl tracking-tight sm:text-2xl">البوبات الزمنية</h1>
-        <p className="hidden text-muted-foreground text-xs sm:block sm:text-sm">
-          كل بوابة في مساحتها المستقلة — اختر البوابة التي تريد ضبطها دون تداخل مع باقي الإعدادات.
-        </p>
-      </header>
+    <div className="relative" dir="rtl">
+      <GatewaysThreadsShell />
+      <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-3 px-3 sm:gap-4 sm:px-6">
+        <header className="space-y-0.5">
+          <h1 className="font-semibold text-xl tracking-tight sm:text-2xl">البوبات الزمنية</h1>
+          <p className="hidden text-muted-foreground text-xs sm:block">اختر بوابة لضبطها بشكل مستقل.</p>
+        </header>
 
-      <Suspense fallback={<div className="py-6 text-muted-foreground text-sm">جارٍ تحميل البوابات...</div>}>
-        <SettingsIntegrations mode="gateways" />
-      </Suspense>
+        <Suspense fallback={<div className="py-6 text-muted-foreground text-sm">جارٍ تحميل البوابات...</div>}>
+          <SettingsIntegrations mode="gateways" />
+        </Suspense>
+      </div>
     </div>
   );
 }

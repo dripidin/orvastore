@@ -410,14 +410,11 @@ export function CampaignProfitabilitySection({
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0">
           <ReuiBadge variant="primary-light" size="lg" className="gap-1.5">
             <BarChart3 className="size-3" />
-            <span>ربحية الحملات (Meta Ads &amp; COD)</span>
+            <span>{TIME_RANGE_LABELS[activeTimeRange]}</span>
           </ReuiBadge>
-          <p className="text-muted-foreground text-xs leading-relaxed">
-            مطابقة زمنية كاملة ({TIME_RANGE_LABELS[activeTimeRange]}) بين صرف Meta والطلبيات وتكاليف التوصيل والمرتجعات.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -427,8 +424,8 @@ export function CampaignProfitabilitySection({
               if (val) handleTimeRangeChange(val);
             }}
           >
-            <SelectTrigger className="h-8 w-full text-xs sm:w-40">
-              <SelectValue placeholder="الفترة الزمنية" />
+            <SelectTrigger className="h-8 w-full text-xs sm:w-36">
+              <SelectValue placeholder="الفترة" />
             </SelectTrigger>
             <SelectContent>
               {Object.entries(TIME_RANGE_LABELS).map(([val, label]) => (
@@ -448,39 +445,33 @@ export function CampaignProfitabilitySection({
             className="h-8 gap-1.5 text-xs"
           >
             <RefreshCw className={`size-3.5 ${isSyncingMeta ? "animate-spin" : ""}`} />
-            <span>تحديث Meta Ads</span>
+            <span>تحديث</span>
           </Button>
 
           <Button
             type="button"
-            variant="secondary"
+            variant="ghost"
             size="sm"
             onClick={() => setAdvisorOpen(true)}
             className="h-8 gap-1.5 text-xs"
           >
             <Bot className="size-3.5" />
-            <span>المستشار الإعلاني</span>
+            <span>المستشار</span>
           </Button>
         </div>
       </div>
 
       {/* Missing Purchase Cost Warning */}
       {totals.missingCogsCount > 0 && (
-        <Alert className="border-amber-500/40 bg-amber-500/10 text-right">
+        <Alert className="border-amber-500/40 bg-amber-500/10 py-2.5 text-right">
           <AlertTriangle className="size-4 text-amber-600" />
-          <AlertTitle className="text-xs font-bold text-amber-800 dark:text-amber-300">
-            تنبيه: توجد {totals.missingCogsCount} طلبية بدون تكلفة شراء للمنتج (purchaseCost = 0)
-          </AlertTitle>
-          <AlertDescription className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800/90 dark:text-amber-200/80">
-            <span>
-              الربح الظاهر لتلك الطلبيات لا يخصم رأس مال السلعة بعد. أدخل تكلفة الشراء في صفحة المنتجات أو ضع COGS
-              افتراضي أدناه.
-            </span>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-amber-800 text-xs dark:text-amber-200/90">
+            <span>{totals.missingCogsCount} طلبية بدون تكلفة شراء.</span>
             <Link
               href="/dashboard/products"
               className={`${buttonVariants({ size: "xs", variant: "outline" })} gap-1 border-amber-500/40`}
             >
-              <span>تعديل تكلفة المنتجات</span>
+              <span>تحديث التكلفة</span>
               <ExternalLink className="size-3" />
             </Link>
           </AlertDescription>
@@ -489,17 +480,28 @@ export function CampaignProfitabilitySection({
 
       {/* Meta Ads Marketing API Credential Status */}
       {diag && !metaAds?.liveApiConnected && (
-        <Alert className="border-border bg-muted/40 text-right">
+        <Alert className="border-border bg-muted/40 py-2.5 text-right">
           <Coins className="size-4 text-muted-foreground" />
-          <AlertTitle className="text-xs font-semibold">
+          <AlertTitle className="font-semibold text-xs">
             {diag.tokenConfigStatus === "permission_denied"
-              ? "تعذر قراءة صرف Meta Ads API (صلاحية ads_read)"
-              : "بيانات الصرف الحية من Meta Marketing API غير متصلة"}
+              ? "صلاحية ads_read مفقودة"
+              : metaAds?.adAccountId
+                ? `الحساب مربوط (${metaAds.adAccountId}) — ينتظر رمز ads_read`
+                : "Meta Ads غير متصل"}
           </AlertTitle>
-          <AlertDescription className="text-xs text-muted-foreground">
-            {diag.missingEnvVars.length > 0
-              ? `أضف المتغيرات التالية في إعدادات الخادم لتفعيل السحب التلقائي بعملة الحساب (${adCurrency}): ${diag.missingEnvVars.join(" • ")}. يمكنك إدخال صرف كل حملة يدوياً في الجدول أدناه.`
-              : metaAds?.liveFetchError || "تحقق من صلاحية الرمز (ads_read) ومعرّف الحساب الإعلاني."}
+          <AlertDescription className="mt-1 flex flex-wrap items-center justify-between gap-2 text-muted-foreground text-xs">
+            <span>
+              {diag.missingEnvVars.length > 0
+                ? "فعّل OAuth أو أضف رمز ads_read لقراءة الصرف الحقيقي. يمكنك أيضاً التعديل اليدوي لكل صف."
+                : metaAds?.liveFetchError || "تحقق من صلاحية الرمز (ads_read) ومعرّف الحساب."}
+            </span>
+            <Link
+              href="/dashboard/gateways?gw=meta"
+              className={`${buttonVariants({ size: "xs", variant: "outline" })} shrink-0 gap-1`}
+            >
+              <span>ربط ads_read</span>
+              <ExternalLink className="size-3" />
+            </Link>
           </AlertDescription>
         </Alert>
       )}
@@ -700,9 +702,11 @@ export function CampaignProfitabilitySection({
                                 setEditingSpendValue(String(row.adSpendDzd));
                               }}
                               className="cursor-pointer text-right font-mono text-xs tabular-nums underline decoration-dotted underline-offset-4 hover:text-primary"
-                              title="انقر لتعديل الصرف يدوياً وحفظه"
+                              title="انقر لإدخال الصرف يدوياً"
                             >
-                              {formatDzd(row.adSpendDzd)}
+                              {row.adSpendSource === "unlinked" && row.adSpendDzd === 0
+                                ? "—"
+                                : formatDzd(row.adSpendDzd)}
                             </button>
                           )}
                         </TableCell>

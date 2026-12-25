@@ -722,9 +722,10 @@ const MemoSectionView = React.memo(function SectionView({
               <div
                 dir="rtl"
                 className={cn(
-                  "flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+                  "flex touch-pan-x snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
                   hasMultiple ? "gap-3 px-2" : "px-0",
                 )}
+                style={{ WebkitOverflowScrolling: "touch" }}
               >
                 {slides.map((slide, idx) => {
                   const isCurrent = idx === safeGalleryIndex;
@@ -737,29 +738,23 @@ const MemoSectionView = React.memo(function SectionView({
                         setGalleryIndex(idx);
                       }}
                       className={cn(
-                        "relative flex shrink-0 snap-start items-center justify-center overflow-hidden border transition-shadow",
-                        hasMultiple ? "flex-[0_0_88%]" : "flex-[0_0_100%]",
-                        isClassicStore ? "aspect-square" : "aspect-4/3",
-                        pureWhite
-                          ? "border-slate-200 bg-white p-3 ring-1 ring-slate-100"
-                          : "border-slate-200/80 bg-white",
-                        isCurrent && hasMultiple && "ring-1 ring-amber-500/35",
+                        "relative flex aspect-4/5 shrink-0 snap-start items-center justify-center overflow-hidden rounded-[20px] border bg-white p-0 outline -outline-offset-1 outline-black/10 transition-shadow",
+                        hasMultiple ? "flex-[0_0_86%]" : "flex-[0_0_100%]",
+                        pureWhite ? "border-slate-200/90" : "border-slate-200/80",
+                        isCurrent && hasMultiple && "border-amber-500/70",
                       )}
-                      style={{
-                        borderRadius: isClassicStore ? "var(--theme-radius-lg, 20px)" : "var(--theme-radius-lg, 20px)",
-                      }}
                     >
                       {slide.src ? (
                         <Image
                           src={slide.src}
                           alt={String(dataCtx.product?.title ?? product?.title ?? "معاينة المعرض")}
                           fill
-                          sizes="(max-width: 768px) 88vw, 440px"
+                          sizes="(max-width: 768px) 86vw, 440px"
                           unoptimized={shouldUseUnoptimizedImage(slide.src)}
-                          className="object-contain p-3"
+                          className="object-cover"
                         />
                       ) : (
-                        <div className="flex flex-col items-center gap-1.5 text-slate-400">
+                        <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-slate-50 text-slate-400">
                           <ImageIcon className="size-8" aria-hidden="true" />
                           <span className="font-medium text-slate-600 text-xs">{slide.label}</span>
                         </div>

@@ -26,7 +26,7 @@ import {
   isMaskedSecret as isMaskedCourierSecret,
   safeUrlOrigin,
 } from "@/lib/couriers/credentials-store";
-import { getDatabaseClient, isUsingMockDatabaseClient } from "@/lib/db";
+import { getDatabaseClient, isDatabaseConfigured, isUsingMockDatabaseClient } from "@/lib/db";
 import { sanitizeAppsExtensionsConfig } from "@/lib/integrations/apps-extensions";
 import {
   decryptMetaToken,
@@ -287,6 +287,9 @@ export async function saveSettingsInternal(
     }
     if (payload.metaPixel.capiEnabled !== undefined) {
       fallbackSettingsStore.metaPixel.capiEnabled = Boolean(payload.metaPixel.capiEnabled);
+    }
+    if (payload.metaPixel.orderDeliveredEnabled !== undefined) {
+      fallbackSettingsStore.metaPixel.orderDeliveredEnabled = Boolean(payload.metaPixel.orderDeliveredEnabled);
     }
     if (payload.metaPixel.scope !== undefined) {
       fallbackSettingsStore.metaPixel.scope = payload.metaPixel.scope;
@@ -631,6 +634,7 @@ export async function saveSettingsInternal(
           scope: fallbackSettingsStore.metaPixel.scope,
           pages: fallbackSettingsStore.metaPixel.pages,
           capi_enabled: fallbackSettingsStore.metaPixel.capiEnabled,
+          order_delivered_enabled: fallbackSettingsStore.metaPixel.orderDeliveredEnabled !== false,
           test_event_code: fallbackSettingsStore.metaPixel.testEventCode,
           api_version: fallbackSettingsStore.metaPixel.apiVersion,
           usd_to_dzd_rate: fallbackSettingsStore.metaPixel.usdToDzdRate,
@@ -959,7 +963,14 @@ export async function saveSettingsInternal(
       }
 
       if (upsertErr) {
-        console.warn("[Settings Persistence Warning]: Supabase site_settings write error:", upsertErr.message);
+        console.error("[Settings Persistence Error]: MySQL site_settings write error:", upsertErr.message);
+        if (isDatabaseConfigured() && !isUsingMockDatabaseClient()) {
+          return {
+            success: false,
+            message: `تعذر حفظ الإعدادات في قاعدة البيانات: ${safePublicErrorMessage(upsertErr, "خطأ في الكتابة إلى قاعدة البيانات")}`,
+            settings: sanitizeSettingsForClient(fallbackSettingsStore),
+          };
+        }
       }
 
       // Upsert Redex Express courier configuration (encrypted at rest)
@@ -1318,8 +1329,16 @@ export async function getAdminSettingsInternal(): Promise<AdminSettingsRecord> {
           fallbackSettingsStore.telegram.botToken = "";
         }
         if (data.telegram_chat_id !== undefined) fallbackSettingsStore.telegram.chatId = data.telegram_chat_id || "";
-        if (data.telegram_alerts_enabled !== undefined)
-          fallbackSettingsStore.telegram.enabled = Boolean(data.telegram_alerts_enabled);
+        if (data.telegram_alerts_enabled !== undefined && data.telegram_alerts_enabled !== null) {
+          fallbackSettingsStore.telegram.enabled = Boolean(
+            data.telegram_alerts_enabled === true ||
+              data.telegram_alerts_enabled === 1 ||
+              data.telegram_alerts_enabled === "1" ||
+              data.telegram_alerts_enabled === "true",
+          );
+        } else if (data.integrations?.telegram?.enabled !== undefined) {
+          fallbackSettingsStore.telegram.enabled = Boolean(data.integrations.telegram.enabled);
+        }
         if (data.active_courier_provider) fallbackSettingsStore.couriers.activeProvider = data.active_courier_provider;
         if (data.integrations?.courier) {
           const cr = data.integrations.courier;
@@ -1604,6 +1623,7 @@ export async function getAdminSettingsInternal(): Promise<AdminSettingsRecord> {
   fallbackSettingsStore.metaPixel.testEventCode = metaCfg.testEventCode;
   fallbackSettingsStore.metaPixel.enabled = metaCfg.enabled;
   fallbackSettingsStore.metaPixel.capiEnabled = metaCfg.capiEnabled;
+  fallbackSettingsStore.metaPixel.orderDeliveredEnabled = metaCfg.orderDeliveredEnabled;
   fallbackSettingsStore.metaPixel.scope = metaCfg.scope;
   fallbackSettingsStore.metaPixel.pages = metaCfg.pages;
   if (metaCfg.tokenSource === "encrypted_db") {
@@ -2147,6 +2167,9 @@ async function readPublicSettingsSnapshotUncached(
           snapshot.metaPixel.pixelId = sanitizeMetaPixelId(rawPixel);
           if (meta.enabled !== undefined) snapshot.metaPixel.enabled = Boolean(meta.enabled);
           if (meta.capi_enabled !== undefined) snapshot.metaPixel.capiEnabled = Boolean(meta.capi_enabled);
+          if (meta.order_delivered_enabled !== undefined) {
+            snapshot.metaPixel.orderDeliveredEnabled = Boolean(meta.order_delivered_enabled);
+          }
           if (meta.scope === "all" || meta.scope === "selected") snapshot.metaPixel.scope = meta.scope;
           if (Array.isArray(meta.pages)) snapshot.metaPixel.pages = sanitizePixelPages(meta.pages);
           snapshot.metaPixel.apiVersion = normalizeMetaApiVersion(

@@ -574,6 +574,10 @@ export function WhatsAppGatewayPanel({
                   <Input
                     id="wa-cloud-token"
                     type="password"
+                    autoComplete="new-password"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    data-form-type="other"
                     dir="ltr"
                     value={wa.cloudAccessToken ?? ""}
                     onChange={(e) => setWa((p) => ({ ...p, cloudAccessToken: e.target.value }))}

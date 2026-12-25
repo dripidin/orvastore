@@ -874,6 +874,10 @@ export function MultiCourierManagerCard() {
                     <Label className="text-xs">API Token</Label>
                     <Input
                       type="password"
+                      autoComplete="new-password"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      data-form-type="other"
                       value={formState.apiToken}
                       onChange={(e) => setFormState((s) => ({ ...s, apiToken: e.target.value }))}
                       placeholder="•••••• (مشفّر — اتركه فارغاً للحفاظ على الحالي)"
@@ -885,6 +889,10 @@ export function MultiCourierManagerCard() {
                     <Label className="text-xs">API ID / Key (عند الطلب مثل Yalidine/ZR)</Label>
                     <Input
                       type="password"
+                      autoComplete="new-password"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      data-form-type="other"
                       value={formState.apiKey}
                       onChange={(e) => setFormState((s) => ({ ...s, apiKey: e.target.value }))}
                       placeholder="X-API-ID / Key"
@@ -908,27 +916,36 @@ export function MultiCourierManagerCard() {
             </div>
 
             <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-3">
-              <label className="flex cursor-pointer items-center gap-2 rounded-lg border p-2">
+              <div className="flex items-center gap-2 rounded-lg border p-2">
                 <Switch
+                  id="courier-edit-active"
                   checked={formState.isActive}
                   onCheckedChange={(v) => setFormState((s) => ({ ...s, isActive: v }))}
                 />
-                <span>مفعّلة</span>
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 rounded-lg border p-2">
+                <Label htmlFor="courier-edit-active" className="cursor-pointer text-xs">
+                  مفعّلة
+                </Label>
+              </div>
+              <div className="flex items-center gap-2 rounded-lg border p-2">
                 <Switch
+                  id="courier-edit-stopdesk"
                   checked={formState.supportsStopDesk}
                   onCheckedChange={(v) => setFormState((s) => ({ ...s, supportsStopDesk: v }))}
                 />
-                <span>توفّر مكتب (StopDesk)</span>
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 rounded-lg border p-2">
+                <Label htmlFor="courier-edit-stopdesk" className="cursor-pointer text-xs">
+                  توفّر مكتب (StopDesk)
+                </Label>
+              </div>
+              <div className="flex items-center gap-2 rounded-lg border p-2">
                 <Switch
+                  id="courier-edit-default"
                   checked={formState.isDefault}
                   onCheckedChange={(v) => setFormState((s) => ({ ...s, isDefault: v }))}
                 />
-                <span>الافتراضية</span>
-              </label>
+                <Label htmlFor="courier-edit-default" className="cursor-pointer text-xs">
+                  الافتراضية
+                </Label>
+              </div>
             </div>
           </div>
 

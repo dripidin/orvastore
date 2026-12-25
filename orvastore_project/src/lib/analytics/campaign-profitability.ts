@@ -626,10 +626,18 @@ export function computeCampaignProfitability(
           ? { fee: returnFeesByWilaya[wCode], synced: true }
           : { fee: defaultReturnLoss, synced: false };
 
-    if (status === "confirmed" || status === "pushed" || status === "shipped" || status === "redex_station") {
+    if (
+      status === "confirmed" ||
+      status === "pushed" ||
+      status === "shipped" ||
+      status === "in_transit" ||
+      status === "out_for_delivery" ||
+      status === "redex_station"
+    ) {
       bucket.confirmedOrders += 1;
       bucket.inFlightOrders += 1;
-      const alreadyDispatched = status === "shipped" || status === "redex_station";
+      const alreadyDispatched =
+        status === "shipped" || status === "in_transit" || status === "out_for_delivery" || status === "redex_station";
       if (alreadyDispatched) {
         bucket.dispatchedOrders += 1;
       }
@@ -695,19 +703,25 @@ export function computeCampaignProfitability(
           ? liveSpendOption
           : 0;
 
+    const isNonPaidAttribution =
+      bucket.meta.attributionSource === "direct" ||
+      bucket.meta.attributionSource === "whatsapp" ||
+      bucket.meta.attributionSource === "phone_call" ||
+      bucket.meta.attributionSource === "manual_admin" ||
+      bucket.meta.attributionSource.endsWith("_organic");
+
     if (hasManualOverride && typeof cfg.adSpendDzd === "number" && cfg.adSpendDzd >= 0) {
       adSpendDzd = Math.round(cfg.adSpendDzd);
       adSpendSource = "manual";
     } else if (apiSpendDzd > 0) {
       adSpendDzd = Math.round(apiSpendDzd);
       adSpendSource = "meta_api";
-    } else if (bucket.hasExplicitProductAdLink && estimatedMetaSpendDzd > 0) {
+    } else if (bucket.hasExplicitProductAdLink && estimatedMetaSpendDzd > 0 && !isNonPaidAttribution) {
       adSpendDzd = estimatedMetaSpendDzd;
       adSpendSource = "product_link";
-    } else if (estimatedMetaSpendDzd > 0) {
-      adSpendDzd = estimatedMetaSpendDzd;
-      adSpendSource = "meta_estimate";
     } else {
+      // Never charge hidden product CPA estimates (e.g. 1400 DZD * orders) as real ad spend
+      // when Meta Marketing API is disconnected or the order came from organic/direct traffic.
       adSpendDzd = 0;
       adSpendSource = "unlinked";
     }

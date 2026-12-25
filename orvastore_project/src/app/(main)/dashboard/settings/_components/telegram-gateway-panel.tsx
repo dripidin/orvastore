@@ -79,10 +79,7 @@ export function TelegramGatewayPanel({
             {isConfigured ? "متصل ونشط (ORVA Store)" : "غير مهيأ"}
           </Badge>
         </div>
-        <CardDescription className="text-xs">
-          استقبل إشعارات الطلبيات الجديدة فوراً عبر بوت ORVA Store، واختبر الإرسال الفعلي مع معاينة الرسالة قبل تثبيت
-          الحفظ.
-        </CardDescription>
+        <CardDescription className="text-xs">إشعارات الطلبيات الفورية عبر بوت ORVA Store.</CardDescription>
       </CardHeader>
 
       <CardContent className="space-y-4 text-xs">
@@ -124,7 +121,10 @@ export function TelegramGatewayPanel({
               <Input
                 id="tg-bot-token"
                 type={showToken ? "text" : "password"}
-                autoComplete="off"
+                autoComplete="new-password"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                data-form-type="other"
                 placeholder={
                   isConfigured || hasSavedBotToken
                     ? `${botTokenMask ?? "••••••••••••••••••••"} (محفوظ على الخادم — اتركه فارغاً للإبقاء عليه)`
@@ -173,34 +173,28 @@ export function TelegramGatewayPanel({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200/80 bg-sky-50/40 p-3 dark:border-sky-900/50 dark:bg-sky-950/20">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onSendTestAlert}
-              disabled={sendingTestAlert || (!botToken.trim() && !isConfigured && !hasSavedBotToken) || !chatId.trim()}
-              className="h-8 gap-1.5 border-sky-400 bg-background text-sky-700 text-xs hover:bg-sky-100/70 dark:text-sky-300 dark:hover:bg-sky-950/50"
-            >
-              {sendingTestAlert ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />}
-              <span>إرسال إشعار تجريبي (Send Test Alert)</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onTest}
-              disabled={testing}
-              className="h-8 gap-1.5 bg-background text-xs"
-            >
-              {testing ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
-              <span>فحص اتصال البوت (getMe)</span>
-            </Button>
-          </div>
-          <Button type="button" size="sm" onClick={onSave} disabled={saving} className="h-8 gap-1.5 text-xs">
-            {saving ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
-            <span>{verifiedReadyToSave ? "حفظ إعدادات تيليجرام بعد الفحص" : "حفظ إعدادات تيليجرام"}</span>
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-sky-200/80 bg-sky-50/40 p-2.5 dark:border-sky-900/50 dark:bg-sky-950/20">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onSendTestAlert}
+            disabled={sendingTestAlert || (!botToken.trim() && !isConfigured && !hasSavedBotToken) || !chatId.trim()}
+            className="h-8 gap-1.5 border-sky-400 bg-background text-sky-700 text-xs hover:bg-sky-100/70 dark:text-sky-300 dark:hover:bg-sky-950/50"
+          >
+            {sendingTestAlert ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />}
+            <span>إرسال تجربة</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onTest}
+            disabled={testing}
+            className="h-8 gap-1.5 bg-background text-xs"
+          >
+            {testing ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
+            <span>فحص البوت</span>
           </Button>
         </div>
 

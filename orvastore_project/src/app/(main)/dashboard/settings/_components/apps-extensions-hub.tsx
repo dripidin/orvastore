@@ -323,6 +323,10 @@ export function AppsExtensionsHub({
                     <Input
                       id="app-webhook-secret"
                       type="password"
+                      autoComplete="new-password"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      data-form-type="other"
                       dir="ltr"
                       value={state.outgoingWebhookSecret ?? ""}
                       onChange={(e) => setState((p) => ({ ...p, outgoingWebhookSecret: e.target.value }))}

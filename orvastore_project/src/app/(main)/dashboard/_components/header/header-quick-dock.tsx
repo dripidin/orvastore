@@ -275,8 +275,8 @@ export function HeaderQuickDock() {
               onClick={() => setGatewaysOpen(false)}
               className={`${RAINBOW_BUTTON_CLASS} h-8 gap-1.5 rounded-lg px-4 text-xs`}
             >
-              <Settings2 className="size-3.5" />
-              <span>فتح البوبات الزمنية</span>
+              <Settings2 className="relative z-10 size-3.5" />
+              <span className="relative z-10">فتح البوبات الزمنية</span>
             </Button>
             <Button
               type="button"

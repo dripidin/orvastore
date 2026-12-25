@@ -157,6 +157,9 @@ export interface MetaSettingsSectionProps {
   onDisconnectAds: () => Promise<void>;
   adsOAuthBusy?: boolean;
   isDirty?: boolean;
+  connectionDirty?: boolean;
+  trackingDirty?: boolean;
+  adsDirty?: boolean;
 }
 
 type StatusTone = "success" | "warning" | "destructive" | "muted";
@@ -331,7 +334,13 @@ export function MetaSettingsSection({
   onDisconnectAds,
   adsOAuthBusy = false,
   isDirty = false,
+  connectionDirty,
+  trackingDirty,
+  adsDirty,
 }: MetaSettingsSectionProps) {
+  const effectiveConnectionDirty = connectionDirty ?? isDirty;
+  const effectiveTrackingDirty = trackingDirty ?? isDirty;
+  const effectiveAdsDirty = adsDirty ?? isDirty;
   const [adsLoading, setAdsLoading] = React.useState<boolean>(false);
   const [adsConnected, setAdsConnected] = React.useState<boolean>(false);
   const [adsCampaigns, setAdsCampaigns] = React.useState<MetaAdsCampaignRow[]>([]);
@@ -464,8 +473,8 @@ export function MetaSettingsSection({
         <SettingsGroup
           id="meta-connection-heading"
           title="الاتصال"
-          description="معرّف البكسل ورمز الوصول وسعر الصرف."
-          unsaved={isDirty}
+          description="معرّف البكسل، رمز الوصول وسعر الصرف."
+          unsaved={effectiveConnectionDirty}
         >
           <div className="space-y-5">
             <div role="status" aria-live="polite">
@@ -542,7 +551,10 @@ export function MetaSettingsSection({
                   ref={tokenInputRef}
                   id="meta-capi-token"
                   type={showToken ? "text" : "password"}
-                  autoComplete="off"
+                  autoComplete="new-password"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-form-type="other"
                   placeholder={hasSavedToken ? "EAAB..." : "EAAB..."}
                   value={capiToken}
                   onChange={(e) => onCapiTokenChange(e.target.value)}
@@ -631,8 +643,8 @@ export function MetaSettingsSection({
         <SettingsGroup
           id="meta-tracking-heading"
           title="التتبع"
-          description="تفعيل بكسل المتصفح وخادم الأحداث ونطاق الصفحات."
-          unsaved={isDirty}
+          description="بكسل المتصفح وأحداث الخادم."
+          unsaved={effectiveTrackingDirty}
         >
           <div className="space-y-5">
             <Field orientation="horizontal" className="items-center justify-between gap-4">
@@ -1033,8 +1045,8 @@ export function MetaSettingsSection({
         <SettingsGroup
           id="meta-ads-heading"
           title="بيانات الإعلانات"
-          description="ربط حساب إعلانات Meta لقراءة الحملات والإنفاق وحساب العائد، مع إمكانية التخصيص لكل نسخة متجر."
-          unsaved={isDirty}
+          description="ربط حساب إعلانات Meta لقراءة الحملات والإنفاق."
+          unsaved={effectiveAdsDirty}
         >
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1183,6 +1195,10 @@ export function MetaSettingsSection({
                 <Input
                   id="meta-app-secret"
                   type={showAppSecret ? "text" : "password"}
+                  autoComplete="new-password"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-form-type="other"
                   placeholder={hasSavedAppSecret ? "أدخل App Secret جديداً للاستبدال فقط" : "من App settings → Basic"}
                   value={metaAppSecret}
                   onChange={(e) => onMetaAppSecretChange(e.target.value)}
@@ -1246,6 +1262,10 @@ export function MetaSettingsSection({
                 <Input
                   id="meta-ads-token"
                   type={showAdsToken ? "text" : "password"}
+                  autoComplete="new-password"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-form-type="other"
                   placeholder={hasSavedAdsToken ? "أدخل رمزاً جديداً للاستبدال فقط" : "EAAG... (اختياري)"}
                   value={metaAdsToken}
                   onChange={(e) => onMetaAdsTokenChange(e.target.value)}

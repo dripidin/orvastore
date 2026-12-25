@@ -448,50 +448,61 @@ export async function GET(request: NextRequest) {
     if (liveApiConnected) {
       statusMessage = `تم جلب ${campaigns.length} حملة بعملة الحساب (${adAccountCurrency}).`;
     } else if (missingEnvVars.length > 0) {
-      statusMessage = `مفاتيح Meta Ads للقراءة غير مكتملة في إعدادات الخادم: ${missingEnvVars.join("، ")}.`;
+      statusMessage =
+        adAccountId && !dedicatedAdsToken
+          ? `الحساب الإعلاني مربوط (act_${adAccountId}) — أضف رمز ads_read أو اضغط «ربط Meta» لجلب الصرف الحقيقي.`
+          : `مفاتيح Meta Ads غير مكتملة: ${missingEnvVars.join("، ")}.`;
     } else {
       statusMessage = liveFetchError ?? "لم يتم العثور على بيانات حية من Meta Ads حالياً.";
     }
 
-    return NextResponse.json({
-      success: true,
-      metaMcpCompatible: true,
-      pixelId: settings.metaPixel?.pixelId ?? null,
-      liveApiConnected,
-      liveGraphConnected: liveApiConnected,
-      adAccountConfigured: Boolean(adAccountId),
-      adAccountId: adAccountId || null,
-      adAccountCurrency,
-      eurToDzdRate,
-      usdToDzdRate,
-      exchangeRateDzd: usdToDzdRate,
-      timeRange,
-      limit: limitParam,
-      totalCampaignsCount,
-      hasMore: totalCampaignsCount > pagedCampaigns.length,
-      liveFetchError,
-      diagnostics,
-      lastSyncedAt: liveApiConnected ? new Date().toISOString() : null,
-      message: statusMessage,
-      returnFeesByWilaya,
-      returnFeeWilayasSynced: Object.keys(returnFeesByWilaya).length,
-      campaigns: pagedCampaigns,
-      allCampaignsCount: totalCampaignsCount,
-      adsetInsights: liveResult?.adsetInsights ?? [],
-      adInsights: liveResult?.adInsights ?? [],
-      liveSpendByKey,
-      liveMetaMetaByKey,
-      products: products.map((p) => ({
-        id: p.id,
-        sku: p.sku,
-        title: p.title,
-        sellingPrice: p.sellingPrice,
-        purchaseCost: p.purchaseCost,
-        marketingCostPerOrder: p.marketingCostPerOrder,
-        metaAdsLink: p.metaAdsLink ?? null,
-        metaAdsLinks: p.metaAdsLinks ?? (p.metaAdsLink ? [p.metaAdsLink] : []),
-      })),
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        metaMcpCompatible: true,
+        pixelId: settings.metaPixel?.pixelId ?? null,
+        liveApiConnected,
+        liveGraphConnected: liveApiConnected,
+        adAccountConfigured: Boolean(adAccountId),
+        adAccountId: adAccountId || null,
+        adAccountCurrency,
+        eurToDzdRate,
+        usdToDzdRate,
+        exchangeRateDzd: usdToDzdRate,
+        timeRange,
+        limit: limitParam,
+        totalCampaignsCount,
+        hasMore: totalCampaignsCount > pagedCampaigns.length,
+        liveFetchError,
+        diagnostics,
+        lastSyncedAt: liveApiConnected ? new Date().toISOString() : null,
+        message: statusMessage,
+        returnFeesByWilaya,
+        returnFeeWilayasSynced: Object.keys(returnFeesByWilaya).length,
+        campaigns: pagedCampaigns,
+        allCampaignsCount: totalCampaignsCount,
+        adsetInsights: liveResult?.adsetInsights ?? [],
+        adInsights: liveResult?.adInsights ?? [],
+        liveSpendByKey,
+        liveMetaMetaByKey,
+        products: products.map((p) => ({
+          id: p.id,
+          sku: p.sku,
+          title: p.title,
+          sellingPrice: p.sellingPrice,
+          purchaseCost: p.purchaseCost,
+          marketingCostPerOrder: p.marketingCostPerOrder,
+          metaAdsLink: p.metaAdsLink ?? null,
+          metaAdsLinks: p.metaAdsLinks ?? (p.metaAdsLink ? [p.metaAdsLink] : []),
+        })),
+      },
+      {
+        headers: {
+          "Cache-Control": "no-store, no-cache, must-revalidate",
+          Pragma: "no-cache",
+        },
+      },
+    );
   } catch (err) {
     console.error("[API /api/integrations/meta-ads] GET error:", err);
     return NextResponse.json(

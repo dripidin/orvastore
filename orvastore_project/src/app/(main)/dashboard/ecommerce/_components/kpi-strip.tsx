@@ -476,16 +476,16 @@ export function KpiStrip() {
               {isDark !== null && (
                 <LightRays
                   raysOrigin="top-center"
-                  raysColor={useLightInk ? "#3b82f6" : "#ffffff"}
-                  raysSpeed={1}
-                  lightSpread={0.5}
-                  rayLength={3}
-                  glow={0.6}
-                  haze={0.25}
+                  raysColor={useLightInk ? "#2563eb" : "#e2e8f0"}
+                  raysSpeed={0.9}
+                  lightSpread={0.75}
+                  rayLength={3.2}
+                  glow={0.85}
+                  haze={0.28}
                   followMouse
-                  mouseInfluence={0.1}
+                  mouseInfluence={0.14}
                   lightMode={useLightInk}
-                  opacity={useLightInk ? 0.35 : 0.48}
+                  opacity={useLightInk ? 0.36 : 0.72}
                 />
               )}
             </div>

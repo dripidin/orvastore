@@ -3,7 +3,13 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 export const RAINBOW_BUTTON_CLASS = cn(
-  "group relative inline-flex animate-rainbow cursor-pointer items-center justify-center rounded-xl border-0 bg-[length:200%] font-medium text-primary-foreground transition-colors [background-clip:padding-box,border-box,border-box] [background-origin:border-box] [border:calc(0.08*1rem)_solid_transparent] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+  "group relative inline-flex animate-rainbow cursor-pointer items-center justify-center rounded-xl border-0 bg-[length:200%] font-medium transition-colors [background-clip:padding-box,border-box,border-box] [background-origin:border-box] [border:calc(0.08*1rem)_solid_transparent] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+
+  // Contrast strictly opposite the button surface in BOTH themes:
+  // light mode surface is dark (#121213) => crisp white text/icons
+  // dark mode surface is white (#fff) => crisp near-black text/icons
+  "text-white! hover:text-white! active:text-white! focus-visible:text-white! data-active:text-white! data-open:hover:text-white! [&_svg]:text-white!",
+  "dark:text-zinc-950! dark:hover:text-zinc-950! dark:active:text-zinc-950! dark:focus-visible:text-zinc-950! dark:data-active:text-zinc-950! dark:data-open:hover:text-zinc-950! dark:[&_svg]:text-zinc-950!",
 
   // before styles
   "before:pointer-events-none before:absolute before:bottom-[-20%] before:left-1/2 before:z-0 before:h-1/5 before:w-3/5 before:-translate-x-1/2 before:animate-rainbow before:bg-[linear-gradient(90deg,hsl(var(--color-1)),hsl(var(--color-5)),hsl(var(--color-3)),hsl(var(--color-4)),hsl(var(--color-2)))] before:bg-[length:200%] before:[filter:blur(calc(0.8*1rem))]",

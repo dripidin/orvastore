@@ -194,6 +194,10 @@ export function ImageStudioProviderCard({
                 <Input
                   id="cf-api-token"
                   type="password"
+                  autoComplete="new-password"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-form-type="other"
                   dir="ltr"
                   value={cfTokenInput}
                   onChange={(e) => setCfTokenInput(e.target.value)}
@@ -329,6 +333,10 @@ export function ImageStudioProviderCard({
                         <Input
                           id="oai-api-key"
                           type="password"
+                          autoComplete="new-password"
+                          data-lpignore="true"
+                          data-1p-ignore="true"
+                          data-form-type="other"
                           dir="ltr"
                           value={oaiKeyInput}
                           onChange={(e) => setOaiKeyInput(e.target.value)}

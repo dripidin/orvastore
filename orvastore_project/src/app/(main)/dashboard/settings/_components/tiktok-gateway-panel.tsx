@@ -203,6 +203,10 @@ export function TikTokGatewayPanel({
               <Input
                 id="tiktok-events-api-token"
                 type="password"
+                autoComplete="new-password"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                data-form-type="other"
                 placeholder={
                   hasEventsApiToken
                     ? `مخزّن ومشفّر (${eventsApiTokenMask ?? "••••"})`

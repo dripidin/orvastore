@@ -461,7 +461,7 @@ function NavItemBadge({ badge, onTemporalBg = false }: { badge?: NavBadge; onTem
         "z-10 rounded-sm border backdrop-blur-xs",
         badge === "new" &&
           (onTemporalBg
-            ? "border-emerald-300/40 bg-emerald-500/25 text-white"
+            ? "border-white/25 bg-white/15 text-white! peer-hover/menu-button:text-white! peer-data-active/menu-button:text-white! dark:border-zinc-950/20 dark:bg-zinc-950/10 dark:text-zinc-950! dark:peer-hover/menu-button:text-zinc-950! dark:peer-data-active/menu-button:text-zinc-950!"
             : "border-success/25 bg-success/10 text-success-foreground peer-hover/menu-button:text-success-foreground peer-data-active/menu-button:text-success-foreground dark:text-success"),
         badge === "soon" && "border-border text-muted-foreground",
       )}

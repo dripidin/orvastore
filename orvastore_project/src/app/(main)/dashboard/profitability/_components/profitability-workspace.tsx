@@ -67,7 +67,7 @@ export function ProfitabilityWorkspace() {
     <div className="space-y-6" dir="rtl">
       <OperationalPageHeader
         title="ربحية الإعلانات"
-        subtitle="تحليل موحّد لصرف Meta Ads والطلبيات المؤكدة والمسلّمة والتكاليف الحقيقية بدون أي أرقام افتراضية مخفية."
+        subtitle="صرف Meta الحقيقي والربح الصافي من الطلبيات."
         meta={
           <ReuiBadge variant="outline" size="lg" className="gap-1">
             <TrendingUp className="size-3" />
@@ -75,29 +75,30 @@ export function ProfitabilityWorkspace() {
           </ReuiBadge>
         }
         actions={
-          <>
-            <Button
-              nativeButton={false}
-              render={<Link href="/dashboard/gateways?gw=meta" />}
-              size="sm"
-              variant="outline"
-              className="gap-1.5"
-            >
-              <Cable className="size-3.5" />
-              <span>ربط Meta</span>
-            </Button>
+          metaAdsPayload?.liveApiConnected ? (
             <Button
               type="button"
-              variant="outline"
+              variant="default"
               size="sm"
               disabled={isRefreshingAll || isLoadingOrders}
               onClick={handleFullRefresh}
               className="gap-1.5"
             >
               <RefreshCw className={`size-3.5 ${isRefreshingAll || isLoadingOrders ? "animate-spin" : ""}`} />
-              <span>مزامنة الكل</span>
+              <span>تحديث</span>
             </Button>
-          </>
+          ) : (
+            <Button
+              nativeButton={false}
+              render={<Link href="/dashboard/gateways?gw=meta" />}
+              size="sm"
+              variant="default"
+              className="gap-1.5"
+            >
+              <Cable className="size-3.5" />
+              <span>ربط Meta</span>
+            </Button>
+          )
         }
       />
 
