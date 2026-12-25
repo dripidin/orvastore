@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { DEFAULT_CATEGORY_ICON } from "@/lib/categories/icon-registry";
 import type { CategoryRecord } from "@/lib/categories/types";
+import { serializeUnsaved, unsavedAttr } from "@/lib/ui/unsaved";
 
 export interface CategoryEditorValues {
   name: string;
@@ -49,28 +50,69 @@ export function CategoryEditorSheet({
   const [displayOrder, setDisplayOrder] = React.useState<number>(1);
   const [active, setActive] = React.useState<boolean>(true);
   const [localError, setLocalError] = React.useState<string | null>(null);
+  const [baselineSnapshot, setBaselineSnapshot] = React.useState<string>("");
 
   React.useEffect(() => {
     if (!open) return;
     setLocalError(null);
     if (editingCategory) {
+      const nextOrder = editingCategory.display_order ?? 1;
+      const nextActive = editingCategory.active !== false;
+      const nextIcon = editingCategory.icon_name || DEFAULT_CATEGORY_ICON;
+      const nextParent = editingCategory.parent_id ?? "";
+      const nextDesc = editingCategory.description ?? "";
       setName(editingCategory.name);
       setSlug(editingCategory.slug);
-      setDescription(editingCategory.description ?? "");
-      setParentId(editingCategory.parent_id ?? "");
-      setIconName(editingCategory.icon_name || DEFAULT_CATEGORY_ICON);
-      setDisplayOrder(editingCategory.display_order ?? 1);
-      setActive(editingCategory.active !== false);
+      setDescription(nextDesc);
+      setParentId(nextParent);
+      setIconName(nextIcon);
+      setDisplayOrder(nextOrder);
+      setActive(nextActive);
+      setBaselineSnapshot(
+        serializeUnsaved({
+          name: editingCategory.name,
+          slug: editingCategory.slug,
+          description: nextDesc,
+          parentId: nextParent,
+          iconName: nextIcon,
+          displayOrder: nextOrder,
+          active: nextActive,
+        }),
+      );
     } else {
+      const nextParent = initialParentId ?? "";
+      const nextOrder = categories.length + 1;
       setName("");
       setSlug("");
       setDescription("");
-      setParentId(initialParentId ?? "");
+      setParentId(nextParent);
       setIconName(DEFAULT_CATEGORY_ICON);
-      setDisplayOrder(categories.length + 1);
+      setDisplayOrder(nextOrder);
       setActive(true);
+      setBaselineSnapshot(
+        serializeUnsaved({
+          name: "",
+          slug: "",
+          description: "",
+          parentId: nextParent,
+          iconName: DEFAULT_CATEGORY_ICON,
+          displayOrder: nextOrder,
+          active: true,
+        }),
+      );
     }
   }, [open, editingCategory, initialParentId, categories.length]);
+
+  const currentSnapshot = serializeUnsaved({
+    name,
+    slug,
+    description,
+    parentId,
+    iconName,
+    displayOrder,
+    active,
+  });
+  const isDirty = open && baselineSnapshot.length > 0 && currentSnapshot !== baselineSnapshot;
 
   const editingHasChildren = Boolean(editingCategory && categories.some((c) => c.parent_id === editingCategory.id));
 
@@ -107,7 +149,12 @@ export function CategoryEditorSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="left" className="w-full sm:max-w-lg overflow-y-auto" dir="rtl">
+      <SheetContent
+        side="left"
+        data-unsaved={unsavedAttr(isDirty)}
+        className="w-full sm:max-w-lg overflow-y-auto"
+        dir="rtl"
+      >
         <SheetHeader className="border-b pb-3 text-right">
           <SheetTitle className="text-lg font-bold">
             {editingCategory

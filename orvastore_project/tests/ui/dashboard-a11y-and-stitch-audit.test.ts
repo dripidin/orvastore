@@ -84,4 +84,36 @@ for (const route of ["ecommerce", "spams", "categories", "requests", "customers-
   );
 }
 
+const globalsCss = fs.readFileSync(path.join(root, "src/app/globals.css"), "utf8");
+check(
+  globalsCss.includes('[data-unsaved="true"] {') &&
+    globalsCss.includes('[data-unsaved="true"]::before') &&
+    globalsCss.includes('[data-unsaved="true"]::after') &&
+    globalsCss.includes("#ff7300 29%, #00e5ff 50%, #ff8811 71%") &&
+    globalsCss.includes("overflow-x: clip"),
+  "Canonical 3-point unsaved-changes glow applies globally to any [data-unsaved=true] surface without clipping popovers",
+);
+
+const wiredUnsavedFiles = [
+  "src/app/(main)/dashboard/products/designer/_components/designer-shell.tsx",
+  "src/app/(main)/dashboard/products/designer/_components/top-toolbar.tsx",
+  "src/app/(main)/dashboard/ecommerce/_components/customer-name-edit-dialog.tsx",
+  "src/app/(main)/dashboard/ecommerce/_components/order-details-drawer.tsx",
+  "src/app/(main)/dashboard/ecommerce/_components/profitability-costs-bar.tsx",
+  "src/app/(main)/dashboard/categories/_components/category-editor-sheet.tsx",
+  "src/app/(main)/dashboard/media/page.tsx",
+  "src/app/(main)/dashboard/products/page.tsx",
+  "src/app/(main)/dashboard/products/_components/product-meta-ad-link-dialog.tsx",
+  "src/app/(main)/dashboard/settings/_components/multi-courier-manager-card.tsx",
+  "src/app/(main)/dashboard/settings/tiktok-leads-integration-card.tsx",
+];
+const missingUnsaved = wiredUnsavedFiles.filter((rel) => {
+  const src = fs.readFileSync(path.join(root, rel), "utf8");
+  return !src.includes("data-unsaved=") && !src.includes("unsaved={");
+});
+check(
+  missingUnsaved.length === 0,
+  `All ${wiredUnsavedFiles.length} dashboard editable surfaces wire the global unsaved glow (missing: ${missingUnsaved.join(", ") || "none"})`,
+);
+
 console.log(`\nALL ${passed} AUDIT CHECKS PASSED!`);

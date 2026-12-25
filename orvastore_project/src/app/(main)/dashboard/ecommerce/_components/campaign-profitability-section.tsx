@@ -33,6 +33,7 @@ import {
 import { formatDzd, type OrvaOrder, orvaFetch } from "@/lib/orva-api";
 import { getApiProductsRepository } from "@/lib/repository/api-products-repository";
 import type { Product } from "@/lib/repository/product-types";
+import { serializeUnsaved } from "@/lib/ui/unsaved";
 
 import { AiMarketingAdvisorDialog } from "./ai-marketing-advisor-dialog";
 import { ProfitabilityCostsBar } from "./profitability-costs-bar";
@@ -140,6 +141,9 @@ export function CampaignProfitabilitySection({
   const [settings, setSettings] = React.useState<ProfitabilitySettingsConfig>(
     initialProfitabilitySettings ?? DEFAULT_PROFITABILITY_SETTINGS,
   );
+  const [savedSettingsSnapshot, setSavedSettingsSnapshot] = React.useState<string>(() =>
+    serializeUnsaved(initialProfitabilitySettings ?? DEFAULT_PROFITABILITY_SETTINGS),
+  );
   const [metaAds, setMetaAds] = React.useState<MetaAdsPayloadSnapshot | null>(initialMetaAdsPayload);
   const [isSyncingMeta, setIsSyncingMeta] = React.useState(false);
   const [isSavingSettings, setIsSavingSettings] = React.useState(false);
@@ -159,6 +163,7 @@ export function CampaignProfitabilitySection({
   React.useEffect(() => {
     if (initialProfitabilitySettings) {
       setSettings(initialProfitabilitySettings);
+      setSavedSettingsSnapshot(serializeUnsaved(initialProfitabilitySettings));
     }
   }, [initialProfitabilitySettings]);
 
@@ -177,7 +182,9 @@ export function CampaignProfitabilitySection({
           settings?: { profitability?: ProfitabilitySettingsConfig };
         };
         if (json.success && json.settings?.profitability) {
-          setSettings(sanitizeProfitabilitySettings(json.settings.profitability));
+          const saved = sanitizeProfitabilitySettings(json.settings.profitability);
+          setSettings(saved);
+          setSavedSettingsSnapshot(serializeUnsaved(saved));
           if (!silent) toast.add({ title: "تم حفظ إعدادات وتكاليف الربحية في قاعدة البيانات.", type: "success" });
         } else if (!silent) {
           toast.add({ title: json.message ?? "تعذر حفظ إعدادات الربحية.", type: "error" });
@@ -219,6 +226,7 @@ export function CampaignProfitabilitySection({
                 const parsed = JSON.parse(legacyRaw) as Record<string, Partial<CampaignCostInput>>;
                 const migrated = sanitizeProfitabilitySettings({ ...dbProf, campaigns: parsed });
                 setSettings(migrated);
+                setSavedSettingsSnapshot(serializeUnsaved(migrated));
                 window.localStorage.removeItem(LEGACY_LOCALSTORAGE_COSTS_KEY);
                 void persistProfitabilitySettings(migrated, true);
                 return;
@@ -229,6 +237,7 @@ export function CampaignProfitabilitySection({
           }
 
           setSettings(dbProf);
+          setSavedSettingsSnapshot(serializeUnsaved(dbProf));
         })
         .catch(() => undefined);
     }
@@ -510,6 +519,7 @@ export function CampaignProfitabilitySection({
       <ProfitabilityCostsBar
         settings={settings}
         adAccountCurrency={adCurrency}
+        isDirty={serializeUnsaved(settings) !== savedSettingsSnapshot}
         isSaving={isSavingSettings}
         onChange={setSettings}
         onSave={(cfg) => persistProfitabilitySettings(cfg)}

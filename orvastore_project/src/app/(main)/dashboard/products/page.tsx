@@ -79,6 +79,7 @@ import type {
   ProductStatus,
 } from "@/lib/repository/product-types";
 import { computeEstimatedOrderProfit, computeUnitMargin, matchOrderToProduct } from "@/lib/repository/product-types";
+import { serializeUnsaved } from "@/lib/ui/unsaved";
 import { UploadRejectedError } from "@/lib/uploads/upload-client";
 import { useOrvaOrders } from "@/lib/use-orva-orders";
 
@@ -157,6 +158,85 @@ export default function ProductsManagementPage() {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [productFormTab, setProductFormTab] = useState<"basic" | "pricing" | "options">("basic");
   const formSectionRef = useRef<HTMLDivElement>(null);
+
+  const currentFormSnapshot = useMemo(
+    () =>
+      serializeUnsaved({
+        editingId,
+        formTitle,
+        formSubtitle,
+        formDescription,
+        formSku,
+        formSellingPrice,
+        formOriginalPrice,
+        formHighlights,
+        formShowOutOfStock,
+        formShippingPolicy,
+        formOptionGroups,
+        formVariants,
+        formCustomFields,
+        formPurchaseCost,
+        formMarketingCost,
+        formMetaAdsLink,
+        formMetaAdsLinks,
+        formStockQuantity,
+        formLowStockThreshold,
+        formStatus,
+        formCategoryId,
+        formImages,
+      }),
+    [
+      editingId,
+      formTitle,
+      formSubtitle,
+      formDescription,
+      formSku,
+      formSellingPrice,
+      formOriginalPrice,
+      formHighlights,
+      formShowOutOfStock,
+      formShippingPolicy,
+      formOptionGroups,
+      formVariants,
+      formCustomFields,
+      formPurchaseCost,
+      formMarketingCost,
+      formMetaAdsLink,
+      formMetaAdsLinks,
+      formStockQuantity,
+      formLowStockThreshold,
+      formStatus,
+      formCategoryId,
+      formImages,
+    ],
+  );
+  const [formBaselineSnapshot, setFormBaselineSnapshot] = useState<string>(() =>
+    serializeUnsaved({
+      editingId: null,
+      formTitle: "",
+      formSubtitle: "",
+      formDescription: "",
+      formSku: "",
+      formSellingPrice: "",
+      formOriginalPrice: "",
+      formHighlights: "",
+      formShowOutOfStock: false,
+      formShippingPolicy: { ...DEFAULT_SHIPPING_POLICY },
+      formOptionGroups: [],
+      formVariants: [],
+      formCustomFields: [],
+      formPurchaseCost: "",
+      formMarketingCost: "",
+      formMetaAdsLink: null,
+      formMetaAdsLinks: [],
+      formStockQuantity: "",
+      formLowStockThreshold: 5,
+      formStatus: "active",
+      formCategoryId: "",
+      formImages: [],
+    }),
+  );
+  const isProductFormDirty = currentFormSnapshot !== formBaselineSnapshot;
 
   // ── State: Dialogs ────────────────────────────────────────────────────────
   const [priceDialogProduct, setPriceDialogProduct] = useState<Product | null>(null);
@@ -327,31 +407,94 @@ export default function ProductsManagementPage() {
     setFormImages([]);
     setAiBrief("");
     setVideoBrief(null);
+    setFormBaselineSnapshot(
+      serializeUnsaved({
+        editingId: null,
+        formTitle: "",
+        formSubtitle: "",
+        formDescription: "",
+        formSku: "",
+        formSellingPrice: "",
+        formOriginalPrice: "",
+        formHighlights: "",
+        formShowOutOfStock: false,
+        formShippingPolicy: { ...DEFAULT_SHIPPING_POLICY },
+        formOptionGroups: [],
+        formVariants: [],
+        formCustomFields: [],
+        formPurchaseCost: "",
+        formMarketingCost: "",
+        formMetaAdsLink: null,
+        formMetaAdsLinks: [],
+        formStockQuantity: "",
+        formLowStockThreshold: 5,
+        formStatus: "active",
+        formCategoryId: "",
+        formImages: [],
+      }),
+    );
   };
 
   const startEditProduct = (prod: Product) => {
+    const nextShipping = sanitizeShippingPolicy(prod.shippingPolicy);
+    const nextOptions = sanitizeOptionGroups(prod.optionGroups);
+    const nextVariants = sanitizeVariantOffers(prod.variants);
+    const nextCustomFields = sanitizeCustomFields(prod.customFields);
+    const nextHighlights = (prod.highlights ?? []).join("\n");
+    const nextOriginalPrice = prod.originalPrice ?? "";
+    const nextShowOutOfStock = prod.showOutOfStock === true;
+    const nextMetaLink = prod.metaAdsLink ?? null;
+    const nextMetaLinks = prod.metaAdsLinks ?? (prod.metaAdsLink ? [prod.metaAdsLink] : []);
+    const nextCategoryId = prod.categoryId ?? "";
+    const nextImages = [...prod.images];
     setEditingId(prod.id);
     setFormTitle(prod.title);
     setFormSubtitle(prod.subtitle);
     setFormDescription(prod.description);
     setFormSku(prod.sku);
     setFormSellingPrice(prod.sellingPrice);
-    setFormOriginalPrice(prod.originalPrice ?? "");
-    setFormHighlights((prod.highlights ?? []).join("\n"));
-    setFormShowOutOfStock(prod.showOutOfStock === true);
-    setFormShippingPolicy(sanitizeShippingPolicy(prod.shippingPolicy));
-    setFormOptionGroups(sanitizeOptionGroups(prod.optionGroups));
-    setFormVariants(sanitizeVariantOffers(prod.variants));
-    setFormCustomFields(sanitizeCustomFields(prod.customFields));
+    setFormOriginalPrice(nextOriginalPrice);
+    setFormHighlights(nextHighlights);
+    setFormShowOutOfStock(nextShowOutOfStock);
+    setFormShippingPolicy(nextShipping);
+    setFormOptionGroups(nextOptions);
+    setFormVariants(nextVariants);
+    setFormCustomFields(nextCustomFields);
     setFormPurchaseCost(prod.purchaseCost);
     setFormMarketingCost(prod.marketingCostPerOrder);
-    setFormMetaAdsLink(prod.metaAdsLink ?? null);
-    setFormMetaAdsLinks(prod.metaAdsLinks ?? (prod.metaAdsLink ? [prod.metaAdsLink] : []));
+    setFormMetaAdsLink(nextMetaLink);
+    setFormMetaAdsLinks(nextMetaLinks);
     setFormStockQuantity(prod.stockQuantity);
     setFormLowStockThreshold(prod.lowStockThreshold);
     setFormStatus(prod.status);
-    setFormCategoryId(prod.categoryId ?? "");
-    setFormImages([...prod.images]);
+    setFormCategoryId(nextCategoryId);
+    setFormImages(nextImages);
+    setFormBaselineSnapshot(
+      serializeUnsaved({
+        editingId: prod.id,
+        formTitle: prod.title,
+        formSubtitle: prod.subtitle,
+        formDescription: prod.description,
+        formSku: prod.sku,
+        formSellingPrice: prod.sellingPrice,
+        formOriginalPrice: nextOriginalPrice,
+        formHighlights: nextHighlights,
+        formShowOutOfStock: nextShowOutOfStock,
+        formShippingPolicy: nextShipping,
+        formOptionGroups: nextOptions,
+        formVariants: nextVariants,
+        formCustomFields: nextCustomFields,
+        formPurchaseCost: prod.purchaseCost,
+        formMarketingCost: prod.marketingCostPerOrder,
+        formMetaAdsLink: nextMetaLink,
+        formMetaAdsLinks: nextMetaLinks,
+        formStockQuantity: prod.stockQuantity,
+        formLowStockThreshold: prod.lowStockThreshold,
+        formStatus: prod.status,
+        formCategoryId: nextCategoryId,
+        formImages: nextImages,
+      }),
+    );
     setIsFormOpen(true);
     setTimeout(() => {
       formSectionRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -910,7 +1053,7 @@ export default function ProductsManagementPage() {
       )}
 
       {/* ── Section 1: Product Form ──────────────────────────────────────────── */}
-      <Card ref={formSectionRef} className="border shadow-sm">
+      <Card ref={formSectionRef} unsaved={isProductFormDirty} className="border shadow-sm">
         <CardHeader className="bg-muted/40 border-b pb-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>

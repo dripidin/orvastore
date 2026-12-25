@@ -38,6 +38,7 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { FileDropzone } from "@/components/uploads/file-dropzone";
 import { prepareImageForUpload } from "@/lib/media/client-image-compress";
+import { serializeUnsaved, unsavedAttr } from "@/lib/ui/unsaved";
 import { UploadRejectedError } from "@/lib/uploads/upload-client";
 
 interface MediaUsageLocation {
@@ -100,6 +101,9 @@ export default function MediaLibraryPage() {
   const [maxUploadSizeMb, setMaxUploadSizeMb] = React.useState<number>(10);
   const [webpCompressionEnabled, setWebpCompressionEnabled] = React.useState<boolean>(true);
   const [webpQuality, setWebpQuality] = React.useState<number>(0.85);
+  const [savedMediaSettingsSnapshot, setSavedMediaSettingsSnapshot] = React.useState<string>(() =>
+    serializeUnsaved({ maxUploadSizeMb: 10, webpCompressionEnabled: true, webpQuality: 0.85 }),
+  );
   const [savingSettings, setSavingSettings] = React.useState<boolean>(false);
 
   // Upload state
@@ -171,9 +175,19 @@ export default function MediaLibraryPage() {
       setPublicBaseUrl(json.publicBaseUrl || "https://media.orva-store.com");
       if (json.settings) {
         const s = json.settings as MediaSettingsState;
-        setMaxUploadSizeMb(Number(s.maxUploadSizeMb) || 10);
-        setWebpCompressionEnabled(s.webpCompressionEnabled !== false);
-        setWebpQuality(Number(s.webpQuality) || 0.85);
+        const nextMax = Number(s.maxUploadSizeMb) || 10;
+        const nextWebp = s.webpCompressionEnabled !== false;
+        const nextQuality = Number(s.webpQuality) || 0.85;
+        setMaxUploadSizeMb(nextMax);
+        setWebpCompressionEnabled(nextWebp);
+        setWebpQuality(nextQuality);
+        setSavedMediaSettingsSnapshot(
+          serializeUnsaved({
+            maxUploadSizeMb: nextMax,
+            webpCompressionEnabled: nextWebp,
+            webpQuality: nextQuality,
+          }),
+        );
       }
       setSelected((prev) =>
         prev ? (nextItems.find((x) => x.folder === prev.folder && x.filename === prev.filename) ?? null) : null,
@@ -290,6 +304,13 @@ export default function MediaLibraryPage() {
       setMaxUploadSizeMb(json.settings.maxUploadSizeMb);
       setWebpCompressionEnabled(json.settings.webpCompressionEnabled);
       setWebpQuality(json.settings.webpQuality);
+      setSavedMediaSettingsSnapshot(
+        serializeUnsaved({
+          maxUploadSizeMb: json.settings.maxUploadSizeMb,
+          webpCompressionEnabled: json.settings.webpCompressionEnabled,
+          webpQuality: json.settings.webpQuality,
+        }),
+      );
       toast.add({
         title: "تم حفظ إعدادات الوسائط",
         description: `الحد الأقصى للرفع الآن ${json.settings.maxUploadSizeMb} MB (بدون تقييد للمقاسات).`,
@@ -593,7 +614,12 @@ export default function MediaLibraryPage() {
       {/* Settings Ladder (4MB – 100MB) + Upload Box */}
       <section className="grid gap-6 lg:grid-cols-12">
         {/* Settings Card */}
-        <Card className="min-w-0 lg:col-span-5">
+        <Card
+          className="min-w-0 lg:col-span-5"
+          unsaved={
+            serializeUnsaved({ maxUploadSizeMb, webpCompressionEnabled, webpQuality }) !== savedMediaSettingsSnapshot
+          }
+        >
           <CardHeader className="pb-3">
             <CardTitle className="text-base font-bold">تخصيص حجم الرفع والضغط (Admin Media Rules)</CardTitle>
             <CardDescription className="text-xs">
@@ -891,7 +917,14 @@ export default function MediaLibraryPage() {
 
       {/* File Inspector & Management Drawer */}
       <Sheet open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
-        <SheetContent side="left" className="flex w-[95vw] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg" dir="rtl">
+        <SheetContent
+          side="left"
+          data-unsaved={unsavedAttr(
+            Boolean(selected && renameStem.trim() !== selected.filename.replace(/\.[a-z0-9]+$/i, "")),
+          )}
+          className="flex w-[95vw] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
+          dir="rtl"
+        >
           {selected && (
             <>
               <SheetHeader className="border-b bg-muted/30 px-5 py-4 text-start">

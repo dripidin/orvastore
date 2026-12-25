@@ -401,6 +401,7 @@ export function TikTokLeadsIntegrationCard({
   const [defaultDeliveryType, setDefaultDeliveryType] = React.useState<TikTokDeliveryType>("DOMICILE");
   const [autoCreateOrder, setAutoCreateOrder] = React.useState<boolean>(true);
   const [mappingSyncEnabled, setMappingSyncEnabled] = React.useState<boolean>(true);
+  const [mappingBaseline, setMappingBaseline] = React.useState<string>("");
   const [mappingError, setMappingError] = React.useState<string | null>(null);
 
   // ── Historical Reconciliation Selector ────────────────────────────────────
@@ -769,12 +770,26 @@ export function TikTokLeadsIntegrationCard({
 
   const openMappingDialog = (form: PublicTikTokForm) => {
     if (form.status === "DELETED") return;
+    const nextProductId = form.mapping?.productId ?? catalogProducts[0]?.id ?? "";
+    const nextWilayaCode = form.mapping?.defaultWilayaCode ?? 16;
+    const nextDeliveryType = form.mapping?.defaultDeliveryType ?? "DOMICILE";
+    const nextAutoCreate = form.mapping?.autoCreateOrder ?? true;
+    const nextSyncEnabled = form.mapping ? form.syncEnabled : true;
     setMappingForm(form);
-    setSelectedProductId(form.mapping?.productId ?? catalogProducts[0]?.id ?? "");
-    setDefaultWilayaCode(form.mapping?.defaultWilayaCode ?? 16);
-    setDefaultDeliveryType(form.mapping?.defaultDeliveryType ?? "DOMICILE");
-    setAutoCreateOrder(form.mapping?.autoCreateOrder ?? true);
-    setMappingSyncEnabled(form.mapping ? form.syncEnabled : true);
+    setSelectedProductId(nextProductId);
+    setDefaultWilayaCode(nextWilayaCode);
+    setDefaultDeliveryType(nextDeliveryType);
+    setAutoCreateOrder(nextAutoCreate);
+    setMappingSyncEnabled(nextSyncEnabled);
+    setMappingBaseline(
+      JSON.stringify({
+        selectedProductId: nextProductId,
+        defaultWilayaCode: nextWilayaCode,
+        defaultDeliveryType: nextDeliveryType,
+        autoCreateOrder: nextAutoCreate,
+        mappingSyncEnabled: nextSyncEnabled,
+      }),
+    );
     setMappingError(null);
   };
 
@@ -2313,7 +2328,24 @@ export function TikTokLeadsIntegrationCard({
           if (!open && !isAnyActionBusy) setMappingForm(null);
         }}
       >
-        <DialogContent size="lg" className="max-h-[90dvh] overflow-y-auto" dir="rtl">
+        <DialogContent
+          size="lg"
+          data-unsaved={
+            mappingForm &&
+            mappingBaseline.length > 0 &&
+            JSON.stringify({
+              selectedProductId,
+              defaultWilayaCode,
+              defaultDeliveryType,
+              autoCreateOrder,
+              mappingSyncEnabled,
+            }) !== mappingBaseline
+              ? "true"
+              : undefined
+          }
+          className="max-h-[90dvh] overflow-y-auto"
+          dir="rtl"
+        >
           <DialogHeader>
             <DialogTitle className="text-right">ربط النموذج الفوري بمنتج من كتالوج ORVA</DialogTitle>
             <DialogDescription className="text-right text-xs">

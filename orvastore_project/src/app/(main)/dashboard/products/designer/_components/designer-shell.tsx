@@ -5,6 +5,7 @@ import type React from "react";
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { unsavedAttr } from "@/lib/ui/unsaved";
 import { cn } from "@/lib/utils";
 
 import { TopToolbar } from "./top-toolbar";
@@ -91,6 +92,7 @@ export function DesignerShell({
 
         {/* Right Sidebar: Inspector */}
         <aside
+          data-unsaved={unsavedAttr(toolbarProps.isDirty)}
           className={cn(
             "shrink-0 flex flex-col border rounded-xl bg-card overflow-hidden transition-all duration-200",
             rightCollapsed ? "w-0 border-0 opacity-0 overflow-hidden" : "w-[320px]",

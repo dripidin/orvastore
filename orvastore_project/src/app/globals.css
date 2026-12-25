@@ -381,17 +381,25 @@ html[data-order-transition="true"]::view-transition-new(root) {
   }
 }
 
-/* Modified-but-unsaved Settings / Gateways card indicator:
- * 3-point glowing line spaced 21% apart (29% glowing orange, 50% vibrant cold cyan, 71% glowing orange) */
-:is([data-slot="card"], [data-slot="frame-panel"])[data-unsaved="true"] {
+/* Canonical dashboard-wide modified-but-unsaved indicator:
+ * 3-point glowing top line spaced 21% apart (29% glowing orange, 50% vibrant cold cyan, 71% glowing orange).
+ * Works on Cards, FramePanels, Dialogs, Sheets, toolbars, and any editable container with data-unsaved="true". */
+[data-unsaved="true"] {
   position: relative;
-  overflow: hidden;
   box-shadow:
     0 0 0 1px rgba(255, 115, 0, 0.34),
     0 0 22px -6px rgba(0, 229, 255, 0.24);
 }
 
-:is([data-slot="card"], [data-slot="frame-panel"])[data-unsaved="true"]::before {
+:is([data-slot="card"], [data-slot="frame-panel"])[data-unsaved="true"] {
+  overflow: hidden;
+}
+
+:not([data-slot="card"]):not([data-slot="frame-panel"])[data-unsaved="true"] {
+  overflow-x: clip;
+}
+
+[data-unsaved="true"]::before {
   content: "";
   position: absolute;
   top: 0;
@@ -400,12 +408,14 @@ html[data-order-transition="true"]::view-transition-new(root) {
   z-index: 20;
   height: 9px;
   pointer-events: none;
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
   background: linear-gradient(90deg, transparent 8%, #ff7300 29%, #00e5ff 50%, #ff8811 71%, transparent 92%);
   filter: blur(7px);
   opacity: 0.88;
 }
 
-:is([data-slot="card"], [data-slot="frame-panel"])[data-unsaved="true"]::after {
+[data-unsaved="true"]::after {
   content: "";
   position: absolute;
   top: 0;
@@ -414,5 +424,7 @@ html[data-order-transition="true"]::view-transition-new(root) {
   z-index: 21;
   height: 2.5px;
   pointer-events: none;
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
   background: linear-gradient(90deg, transparent 8%, #ff7300 29%, #00e5ff 50%, #ff8811 71%, transparent 92%);
 }

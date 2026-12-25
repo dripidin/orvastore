@@ -14,6 +14,7 @@ import type { ProfitabilitySettingsConfig } from "@/lib/analytics/profitability-
 interface ProfitabilityCostsBarProps {
   settings: ProfitabilitySettingsConfig;
   adAccountCurrency: string;
+  isDirty?: boolean;
   isSaving: boolean;
   onChange: (next: ProfitabilitySettingsConfig) => void;
   onSave: (next: ProfitabilitySettingsConfig) => Promise<void>;
@@ -22,6 +23,7 @@ interface ProfitabilityCostsBarProps {
 export function ProfitabilityCostsBar({
   settings,
   adAccountCurrency,
+  isDirty = false,
   isSaving,
   onChange,
   onSave,
@@ -38,7 +40,7 @@ export function ProfitabilityCostsBar({
   };
 
   return (
-    <Card className="border-border/60 bg-card/80">
+    <Card className="border-border/60 bg-card/80" unsaved={isDirty}>
       <Collapsible open={open} onOpenChange={setOpen}>
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
           <CollapsibleTrigger className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-start text-xs">

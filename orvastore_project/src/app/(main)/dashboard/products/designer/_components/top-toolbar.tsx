@@ -18,6 +18,7 @@ import { Badge as AffectBadge } from "@/components/affectui/badge";
 import { Badge as ReuiBadge } from "@/components/reui/badge";
 import { Button } from "@/components/ui/button";
 import type { StorePageStatus } from "@/lib/repository/store-pages-types";
+import { unsavedAttr } from "@/lib/ui/unsaved";
 import { cn } from "@/lib/utils";
 
 import type { ViewportMode } from "./types";
@@ -94,7 +95,11 @@ export function TopToolbar({
   }
 
   return (
-    <div className="flex flex-col gap-2" dir="rtl">
+    <div
+      data-unsaved={unsavedAttr(isDirty)}
+      className={cn("flex flex-col gap-2 rounded-xl", isDirty && "bg-card/80 px-2.5 py-2")}
+      dir="rtl"
+    >
       {/* Row 1: Breadcrumb + Status + Actions */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">

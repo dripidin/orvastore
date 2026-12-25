@@ -26,6 +26,7 @@ import {
   type Product,
   type ProductMetaAdLink,
 } from "@/lib/repository/product-types";
+import { serializeUnsaved, unsavedAttr } from "@/lib/ui/unsaved";
 
 interface ProductMetaAdLinkDialogProps {
   open: boolean;
@@ -78,6 +79,7 @@ export function ProductMetaAdLinkDialog({
   const [ordersCountInput, setOrdersCountInput] = React.useState<string>("7");
   const [allocationWeightInput, setAllocationWeightInput] = React.useState<string>("1");
   const [directCpaInput, setDirectCpaInput] = React.useState<string>("850");
+  const [dialogBaseline, setDialogBaseline] = React.useState<string>("");
 
   React.useEffect(() => {
     if (!open) return;
@@ -100,38 +102,86 @@ export function ProductMetaAdLinkDialog({
 
     const primary = seed.find((l) => l.isPrimary) ?? seed[0] ?? currentLink;
     if (primary?.enabled) {
-      setCostMode(primary.costMode || "campaign_budget_cpa");
-      setCampaignId(primary.campaignId || "");
-      setCampaignName(primary.campaignName || "");
-      setAdId(primary.adId || "");
-      setAdName(primary.adName || "");
+      const nextCostMode = primary.costMode || "campaign_budget_cpa";
+      const nextCampaignId = primary.campaignId || "";
+      const nextCampaignName = primary.campaignName || "";
+      const nextAdId = primary.adId || "";
+      const nextAdName = primary.adName || "";
       const rate = Number(primary.exchangeRateDzd) || 245;
-      setExchangeRateDzd(String(rate));
+      const nextRate = String(rate);
+      let nextCurrency: "USD" | "DZD" = "USD";
+      let nextSpend = "25";
       if (Number(primary.campaignSpendUsd) > 0) {
-        setCurrencyMode("USD");
-        setSpendInput(String(primary.campaignSpendUsd));
+        nextCurrency = "USD";
+        nextSpend = String(primary.campaignSpendUsd);
       } else if (Number(primary.campaignSpendDzd) > 0) {
-        setCurrencyMode("DZD");
-        setSpendInput(String(primary.campaignSpendDzd));
+        nextCurrency = "DZD";
+        nextSpend = String(primary.campaignSpendDzd);
       }
-      setOrdersCountInput(String(Math.max(1, Number(primary.attributedOrdersCount) || defaultOrdersCount || 5)));
-      setAllocationWeightInput(String(Number(primary.allocationWeight ?? 1) || 1));
-      setDirectCpaInput(String(primary.computedCpaDzd || currentMarketingCostDzd || 850));
+      const nextOrders = String(Math.max(1, Number(primary.attributedOrdersCount) || defaultOrdersCount || 5));
+      const nextWeight = String(Number(primary.allocationWeight ?? 1) || 1);
+      const nextDirectCpa = String(primary.computedCpaDzd || currentMarketingCostDzd || 850);
+      setCostMode(nextCostMode);
+      setCampaignId(nextCampaignId);
+      setCampaignName(nextCampaignName);
+      setAdId(nextAdId);
+      setAdName(nextAdName);
+      setExchangeRateDzd(nextRate);
+      setCurrencyMode(nextCurrency);
+      setSpendInput(nextSpend);
+      setOrdersCountInput(nextOrders);
+      setAllocationWeightInput(nextWeight);
+      setDirectCpaInput(nextDirectCpa);
+      setDialogBaseline(
+        serializeUnsaved({
+          linksList: seed,
+          costMode: nextCostMode,
+          campaignId: nextCampaignId,
+          campaignName: nextCampaignName,
+          adId: nextAdId,
+          adName: nextAdName,
+          currencyMode: nextCurrency,
+          spendInput: nextSpend,
+          exchangeRateDzd: nextRate,
+          ordersCountInput: nextOrders,
+          allocationWeightInput: nextWeight,
+          directCpaInput: nextDirectCpa,
+        }),
+      );
     } else {
+      const nextCampaignName = `حملة Meta — ${productTitle || "ORVA"}`;
+      const safeOrders = Math.max(1, defaultOrdersCount || 10);
+      const nextOrders = String(safeOrders);
+      const baseCpa = currentMarketingCostDzd > 0 ? currentMarketingCostDzd : 850;
+      const nextDirectCpa = String(baseCpa);
+      const nextSpend = String(Number(((baseCpa * safeOrders) / 245).toFixed(2)));
       setCostMode("campaign_budget_cpa");
       setCampaignId("");
-      setCampaignName(`حملة Meta — ${productTitle || "ORVA"}`);
+      setCampaignName(nextCampaignName);
       setAdId("");
       setAdName("");
       setCurrencyMode("USD");
-      const safeOrders = Math.max(1, defaultOrdersCount || 10);
-      setOrdersCountInput(String(safeOrders));
+      setOrdersCountInput(nextOrders);
       setAllocationWeightInput("1");
-      const baseCpa = currentMarketingCostDzd > 0 ? currentMarketingCostDzd : 850;
-      setDirectCpaInput(String(baseCpa));
-      const estimatedUsd = Number(((baseCpa * safeOrders) / 245).toFixed(2));
-      setSpendInput(String(estimatedUsd));
+      setDirectCpaInput(nextDirectCpa);
+      setSpendInput(nextSpend);
       setExchangeRateDzd("245");
+      setDialogBaseline(
+        serializeUnsaved({
+          linksList: seed,
+          costMode: "campaign_budget_cpa",
+          campaignId: "",
+          campaignName: nextCampaignName,
+          adId: "",
+          adName: "",
+          currencyMode: "USD",
+          spendInput: nextSpend,
+          exchangeRateDzd: "245",
+          ordersCountInput: nextOrders,
+          allocationWeightInput: "1",
+          directCpaInput: nextDirectCpa,
+        }),
+      );
     }
   }, [open, currentLink, currentLinks, productTitle, defaultOrdersCount, currentMarketingCostDzd]);
 
@@ -321,7 +371,29 @@ export function ProductMetaAdLinkDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl" className="max-h-[90dvh] overflow-y-auto" dir="rtl">
+      <DialogContent
+        size="xl"
+        data-unsaved={unsavedAttr(
+          open &&
+            dialogBaseline.length > 0 &&
+            serializeUnsaved({
+              linksList,
+              costMode,
+              campaignId,
+              campaignName,
+              adId,
+              adName,
+              currencyMode,
+              spendInput,
+              exchangeRateDzd,
+              ordersCountInput,
+              allocationWeightInput,
+              directCpaInput,
+            }) !== dialogBaseline,
+        )}
+        className="max-h-[90dvh] overflow-y-auto"
+        dir="rtl"
+      >
         <DialogHeader>
           <DialogTitle className="text-sm font-bold flex items-center gap-2">
             <Megaphone className="size-4 text-blue-600" />

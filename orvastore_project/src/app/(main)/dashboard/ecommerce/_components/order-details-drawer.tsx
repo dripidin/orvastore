@@ -45,6 +45,7 @@ import {
 } from "@/lib/order-items";
 import { formatDzd, orvaFetch } from "@/lib/orva-api";
 import type { Product } from "@/lib/repository/product-types";
+import { serializeUnsaved, unsavedAttr } from "@/lib/ui/unsaved";
 import { useWorkspaceAudience } from "@/lib/workspace/workspace-audience";
 
 import { type OrderRow, resolveOperationalOrderBucket } from "./recent-orders-table/schema";
@@ -680,7 +681,10 @@ export function OrderDetailsDrawer({
               </div>
 
               {isEditingItems ? (
-                <div className="space-y-2.5 rounded-lg border border-dashed bg-muted/20 p-3">
+                <div
+                  data-unsaved={unsavedAttr(serializeUnsaved(draftItems) !== serializeUnsaved(currentItems))}
+                  className="space-y-2.5 rounded-lg border border-dashed bg-muted/20 p-3"
+                >
                   <div className="space-y-2">
                     {draftItems.map((item, idx) => {
                       const matchedId = findCatalogProductForItem(item);

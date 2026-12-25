@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/components/ui/toast";
 import { orvaFetch } from "@/lib/orva-api";
+import { unsavedAttr } from "@/lib/ui/unsaved";
 import { workspaceOrdersActionUrl } from "@/lib/workspace/workspace-api";
 import { useWorkspaceAudience } from "@/lib/workspace/workspace-audience";
 
@@ -125,7 +126,7 @@ export function CustomerNameEditDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="sm" className="text-right" dir="rtl">
+      <DialogContent size="sm" data-unsaved={unsavedAttr(isChanged)} className="text-right" dir="rtl">
         <DialogHeader className="text-right">
           <DialogTitle className="flex items-center gap-2 text-base font-bold">
             <span className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary">

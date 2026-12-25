@@ -37,6 +37,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { orvaFetch } from "@/lib/orva-api";
+import { serializeUnsaved, unsavedAttr } from "@/lib/ui/unsaved";
 
 interface RateLimitInfo {
   limitMinute?: number;
@@ -128,6 +129,7 @@ export function MultiCourierManagerCard() {
   // Add / Edit Courier Modal
   const [editOpen, setEditOpen] = React.useState(false);
   const [selectedPresetId, setSelectedPresetId] = React.useState<string>("custom");
+  const [editBaseline, setEditBaseline] = React.useState<string>("");
   const [formState, setFormState] = React.useState({
     id: "",
     name: "",
@@ -186,7 +188,7 @@ export function MultiCourierManagerCard() {
   const openAddDialog = (preset?: CatalogPreset) => {
     if (preset) {
       setSelectedPresetId(preset.id);
-      setFormState({
+      const nextState = {
         id: preset.id,
         name: preset.name,
         nameAr: preset.nameAr,
@@ -204,10 +206,12 @@ export function MultiCourierManagerCard() {
         thresholdKg: "3",
         homePerKgDzd: "100",
         deskPerKgDzd: "100",
-      });
+      };
+      setFormState(nextState);
+      setEditBaseline(serializeUnsaved(nextState));
     } else {
       setSelectedPresetId("custom");
-      setFormState({
+      const nextState = {
         id: "",
         name: "",
         nameAr: "",
@@ -225,14 +229,16 @@ export function MultiCourierManagerCard() {
         thresholdKg: "3",
         homePerKgDzd: "100",
         deskPerKgDzd: "100",
-      });
+      };
+      setFormState(nextState);
+      setEditBaseline(serializeUnsaved(nextState));
     }
     setEditOpen(true);
   };
 
   const openEditCourier = (c: PublicCourierDTO) => {
     setSelectedPresetId(c.id);
-    setFormState({
+    const nextState = {
       id: c.id,
       name: c.name,
       nameAr: c.nameAr,
@@ -250,7 +256,9 @@ export function MultiCourierManagerCard() {
       thresholdKg: String(c.weightPricing?.thresholdKg ?? 3),
       homePerKgDzd: String(c.weightPricing?.homePerKgDzd ?? 100),
       deskPerKgDzd: String(c.weightPricing?.deskPerKgDzd ?? 100),
-    });
+    };
+    setFormState(nextState);
+    setEditBaseline(serializeUnsaved(nextState));
     setEditOpen(true);
   };
 
@@ -733,7 +741,14 @@ export function MultiCourierManagerCard() {
 
       {/* Add / Edit Courier Dialog */}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent size="lg" className="max-h-[90dvh] overflow-y-auto" dir="rtl">
+        <DialogContent
+          size="lg"
+          data-unsaved={unsavedAttr(
+            editOpen && editBaseline.length > 0 && serializeUnsaved(formState) !== editBaseline,
+          )}
+          className="max-h-[90dvh] overflow-y-auto"
+          dir="rtl"
+        >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 font-bold text-sm">
               <Truck className="size-4 text-primary" />
