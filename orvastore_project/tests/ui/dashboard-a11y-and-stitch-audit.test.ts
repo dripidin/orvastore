@@ -73,4 +73,15 @@ const srcAsChild = collectTsx(path.join(root, "src")).filter((file) =>
 );
 check(srcAsChild.length === 0, `Zero @base-ui incompatible asChild usages in src (found ${srcAsChild.length})`);
 
+const dashboardVh = dashboardFiles.filter((file) => /\b100vh\b/.test(fs.readFileSync(file, "utf8")));
+check(dashboardVh.length === 0, `Zero 100vh occurrences in dashboard (found ${dashboardVh.length})`);
+
+for (const route of ["ecommerce", "spams", "categories", "requests", "customers-delivery"]) {
+  const pageSrc = fs.readFileSync(path.join(root, `src/app/(main)/dashboard/${route}/page.tsx`), "utf8");
+  check(
+    !pageSrc.includes('"use client"') && pageSrc.includes("export const metadata"),
+    `Dashboard route /dashboard/${route} is a Server Component exporting metadata`,
+  );
+}
+
 console.log(`\nALL ${passed} AUDIT CHECKS PASSED!`);
