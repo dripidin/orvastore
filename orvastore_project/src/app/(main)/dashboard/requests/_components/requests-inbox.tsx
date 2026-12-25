@@ -4,11 +4,13 @@ import * as React from "react";
 
 import { Inbox, Lightbulb, Mail, MapPin, Phone, RefreshCw, Server, Trash2 } from "lucide-react";
 
+import { confirmAction } from "@/components/confirm-action-host";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { toast } from "@/components/ui/toast";
 import { orvaFetch } from "@/lib/orva-api";
 
 interface ProductRequest {
@@ -101,12 +103,23 @@ export function RequestsInbox() {
   }, [loadMailbox]);
 
   const remove = async (id: string) => {
-    if (!window.confirm("حذف هذا الطلب؟")) return;
+    const confirmed = await confirmAction({
+      title: "حذف طلب المنتج؟",
+      description: "لا يمكن التراجع عن حذف هذا الطلب من صندوق الطلبات.",
+      confirmLabel: "حذف الطلب",
+      destructive: true,
+    });
+    if (!confirmed) return;
     const res = await orvaFetch(`/api/product-requests?id=${encodeURIComponent(id)}`, {
       method: "DELETE",
       credentials: "same-origin",
     });
-    if (res.ok) setItems((prev) => prev.filter((r) => r.id !== id));
+    if (res.ok) {
+      setItems((prev) => prev.filter((r) => r.id !== id));
+      toast.add({ title: "تم حذف الطلب.", type: "success" });
+    } else {
+      toast.add({ title: "تعذر حذف الطلب. حاول مجدداً.", type: "error" });
+    }
   };
 
   const filtered = items.filter((r) =>
@@ -225,10 +238,10 @@ export function RequestsInbox() {
                         <p className="truncate text-sm font-semibold">
                           {message.subject}
                           {message.unread && (
-                            <span
-                              className="ms-2 inline-block size-2 rounded-full bg-primary"
-                              aria-label="غير مقروءة"
-                            />
+                            <>
+                              <span className="ms-2 inline-block size-2 rounded-full bg-primary" aria-hidden="true" />
+                              <span className="sr-only">غير مقروءة</span>
+                            </>
                           )}
                         </p>
                         <p className="mt-1 truncate text-xs text-muted-foreground">{message.from}</p>

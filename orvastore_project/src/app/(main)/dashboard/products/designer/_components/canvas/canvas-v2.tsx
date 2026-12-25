@@ -1756,7 +1756,7 @@ export function CanvasV2({
         fontFamily: "var(--theme-font-body, var(--font-sans))",
         borderColor: "var(--theme-color-border, #e2e8f0)",
         direction: "rtl",
-        minHeight: "calc(100vh - 280px)",
+        minHeight: "calc(100dvh - 280px)",
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-[10px] opacity-75">

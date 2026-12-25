@@ -34,7 +34,7 @@ export function DesignerShell({
   onToggleRight,
 }: DesignerShellProps) {
   return (
-    <div className="flex flex-col gap-3 h-[calc(100vh-4rem)]" dir="rtl">
+    <div className="flex h-[calc(100dvh-4rem)] flex-col gap-3" dir="rtl">
       {/* Top Toolbar */}
       <TopToolbar {...toolbarProps} />
 
@@ -57,7 +57,10 @@ export function DesignerShell({
         </aside>
 
         {/* Center: Canvas */}
-        <main className="flex-1 min-w-0 flex flex-col border rounded-xl bg-slate-50 overflow-hidden">
+        <section
+          aria-label="المعاينة الحية"
+          className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-slate-50"
+        >
           {/* Canvas Header */}
           <div className="flex items-center justify-between border-b bg-background px-3 py-2 shrink-0">
             <div className="flex items-center gap-2">
@@ -84,7 +87,7 @@ export function DesignerShell({
 
           {/* Canvas Content */}
           <div className="flex-1 overflow-auto p-4">{children}</div>
-        </main>
+        </section>
 
         {/* Right Sidebar: Inspector */}
         <aside

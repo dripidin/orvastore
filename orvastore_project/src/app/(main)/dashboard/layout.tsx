@@ -33,6 +33,12 @@ function DashboardShell({
 
   return (
     <AdminSessionGate>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:start-3 focus:z-[100] focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:font-medium focus:text-primary-foreground focus:text-sm focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-ring"
+      >
+        تجاوز إلى المحتوى
+      </a>
       <OrderSoundWatcher />
       <TeamChatWatcher />
       <FloatingAIChat />
@@ -82,9 +88,13 @@ function DashboardShell({
             </div>
           </header>
           {/* Pages can set data-content-padding="false" to render full-bleed app layouts. */}
-          <div className="min-h-0 min-w-0 flex-1 overflow-x-clip p-4 has-data-[content-padding=false]:p-0 md:p-6 md:has-data-[content-padding=false]:p-0">
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="min-h-0 min-w-0 flex-1 overflow-x-clip p-4 outline-none has-data-[content-padding=false]:p-0 md:p-6 md:has-data-[content-padding=false]:p-0"
+          >
             {children}
-          </div>
+          </main>
         </SidebarInset>
       </SidebarProvider>
     </AdminSessionGate>

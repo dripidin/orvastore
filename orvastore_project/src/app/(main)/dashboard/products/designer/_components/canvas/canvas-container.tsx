@@ -90,7 +90,7 @@ export function CanvasContainer({
         maxWidth: VIEWPORT_MAX_WIDTH[viewport],
         fontFamily: "var(--font-sans)",
         direction: "rtl",
-        minHeight: "calc(100vh - 280px)",
+        minHeight: "calc(100dvh - 280px)",
       }}
     >
       {/* Top Reassurance Notice Bar */}

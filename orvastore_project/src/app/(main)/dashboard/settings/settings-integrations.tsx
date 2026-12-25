@@ -801,7 +801,13 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
   };
 
   const _handleClearRedex = async () => {
-    if (!confirm("هل أنت متأكد من رغبتك في مسح رمز RedEx API Token من الخادم نهائياً؟")) return;
+    const confirmed = await confirmAction({
+      title: "مسح رمز RedEx API؟",
+      description: "سيتم حذف رمز RedEx API Token من الخادم نهائياً وتوقّف المزامنة التلقائية.",
+      confirmLabel: "مسح الرمز",
+      destructive: true,
+    });
+    if (!confirmed) return;
     setRedexSaving(true);
     try {
       await callSettingsApi({ action: "delete", integration: "redex", field: "apiToken" });
@@ -925,7 +931,13 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
   };
 
   const handleClearTelegram = async () => {
-    if (!confirm("هل أنت متأكد من رغبتك في مسح رمز Telegram Bot Token من الخادم نهائياً؟")) return;
+    const confirmed = await confirmAction({
+      title: "مسح رمز بوت تيليجرام؟",
+      description: "سيتم حذف Telegram Bot Token من الخادم نهائياً وتوقّف إشعارات الطلبيات الفورية.",
+      confirmLabel: "مسح الرمز",
+      destructive: true,
+    });
+    if (!confirmed) return;
     setTgSaving(true);
     try {
       await callSettingsApi({ action: "delete", integration: "telegram", field: "botToken" });
@@ -1041,7 +1053,13 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
   };
 
   const handleClearMetaPixelId = async () => {
-    if (!confirm("هل أنت متأكد من إزالة معرّف Meta Pixel من الخادم؟ سيتوقف التتبع في المتصفح.")) return;
+    const confirmed = await confirmAction({
+      title: "إزالة معرّف Meta Pixel؟",
+      description: "سيتوقف تتبع المتصفح في جميع صفحات المتجر حتى إعادة إضافة معرّف البكسل.",
+      confirmLabel: "إزالة المعرّف",
+      destructive: true,
+    });
+    if (!confirmed) return;
     setMetaSaving(true);
     try {
       await callSettingsApi({ action: "delete", integration: "metaPixel", field: "pixelId" });
@@ -1168,7 +1186,13 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
   };
 
   const handleClearMetaToken = async () => {
-    if (!confirm("هل أنت متأكد من مسح رمز Meta Conversions API Token من الخادم؟")) return;
+    const confirmed = await confirmAction({
+      title: "مسح رمز Meta CAPI؟",
+      description: "سيتوقف إرسال أحداث الخادم (Purchase / OrderDelivered) حتى إدخال رمز جديد.",
+      confirmLabel: "مسح الرمز",
+      destructive: true,
+    });
+    if (!confirmed) return;
     setMetaSaving(true);
     try {
       await callSettingsApi({ action: "delete", integration: "metaPixel", field: "capiToken" });
@@ -1327,7 +1351,13 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
   };
 
   const handleClearTikTokPixelId = async () => {
-    if (!confirm("هل أنت متأكد من إزالة معرّف TikTok Pixel من المتجر؟ سيتوقف حقن البكسل.")) return;
+    const confirmed = await confirmAction({
+      title: "إزالة معرّف TikTok Pixel؟",
+      description: "سيتوقف حقن TikTok Pixel في صفحات المتجر حتى إعادة ضبطه.",
+      confirmLabel: "إزالة المعرّف",
+      destructive: true,
+    });
+    if (!confirmed) return;
     setTtPixelSaving(true);
     try {
       await callSettingsApi({ action: "delete", integration: "tiktokPixel", field: "pixelId" });
@@ -1439,7 +1469,13 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
   };
 
   const handleClearGeminiKey = async () => {
-    if (!confirm("هل أنت متأكد من رغبتك في مسح مفتاح Gemini API Key من الخادم؟")) return;
+    const confirmed = await confirmAction({
+      title: "مسح مفتاح Gemini API؟",
+      description: "سيتوقف Orva Agent AI عن توليد التقارير والردود الذكية حتى إضافة مفتاح جديد.",
+      confirmLabel: "مسح المفتاح",
+      destructive: true,
+    });
+    if (!confirmed) return;
     setGeminiSaving(true);
     setGeminiFeedback(null);
     setGeminiTestReport(null);

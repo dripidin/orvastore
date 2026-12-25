@@ -56,6 +56,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   return (
     <html
       lang="ar"
+      dir="rtl"
       className={fontVars}
       data-theme-mode={theme_mode}
       data-theme-preset={theme_preset}

@@ -574,7 +574,11 @@ export default function ProductPageDesigner() {
   const handleDemoSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!demoCustomerName.trim() || !demoPhone.trim()) {
-      alert("يرجى ملء الاسم ورقم الهاتف في المعاينة التجريبية.");
+      toast.add({
+        title: "بيانات المعاينة ناقصة",
+        description: "يرجى ملء الاسم ورقم الهاتف في المعاينة التجريبية.",
+        type: "warning",
+      });
       return;
     }
     const mockOrderId = `ORD_DEMO_${Math.floor(10000 + Math.random() * 90000)}`;

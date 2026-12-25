@@ -25,6 +25,7 @@ import {
   Upload,
 } from "lucide-react";
 
+import { confirmAction } from "@/components/confirm-action-host";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -223,12 +224,14 @@ export default function MediaLibraryPage() {
   };
 
   const handleCleanupLegacyBucket = async () => {
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(
-        "هل أنت متأكد من حذف الملفات المؤرشفة في سلة Supabase product-images؟ (تأكد من أن جميع الصور تعمل الآن من Hostinger)",
-      )
-    ) {
+    const confirmed = await confirmAction({
+      title: "حذف أرشيف Supabase Storage؟",
+      description:
+        "سيتم حذف الملفات المؤرشفة من سلة product-images. تأكد أولاً أن جميع الصور تعمل من استضافة Hostinger.",
+      confirmLabel: "حذف الأرشيف",
+      destructive: true,
+    });
+    if (!confirmed) {
       return;
     }
     setCleaningLegacyBucket(true);

@@ -563,7 +563,7 @@ export function AlgeriaMap({
           >
             <Plus className="size-4" />
           </Button>
-          <div className="text-[10px] font-mono text-muted-foreground select-none py-0.5">
+          <div className="py-0.5 font-mono text-[10px] text-muted-foreground tabular-nums">
             {Math.round(transform.k * 100)}%
           </div>
           <Button
@@ -713,7 +713,9 @@ export function AlgeriaMap({
             {demandMetrics.has(hoveredInfo.code) ? (
               <div className="space-y-1 text-[11px]">
                 <div className="flex justify-between bg-primary/10 rounded px-2 py-1 font-semibold">
-                  <span className="text-primary">{activeMetricTitle || "المؤشر"}:</span>
+                  <span className="text-primary">
+                    {activeMetricTitle && activeMetricTitle.trim().length > 0 ? activeMetricTitle : "المؤشر"}:
+                  </span>
                   <span className="font-mono text-primary font-bold">
                     {demandMetrics.get(hoveredInfo.code)?.formattedValue}
                   </span>

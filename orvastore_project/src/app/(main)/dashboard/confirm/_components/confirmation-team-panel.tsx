@@ -39,6 +39,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { toast } from "@/components/ui/toast";
 import { useTeamChatUnread } from "@/hooks/use-team-chat-inbox";
 import { orvaFetch } from "@/lib/orva-api";
 import type { ChatOrderMentionSummary } from "@/lib/team/order-mentions";
@@ -245,7 +246,11 @@ export function ConfirmationTeamPanel() {
         if (data.newPassword) {
           navigator.clipboard?.writeText(data.newPassword).catch(() => undefined);
           setError("");
-          alert(`تم إعادة توليد كلمة المرور: ${data.newPassword}\nتم نسخها إلى الحافظة.`);
+          toast.add({
+            title: "تم إعادة توليد كلمة المرور",
+            description: `تم النسخ إلى الحافظة: ${data.newPassword}`,
+            type: "success",
+          });
         }
         await load(true);
       } catch {
@@ -721,7 +726,9 @@ export function ConfirmationTeamPanel() {
                                   className="h-7 gap-1 text-[11px] text-amber-600"
                                   title="إعادة توليد كلمة المرور"
                                 >
-                                  <RefreshCw className={`size-3 ${resettingPassword === row.memberId ? "animate-spin" : ""}`} />
+                                  <RefreshCw
+                                    className={`size-3 ${resettingPassword === row.memberId ? "animate-spin" : ""}`}
+                                  />
                                 </Button>
                               </div>
                             </td>
