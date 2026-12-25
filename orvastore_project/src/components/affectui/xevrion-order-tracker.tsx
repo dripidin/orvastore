@@ -279,7 +279,9 @@ export function OrderTracker({
 
   const reachedAt = effectiveStops[clampedCurrent]?.at;
   const etaDay = calendarDayInZone(eta);
-  const refDay = calendarDayInZone(reachedAt) ?? calendarDayInZone(new Date().toISOString());
+  const todayDay = calendarDayInZone(new Date().toISOString());
+  const reachedDay = calendarDayInZone(reachedAt);
+  const refDay = todayDay !== null && reachedDay !== null ? Math.max(todayDay, reachedDay) : (reachedDay ?? todayDay);
   const daysLeft = etaDay !== null && refDay !== null ? Math.max(0, etaDay - refDay) : 0;
   const etaLabel = formatSafe(eta, { weekday: "long", month: "short", day: "numeric" });
 

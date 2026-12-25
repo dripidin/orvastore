@@ -1,4 +1,4 @@
-import { Geist, Inter } from "next/font/google";
+import { Geist } from "next/font/google";
 import localFont from "next/font/local";
 
 export const thmanyahSans = localFont({
@@ -57,12 +57,6 @@ export const geist = Geist({
   display: "swap",
 });
 
-export const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-inter",
-  display: "swap",
-});
-
 export const fontRegistry = {
   thmanyah: {
     label: "Thmanyah Sans (الافتراضي)",
@@ -90,7 +84,9 @@ export type FontKey = keyof typeof fontRegistry;
 
 export const fontKeys = Object.keys(fontRegistry) as FontKey[];
 
-export const fontVars = [...Object.values(fontRegistry).map(({ font }) => font.variable), inter.variable].join(" ");
+export const fontVars = Object.values(fontRegistry)
+  .map(({ font }) => font.variable)
+  .join(" ");
 
 export const fontOptions = fontKeys.map((key) => ({
   key,

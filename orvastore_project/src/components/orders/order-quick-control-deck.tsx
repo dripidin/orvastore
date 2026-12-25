@@ -32,6 +32,7 @@ import {
   AnimatedStageContainer,
   TAB_INDICATOR_SPRING,
 } from "@/components/orders/animated-stage-container";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
@@ -149,7 +150,7 @@ export function OrderQuickControlDeck({
   }, [baseItems]);
 
   React.useEffect(() => {
-    if (catalogLoaded) return;
+    if (activeTab !== "items" || catalogLoaded) return;
     let cancelled = false;
     orvaFetch("/api/store-products")
       .then((r) => r.json())
@@ -164,7 +165,7 @@ export function OrderQuickControlDeck({
     return () => {
       cancelled = true;
     };
-  }, [catalogLoaded]);
+  }, [activeTab, catalogLoaded]);
 
   const itemsSerializedBase = React.useMemo(
     () => baseItems.map((i) => `${i.productId ?? i.productName}:${i.quantity}:${i.unitPrice}`).join("|"),
@@ -568,197 +569,63 @@ export function OrderQuickControlDeck({
     ? workspaceOrdersActionUrl(workspace, "label_pdf", `tracking=${encodeURIComponent(trackingCode)}`)
     : null;
 
-  const handleSwapPrimaryCatalogProduct = (productId: string) => {
-    const picked = catalogProducts.find((p) => p.id === productId);
-    if (!picked) return;
-    const unitPrice = Math.round(picked.sellingPrice);
-    setDraftItems((prev) => {
-      if (prev.length === 0) {
-        return [
-          {
-            productId: picked.id,
-            packId: picked.slug ? picked.slug.toUpperCase() : (picked.sku ?? null),
-            sku: picked.sku ?? picked.slug ?? null,
-            productName: picked.title,
-            quantity: 1,
-            unitPrice,
-            lineTotal: unitPrice,
-          },
-        ];
-      }
-      return prev.map((it, idx) =>
-        idx === 0
-          ? {
-              ...it,
-              productId: picked.id,
-              packId: picked.slug ? picked.slug.toUpperCase() : (picked.sku ?? it.packId ?? null),
-              sku: picked.sku ?? picked.slug ?? it.sku ?? null,
-              productName: picked.title,
-              unitPrice,
-              lineTotal: unitPrice * it.quantity,
-            }
-          : it,
-      );
-    });
-  };
-
-  const primaryItem = draftItems[0] ?? null;
-  const primarySkuLabel =
-    primaryItem?.sku?.trim() ||
-    (primaryItem?.packId ? primaryItem.packId.toLowerCase() : "") ||
-    (primaryItem?.productId ? primaryItem.productId.toLowerCase() : "legacy-pack1");
-
   return (
     <div
       ref={deckRef}
       data-unsaved={unsavedAttr(anyUnsaved)}
-      className="space-y-4 rounded-[8px] border border-[#1E2538] bg-[#0A0E1A] p-4 text-[#E8ECF4]"
+      className="rounded-2xl border border-border/80 bg-muted/25 p-2.5 space-y-2.5"
       dir="rtl"
     >
-      {/* 1. Communication & Dispatch Row: [اتصال] [واتساب] [نسخ] [تحويل] */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      {/* 1. Direct 1-Tap Contact & Dispatch Dock */}
+      <div className="flex flex-wrap items-center gap-1.5">
         {order.phone ? (
           <a
             href={`tel:${order.phone}`}
-            className="orva-dispatch-btn inline-flex h-8 items-center justify-center gap-1.5 rounded-[4px] border border-[#1E2538] bg-[#141929] px-2.5 font-medium text-[12px] text-[#E8ECF4] hover:border-[#2C3650] hover:bg-[#1B2236]"
+            className="inline-flex min-h-9 sm:min-h-7 flex-1 items-center justify-center gap-1 rounded-xl border bg-background px-2.5 font-medium text-[11px] text-foreground shadow-2xs transition-[background-color,border-color,scale] duration-150 ease-out hover:bg-muted active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
           >
-            <Phone className="size-3.5 text-[#10B981]" aria-hidden="true" />
+            <Phone className="size-3 text-emerald-600 dark:text-emerald-400" />
             <span>اتصال</span>
           </a>
-        ) : (
-          <span className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[4px] border border-[#1E2538] bg-[#141929]/50 px-2.5 text-[12px] text-[#8B95A8]">
-            <Phone className="size-3.5" aria-hidden="true" />
-            <span>بلا هاتف</span>
-          </span>
-        )}
+        ) : null}
 
-        <OrderWhatsAppButton
-          orderId={order.id}
-          mode={workspace}
-          className="orva-dispatch-btn h-8 w-full justify-center rounded-[4px] border-[#1E2538] bg-[#141929] px-2.5 font-medium text-[12px] text-[#E8ECF4] hover:border-[#10B981]/50 hover:bg-[#10B981]/12 hover:text-[#10B981]"
-        />
+        <OrderWhatsAppButton orderId={order.id} mode={workspace} />
 
         <button
           type="button"
           onClick={handleCopySlip}
-          className="orva-dispatch-btn inline-flex h-8 items-center justify-center gap-1.5 rounded-[4px] border border-[#1E2538] bg-[#141929] px-2.5 font-medium text-[12px] text-[#E8ECF4] hover:border-[#2C3650] hover:bg-[#1B2236]"
+          className="inline-flex min-h-9 sm:min-h-7 items-center justify-center gap-1 rounded-xl border bg-background px-2.5 font-medium text-[11px] text-foreground shadow-2xs transition-[background-color,border-color,scale] duration-150 ease-out hover:bg-muted enabled:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
           title="نسخ ملخص الطلبية"
         >
-          <AnimatedCopyIcon copied={copiedSlip} className="size-3.5 text-[#8B95A8]" />
+          <AnimatedCopyIcon copied={copiedSlip} className="size-3" />
           <span>نسخ</span>
         </button>
 
-        {!isTerminal ? (
+        {!sentToCourier && !isTerminal ? (
+          <button
+            type="button"
+            onClick={onOpenPushDialog}
+            className="inline-flex min-h-9 sm:min-h-7 items-center justify-center gap-1 rounded-xl bg-emerald-600 px-2.5 font-semibold text-[11px] text-white shadow-2xs transition-[background-color,scale] duration-150 ease-out hover:bg-emerald-700 enabled:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <Truck className="size-3" />
+            <span>إرسال</span>
+          </button>
+        ) : !isTerminal ? (
           <button
             type="button"
             onClick={onOpenSwitchDialog}
-            className="orva-dispatch-btn inline-flex h-8 items-center justify-center gap-1.5 rounded-[4px] border border-[#1E2538] bg-[#141929] px-2.5 font-medium text-[12px] text-[#E8ECF4] hover:border-[#F97316]/50 hover:bg-[#F97316]/12 hover:text-[#F97316]"
+            className="inline-flex min-h-9 sm:min-h-7 items-center justify-center gap-1 rounded-xl border bg-background px-2.5 font-medium text-[11px] text-foreground shadow-2xs transition-[background-color,scale] duration-150 ease-out hover:bg-muted enabled:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
           >
-            <RefreshCw className="size-3.5 text-[#F97316]" aria-hidden="true" />
+            <RefreshCw className="size-3 text-amber-600" />
             <span>تحويل</span>
           </button>
-        ) : (
-          <button
-            type="button"
-            disabled
-            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[4px] border border-[#1E2538] bg-[#141929]/50 px-2.5 font-medium text-[12px] text-[#8B95A8] opacity-60"
-          >
-            <RefreshCw className="size-3.5" aria-hidden="true" />
-            <span>مقفلة</span>
-          </button>
-        )}
+        ) : null}
       </div>
 
-      {/* 2. Primary Product + Quantity [+ 1 -] + SKU Dropdown + Shipping COD Row */}
-      <div className="space-y-2.5 rounded-[6px] border border-[#1E2538] bg-[#141929] p-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <div className="text-[11px] text-[#8B95A8]">المنتج الأساسي</div>
-            <div className="truncate font-medium text-[14px] text-[#E8ECF4]">
-              {primaryItem?.productName || order.items || "—"}
-            </div>
-          </div>
-
-          {primaryItem ? (
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                onClick={() => handleUpdateQty(0, 1)}
-                aria-label="زيادة الكمية"
-                className="orva-dispatch-btn grid size-7 place-items-center rounded-[4px] border border-[#1E2538] bg-[#0A0E1A] text-[#E8ECF4] hover:border-[#2C3650] hover:bg-[#1B2236]"
-              >
-                <Plus className="size-3.5" />
-              </button>
-              <span className="min-w-7 text-center font-mono font-semibold text-[13px] text-[#E8ECF4] tabular-nums">
-                {primaryItem.quantity}
-              </span>
-              <button
-                type="button"
-                onClick={() => handleUpdateQty(0, -1)}
-                disabled={primaryItem.quantity <= 1}
-                aria-label="إنقاص الكمية"
-                className="orva-dispatch-btn grid size-7 place-items-center rounded-[4px] border border-[#1E2538] bg-[#0A0E1A] text-[#E8ECF4] hover:border-[#2C3650] hover:bg-[#1B2236] disabled:opacity-40"
-              >
-                <Minus className="size-3.5" />
-              </button>
-            </div>
-          ) : null}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#1E2538] pt-2.5 text-[12px]">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <span className="shrink-0 text-[#8B95A8]">SKU:</span>
-            {catalogProducts.length > 0 ? (
-              <Select
-                value={primaryItem?.productId ?? ""}
-                onValueChange={(val) => {
-                  if (val) handleSwapPrimaryCatalogProduct(val);
-                }}
-              >
-                <SelectTrigger className="h-7 min-w-[130px] flex-1 rounded-[4px] border-[#1E2538] bg-[#0A0E1A] px-2 font-mono text-[11px] text-[#E8ECF4]">
-                  <SelectValue placeholder={primarySkuLabel}>{primarySkuLabel}</SelectValue>
-                </SelectTrigger>
-                <SelectContent dir="rtl" className="border-[#1E2538] bg-[#141929] text-[12px] text-[#E8ECF4]">
-                  {catalogProducts.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.sku || p.slug || p.id} — {p.title}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <span
-                className="truncate rounded-[4px] border border-[#1E2538] bg-[#0A0E1A] px-2 py-0.5 font-mono text-[11px] text-[#E8ECF4]"
-                dir="ltr"
-              >
-                {primarySkuLabel}
-              </span>
-            )}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            <span className="text-[#8B95A8]">COD توصيل:</span>
-            <span className="font-semibold text-[#F97316] tabular-nums">{order.shippingFee || "600 د.ج"}</span>
-            {isItemsDirty ? (
-              <button
-                type="button"
-                disabled={savingItems}
-                onClick={() => void handleSaveItems()}
-                className="orva-dispatch-btn inline-flex h-7 items-center gap-1 rounded-[4px] bg-[#F97316] px-2.5 font-semibold text-[#0A0E1A] text-[11px]"
-              >
-                {savingItems ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
-                <span>حفظ</span>
-              </button>
-            ) : null}
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Segmented CRUD Mode Switcher */}
+      {/* 2. Apple-Style Critically-Damped Segmented Mode Switcher */}
       <div
         role="tablist"
         aria-label="تحكم سريع في الطلبية"
-        className="grid grid-cols-4 gap-1 rounded-[6px] border border-[#1E2538] bg-[#141929] p-1"
+        className="grid grid-cols-4 gap-1 rounded-xl border border-border/60 bg-background/70 p-1 backdrop-blur-xs"
       >
         {CONTROL_TABS.map((tab) => {
           const Icon = tab.icon;
@@ -774,21 +641,21 @@ export function OrderQuickControlDeck({
               role="tab"
               aria-selected={active}
               onClick={() => setActiveTab(tab.id)}
-              className={`relative flex h-7 items-center justify-center gap-1 rounded-[4px] px-1.5 font-medium text-[11px] transition-colors duration-150 select-none focus-visible:outline-2 focus-visible:outline-[#F97316] ${
-                active ? "text-[#E8ECF4]" : "text-[#8B95A8] hover:text-[#E8ECF4]"
+              className={`relative flex min-h-9 sm:min-h-7 items-center justify-center gap-1 rounded-lg px-1.5 font-medium text-[11px] transition-colors duration-150 select-none focus-visible:outline-2 focus-visible:outline-ring ${
+                active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
               }`}
             >
               {active ? (
                 <motion.span
                   layoutId="order-control-segment-indicator"
                   transition={TAB_INDICATOR_SPRING}
-                  className="absolute inset-0 rounded-[4px] border border-[#2C3650] bg-[#1B2236]"
+                  className="absolute inset-0 rounded-lg border border-border/70 bg-muted/90 shadow-2xs dark:bg-muted"
                 />
               ) : null}
               <Icon className="relative z-10 size-3 shrink-0" />
               <span className="relative z-10 truncate">{tab.label}</span>
               {hasTabDot ? (
-                <span className="relative z-10 size-1.5 shrink-0 rounded-full bg-[#F97316]" aria-hidden="true" />
+                <span className="relative z-10 size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
               ) : null}
             </button>
           );
@@ -798,14 +665,14 @@ export function OrderQuickControlDeck({
       {/* 3. Measured-Height Active Control Panel */}
       <AnimatedStageContainer stageKey={activeTab}>
         {activeTab === "contact" ? (
-          <form onSubmit={(e) => void handleSaveContact(e)} className="space-y-2.5 text-[12px]">
-            <div className="grid grid-cols-2 gap-2">
+          <form onSubmit={(e) => void handleSaveContact(e)} className="space-y-2 text-xs">
+            <div className="grid grid-cols-2 gap-1.5">
               <Input
                 value={nameDraft}
                 onChange={(e) => setNameDraft(e.target.value)}
                 placeholder="اسم العميل"
                 aria-label="اسم العميل"
-                className="h-8 rounded-[4px] border-[#1E2538] bg-[#141929] text-[12px] text-[#E8ECF4] placeholder:text-[#8B95A8]"
+                className="h-8 bg-background text-xs"
               />
               <Input
                 value={phoneDraft}
@@ -813,7 +680,7 @@ export function OrderQuickControlDeck({
                 placeholder="05 / 06 / 07"
                 aria-label="رقم الهاتف"
                 dir="ltr"
-                className="h-8 rounded-[4px] border-[#1E2538] bg-[#141929] font-mono text-[12px] text-[#E8ECF4] placeholder:text-[#8B95A8]"
+                className="h-8 bg-background font-mono text-xs"
               />
               <Input
                 value={phone2Draft}
@@ -821,26 +688,26 @@ export function OrderQuickControlDeck({
                 placeholder="هاتف 2 (اختياري)"
                 aria-label="هاتف إضافي"
                 dir="ltr"
-                className="h-8 rounded-[4px] border-[#1E2538] bg-[#141929] font-mono text-[12px] text-[#E8ECF4] placeholder:text-[#8B95A8]"
+                className="h-8 bg-background font-mono text-xs"
               />
               <Input
                 value={communeDraft}
                 onChange={(e) => setCommuneDraft(e.target.value)}
                 placeholder="البلدية"
                 aria-label="البلدية"
-                className="h-8 rounded-[4px] border-[#1E2538] bg-[#141929] text-[12px] text-[#E8ECF4] placeholder:text-[#8B95A8]"
+                className="h-8 bg-background text-xs"
               />
             </div>
 
-            <div className="flex items-center gap-2">
-              <div className="inline-flex shrink-0 rounded-[4px] border border-[#1E2538] bg-[#141929] p-0.5">
+            <div className="flex items-center gap-1.5">
+              <div className="inline-flex shrink-0 rounded-lg border bg-background p-0.5">
                 <button
                   type="button"
                   onClick={() => setDeliveryModeDraft("home")}
-                  className={`rounded-[3px] px-2.5 py-1 text-[11px] transition-colors ${
+                  className={`rounded-md px-2 py-1 text-[11px] transition-colors ${
                     deliveryModeDraft === "home"
-                      ? "bg-[#F97316] font-semibold text-[#0A0E1A]"
-                      : "text-[#8B95A8] hover:text-[#E8ECF4]"
+                      ? "bg-primary font-medium text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
                   منزل
@@ -848,10 +715,10 @@ export function OrderQuickControlDeck({
                 <button
                   type="button"
                   onClick={() => setDeliveryModeDraft("desk")}
-                  className={`rounded-[3px] px-2.5 py-1 text-[11px] transition-colors ${
+                  className={`rounded-md px-2 py-1 text-[11px] transition-colors ${
                     deliveryModeDraft === "desk"
-                      ? "bg-[#F97316] font-semibold text-[#0A0E1A]"
-                      : "text-[#8B95A8] hover:text-[#E8ECF4]"
+                      ? "bg-primary font-medium text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
                   مكتب
@@ -862,35 +729,36 @@ export function OrderQuickControlDeck({
                 onChange={(e) => setAddressDraft(e.target.value)}
                 placeholder="العنوان أو المكتب..."
                 aria-label="عنوان التسليم"
-                className="h-8 flex-1 rounded-[4px] border-[#1E2538] bg-[#141929] text-[12px] text-[#E8ECF4] placeholder:text-[#8B95A8]"
+                className="h-8 flex-1 bg-background text-xs"
               />
             </div>
 
             <div className="flex items-center justify-between gap-2 pt-0.5">
-              <span className="text-[11px] text-[#8B95A8]">
-                {isContactDirty ? "تعديلات غير محفوظة (Ctrl+S)" : "بيانات المستلم محدّثة"}
+              <span className="text-[10px] text-muted-foreground">
+                {isContactDirty ? "تعديلات غير محفوظة (Ctrl+S)" : "البيانات محدّثة"}
               </span>
-              <button
+              <Button
                 type="submit"
+                size="xs"
                 disabled={!isContactDirty || savingContact}
-                className="orva-dispatch-btn inline-flex h-7 items-center gap-1 rounded-[4px] bg-[#F97316] px-3 font-semibold text-[#0A0E1A] text-[11px] disabled:opacity-45"
+                className="h-7 gap-1 px-3 text-[11px] enabled:active:scale-[0.97]"
               >
                 {savingContact ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
                 <span>حفظ</span>
-              </button>
+              </Button>
             </div>
           </form>
         ) : activeTab === "items" ? (
-          <div className="space-y-2.5 text-[12px]">
-            <div className="max-h-36 space-y-1.5 overflow-y-auto overscroll-contain pe-0.5">
+          <div className="space-y-2 text-xs">
+            <div className="max-h-32 space-y-1.5 overflow-y-auto overscroll-contain pe-0.5">
               {draftItems.map((item, idx) => (
                 <div
                   key={`${item.productId ?? item.productName}-${idx}`}
-                  className="flex items-center justify-between gap-2 rounded-[6px] border border-[#1E2538] bg-[#141929] px-2.5 py-2"
+                  className="flex items-center justify-between gap-1.5 rounded-xl border bg-background px-2 py-1.5"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium text-[12px] text-[#E8ECF4]">{item.productName}</div>
-                    <div className="text-[11px] text-[#8B95A8] tabular-nums">{formatDzd(item.lineTotal)}</div>
+                    <div className="truncate font-medium text-[11px] text-foreground">{item.productName}</div>
+                    <div className="text-[10px] text-muted-foreground tabular-nums">{formatDzd(item.lineTotal)}</div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     <button
@@ -898,18 +766,18 @@ export function OrderQuickControlDeck({
                       onClick={() => handleUpdateQty(idx, -1)}
                       disabled={item.quantity <= 1}
                       aria-label="إنقاص الكمية"
-                      className="orva-dispatch-btn grid size-6 place-items-center rounded-[4px] border border-[#1E2538] bg-[#0A0E1A] text-[#E8ECF4] disabled:opacity-40"
+                      className="grid size-6 place-items-center rounded-md border bg-muted/40 text-foreground disabled:opacity-40 enabled:active:scale-[0.95]"
                     >
                       <Minus className="size-3" />
                     </button>
-                    <span className="w-5 text-center font-mono font-semibold text-[11px] text-[#E8ECF4] tabular-nums">
+                    <span className="w-5 text-center font-mono font-semibold text-[11px] tabular-nums">
                       {item.quantity}
                     </span>
                     <button
                       type="button"
                       onClick={() => handleUpdateQty(idx, 1)}
                       aria-label="زيادة الكمية"
-                      className="orva-dispatch-btn grid size-6 place-items-center rounded-[4px] border border-[#1E2538] bg-[#0A0E1A] text-[#E8ECF4]"
+                      className="grid size-6 place-items-center rounded-md border bg-muted/40 text-foreground enabled:active:scale-[0.95]"
                     >
                       <Plus className="size-3" />
                     </button>
@@ -918,7 +786,7 @@ export function OrderQuickControlDeck({
                         type="button"
                         onClick={() => handleRemoveItem(idx)}
                         aria-label="حذف المنتج"
-                        className="orva-dispatch-btn grid size-6 place-items-center rounded-[4px] text-[#EF4444] hover:bg-[#EF4444]/15"
+                        className="grid size-6 place-items-center rounded-md text-destructive hover:bg-destructive/10 enabled:active:scale-[0.95]"
                       >
                         <Trash2 className="size-3" />
                       </button>
@@ -936,10 +804,10 @@ export function OrderQuickControlDeck({
                     if (val) setSelectedAddProductId(val);
                   }}
                 >
-                  <SelectTrigger className="h-8 flex-1 rounded-[4px] border-[#1E2538] bg-[#141929] text-[11px] text-[#E8ECF4]">
+                  <SelectTrigger className="h-8 flex-1 bg-background text-[11px]">
                     <SelectValue placeholder="اختر منتجاً..." />
                   </SelectTrigger>
-                  <SelectContent dir="rtl" className="border-[#1E2538] bg-[#141929] text-xs text-[#E8ECF4]">
+                  <SelectContent dir="rtl" className="text-xs">
                     {catalogProducts.map((p) => (
                       <SelectItem key={p.id} value={p.id}>
                         {p.title} ({formatDzd(Math.round(p.sellingPrice))})
@@ -947,41 +815,44 @@ export function OrderQuickControlDeck({
                     ))}
                   </SelectContent>
                 </Select>
-                <button
+                <Button
                   type="button"
+                  size="xs"
+                  variant="outline"
                   onClick={handleAddCatalogProduct}
-                  className="orva-dispatch-btn inline-flex h-8 shrink-0 items-center gap-1 rounded-[4px] border border-[#1E2538] bg-[#141929] px-2.5 font-medium text-[11px] text-[#E8ECF4] hover:bg-[#1B2236]"
+                  className="h-8 shrink-0 gap-1 text-[11px] enabled:active:scale-[0.97]"
                 >
                   <Plus className="size-3" />
                   <span>إضافة</span>
-                </button>
+                </Button>
               </div>
             ) : null}
 
-            <div className="flex items-center justify-between gap-2 border-t border-[#1E2538] pt-2">
-              <span className="font-semibold text-[12px] text-[#F97316] tabular-nums">
+            <div className="flex items-center justify-between gap-2 border-t pt-1.5">
+              <span className="font-semibold text-[11px] tabular-nums">
                 COD: {formatDzd(draftItemsTotals.finalTotalDzd)}
               </span>
-              <button
+              <Button
                 type="button"
+                size="xs"
                 disabled={!isItemsDirty || savingItems}
                 onClick={() => void handleSaveItems()}
-                className="orva-dispatch-btn inline-flex h-7 items-center gap-1 rounded-[4px] bg-[#F97316] px-3 font-semibold text-[#0A0E1A] text-[11px] disabled:opacity-45"
+                className="h-7 gap-1 px-3 text-[11px] enabled:active:scale-[0.97]"
               >
                 {savingItems ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
                 <span>حفظ</span>
-              </button>
+              </Button>
             </div>
           </div>
         ) : activeTab === "discount" ? (
-          <div className="space-y-2.5 text-[12px]">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="space-y-2 text-xs">
+            <div className="flex flex-wrap items-center gap-1">
               {[200, 500, 1000].map((preset) => (
                 <button
                   key={preset}
                   type="button"
                   onClick={() => setDiscountDraft(String(preset))}
-                  className="orva-dispatch-btn rounded-[4px] border border-[#1E2538] bg-[#141929] px-2 py-1 font-mono text-[11px] text-[#E8ECF4] hover:bg-[#1B2236]"
+                  className="rounded-lg border bg-background px-2 py-1 font-mono text-[11px] hover:bg-muted enabled:active:scale-[0.96]"
                 >
                   -{preset}
                 </button>
@@ -990,7 +861,7 @@ export function OrderQuickControlDeck({
                 <button
                   type="button"
                   onClick={() => setDiscountDraft(String(shippingFeeDzd))}
-                  className="orva-dispatch-btn rounded-[4px] border border-[#1E2538] bg-[#141929] px-2 py-1 text-[11px] text-[#E8ECF4] hover:bg-[#1B2236]"
+                  className="rounded-lg border bg-background px-2 py-1 text-[11px] hover:bg-muted enabled:active:scale-[0.96]"
                 >
                   شحن مجاني
                 </button>
@@ -999,7 +870,7 @@ export function OrderQuickControlDeck({
                 <button
                   type="button"
                   onClick={() => setDiscountDraft("0")}
-                  className="orva-dispatch-btn rounded-[4px] border border-[#EF4444]/40 bg-[#EF4444]/10 px-2 py-1 text-[11px] text-[#EF4444] hover:bg-[#EF4444]/20"
+                  className="rounded-lg border border-destructive/30 bg-destructive/5 px-2 py-1 text-[11px] text-destructive hover:bg-destructive/10 enabled:active:scale-[0.96]"
                 >
                   إلغاء (0)
                 </button>
@@ -1014,71 +885,82 @@ export function OrderQuickControlDeck({
                 aria-label="قيمة الخصم بالدينار"
                 inputMode="numeric"
                 dir="ltr"
-                className="h-8 flex-1 rounded-[4px] border-[#1E2538] bg-[#141929] font-mono text-[12px] text-[#E8ECF4] placeholder:text-[#8B95A8]"
+                className="h-8 flex-1 bg-background font-mono text-xs"
               />
-              <button
+              <Button
                 type="button"
+                size="xs"
                 disabled={!isDiscountDirty || savingDiscount || parsedDiscount === null}
                 onClick={() => void applyDiscountAmount(parsedDiscount)}
-                className="orva-dispatch-btn inline-flex h-8 items-center gap-1 rounded-[4px] bg-[#F97316] px-3 font-semibold text-[#0A0E1A] text-[11px] disabled:opacity-45"
+                className="h-8 gap-1 px-3 text-[11px] enabled:active:scale-[0.97]"
               >
                 {savingDiscount ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
                 <span>تطبيق</span>
-              </button>
+              </Button>
             </div>
 
-            <div className="flex items-center justify-between rounded-[6px] border border-[#1E2538] bg-[#141929] px-3 py-1.5 text-[12px] tabular-nums">
-              <span className="text-[#8B95A8] line-through">{formatDzd(originalTotalDzd)}</span>
-              <span className="font-bold text-[#10B981]">{formatDzd(previewDiscountedTotal)}</span>
+            <div className="flex items-center justify-between rounded-xl border bg-background/80 px-2.5 py-1.5 text-[11px] tabular-nums">
+              <span className="text-muted-foreground line-through">{formatDzd(originalTotalDzd)}</span>
+              <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                {formatDzd(previewDiscountedTotal)}
+              </span>
             </div>
           </div>
         ) : (
-          <div className="space-y-2.5 text-[12px]">
+          <div className="space-y-2 text-xs">
             {transitions.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1">
                 {transitions.includes("confirmed") ? (
-                  <button
+                  <Button
                     type="button"
+                    size="xs"
+                    variant="outline"
                     disabled={statusBusy}
                     onClick={() => void onUpdateStatus("confirmed")}
-                    className="orva-dispatch-btn inline-flex h-7 items-center gap-1 rounded-full border border-[#3B82F6]/40 bg-[#3B82F6]/12 px-2.5 text-[11px] text-[#3B82F6]"
+                    className="h-7 gap-1 border-blue-500/40 text-[11px] text-blue-700 dark:text-blue-300"
                   >
                     <CheckCircle2 className="size-3" />
                     <span>تأكيد</span>
-                  </button>
+                  </Button>
                 ) : null}
                 {transitions.includes("delivered") ? (
-                  <button
+                  <Button
                     type="button"
+                    size="xs"
+                    variant="outline"
                     disabled={statusBusy}
                     onClick={() => void onUpdateStatus("delivered")}
-                    className="orva-dispatch-btn inline-flex h-7 items-center gap-1 rounded-full border border-[#10B981]/40 bg-[#10B981]/12 px-2.5 text-[11px] text-[#10B981]"
+                    className="h-7 gap-1 border-emerald-500/40 text-[11px] text-emerald-700 dark:text-emerald-300"
                   >
                     <CheckCircle2 className="size-3" />
                     <span>مستلمة</span>
-                  </button>
+                  </Button>
                 ) : null}
                 {transitions.includes("returned") ? (
-                  <button
+                  <Button
                     type="button"
+                    size="xs"
+                    variant="outline"
                     disabled={statusBusy}
                     onClick={() => void onUpdateStatus("returned")}
-                    className="orva-dispatch-btn inline-flex h-7 items-center gap-1 rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-2.5 text-[11px] text-[#F59E0B]"
+                    className="h-7 gap-1 border-orange-500/40 text-[11px] text-orange-700 dark:text-orange-300"
                   >
                     <RotateCcw className="size-3" />
                     <span>مرتجعة</span>
-                  </button>
+                  </Button>
                 ) : null}
                 {transitions.includes("cancelled") ? (
-                  <button
+                  <Button
                     type="button"
+                    size="xs"
+                    variant="outline"
                     disabled={statusBusy}
                     onClick={() => void onUpdateStatus("cancelled")}
-                    className="orva-dispatch-btn inline-flex h-7 items-center gap-1 rounded-full border border-[#EF4444]/40 bg-[#EF4444]/12 px-2.5 text-[11px] text-[#EF4444]"
+                    className="h-7 gap-1 border-red-500/40 text-[11px] text-red-700 dark:text-red-300"
                   >
                     <XCircle className="size-3" />
                     <span>إلغاء</span>
-                  </button>
+                  </Button>
                 ) : null}
               </div>
             ) : null}
@@ -1090,68 +972,66 @@ export function OrderQuickControlDeck({
                 placeholder="ملاحظة إدارية مختصرة..."
                 aria-label="ملاحظة إدارية"
                 maxLength={240}
-                className="h-8 flex-1 rounded-[4px] border-[#1E2538] bg-[#141929] text-[12px] text-[#E8ECF4] placeholder:text-[#8B95A8]"
+                className="h-8 flex-1 bg-background text-xs"
               />
-              <button
+              <Button
                 type="submit"
+                size="xs"
+                variant="outline"
                 disabled={!noteDraft.trim() || savingNote}
-                className="orva-dispatch-btn inline-flex h-8 shrink-0 items-center gap-1 rounded-[4px] border border-[#1E2538] bg-[#141929] px-2.5 font-medium text-[11px] text-[#E8ECF4] hover:bg-[#1B2236] disabled:opacity-45"
+                className="h-8 shrink-0 gap-1 text-[11px]"
               >
                 {savingNote ? <Loader2 className="size-3 animate-spin" /> : <MessageSquarePlus className="size-3" />}
                 <span>حفظ</span>
-              </button>
+              </Button>
             </form>
 
             {lastAdminNote ? (
-              <div className="truncate rounded-[4px] border border-[#1E2538] bg-[#141929] px-2.5 py-1.5 text-[11px] text-[#8B95A8]">
-                ملاحظة: <span className="font-medium text-[#E8ECF4]">{lastAdminNote}</span>
+              <div className="truncate rounded-lg border bg-background/70 px-2 py-1 text-[11px] text-muted-foreground">
+                ملاحظة: <span className="font-medium text-foreground">{lastAdminNote}</span>
               </div>
             ) : null}
 
-            <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[#1E2538] pt-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {!sentToCourier && !isTerminal ? (
-                  <button
-                    type="button"
-                    onClick={onOpenPushDialog}
-                    className="orva-dispatch-btn inline-flex h-7 items-center gap-1 rounded-[4px] bg-[#F97316] px-2.5 font-semibold text-[#0A0E1A] text-[11px]"
-                  >
-                    <Truck className="size-3" />
-                    <span>إرسال للتوصيل</span>
-                  </button>
-                ) : null}
+            <div className="flex flex-wrap items-center justify-between gap-1.5 border-t pt-1.5">
+              <div className="flex items-center gap-1">
                 {labelPdfUrl ? (
-                  <button
+                  <Button
                     type="button"
+                    size="xs"
+                    variant="outline"
                     onClick={() => window.open(labelPdfUrl, "_blank", "noopener,noreferrer")}
-                    className="orva-dispatch-btn inline-flex h-7 items-center gap-1 rounded-[4px] border border-[#1E2538] bg-[#141929] px-2.5 font-medium text-[11px] text-[#E8ECF4] hover:bg-[#1B2236]"
+                    className="h-7 gap-1 text-[11px]"
                   >
                     <Printer className="size-3" />
                     <span>البوردورو</span>
-                  </button>
+                  </Button>
                 ) : null}
                 {!isTerminal ? (
-                  <button
+                  <Button
                     type="button"
+                    size="xs"
+                    variant="outline"
                     onClick={onOpenSwitchDialog}
-                    className="orva-dispatch-btn inline-flex h-7 items-center gap-1 rounded-[4px] border border-[#1E2538] bg-[#141929] px-2.5 font-medium text-[11px] text-[#E8ECF4] hover:bg-[#1B2236]"
+                    className="h-7 gap-1 text-[11px]"
                   >
                     <RefreshCw className="size-3" />
                     <span>تحويل الزبون</span>
-                  </button>
+                  </Button>
                 ) : null}
               </div>
 
               {workspace === "admin" ? (
-                <button
+                <Button
                   type="button"
+                  size="xs"
+                  variant="destructive"
                   disabled={deletingOrder}
                   onClick={() => void handleDeleteOrder()}
-                  className="orva-dispatch-btn inline-flex h-7 items-center gap-1 rounded-[4px] border border-[#EF4444]/40 bg-[#EF4444]/12 px-2.5 font-medium text-[11px] text-[#EF4444] hover:bg-[#EF4444]/20"
+                  className="h-7 gap-1 text-[11px]"
                 >
                   {deletingOrder ? <Loader2 className="size-3 animate-spin" /> : <Trash2 className="size-3" />}
                   <span>حذف</span>
-                </button>
+                </Button>
               ) : null}
             </div>
           </div>

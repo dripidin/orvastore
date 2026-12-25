@@ -8,9 +8,7 @@ import { format, parseISO } from "date-fns";
 import {
   ArrowRight,
   Calendar,
-  Check,
   CheckCircle2,
-  Clock,
   Compass,
   History,
   Loader2,
@@ -21,7 +19,7 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
-  ShieldCheck,
+  ShieldAlert,
   Truck,
   User,
   Warehouse,
@@ -51,6 +49,9 @@ import {
 } from "@/components/orders/animated-stage-container";
 import { OrderLiveParcelTracker, useOrderLiveCourierTracking } from "@/components/orders/order-live-parcel-tracker";
 import { OrderQuickControlDeck } from "@/components/orders/order-quick-control-deck";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import {
   BISKRA_ORIGIN_HUB,
@@ -80,77 +81,63 @@ type SectionId = "section-summary" | "section-route-map" | "section-tracking-cus
 
 const SMART_SECTIONS: Array<{ id: SectionId; label: string }> = [
   { id: "section-summary", label: "ملخص الطلبية" },
-  { id: "section-route-map", label: "مسار الإرسال والخريطة" },
+  { id: "section-route-map", label: "خريطة مسار الإرسال" },
   { id: "section-tracking-customer", label: "التتبع والعميل" },
-  { id: "section-items-history", label: "المنتجات والتسعير" },
+  { id: "section-items-history", label: "المنتجات والسجل" },
 ];
 
 const EASE_OUT_CINEMATIC = [0.22, 1, 0.36, 1] as const;
 
-function formatHeaderDate(dateStr?: string): string {
+function formatDateLabel(dateStr?: string): string {
   if (!dateStr) return "—";
   try {
     const d = parseISO(dateStr);
     if (Number.isNaN(d.getTime())) return String(dateStr);
-    return format(d, "MMM dd, yyyy - HH:mm");
+    return format(d, "dd MMM yyyy — HH:mm");
   } catch {
     return String(dateStr);
   }
 }
 
-function resolveStatusPill(order: OrderRow): {
-  label: string;
-  pillClass: string;
-  dotClass: string;
-} {
+function resolveStatusBadge(order: OrderRow): { label: string; className: string } {
   const bucket = resolveOperationalOrderBucket(order);
 
   if (bucket === "Cancelled") {
-    return {
-      label: "ملغاة",
-      pillClass: "border-[#EF4444]/40 bg-[#EF4444]/12 text-[#EF4444]",
-      dotClass: "bg-[#EF4444]",
-    };
+    return { label: "ملغاة (Cancelled)", className: "border-red-600/30 bg-red-500/10 text-red-700 dark:text-red-300" };
   }
   if (bucket === "Delivered") {
     return {
-      label: "مستلمة",
-      pillClass: "border-[#10B981]/40 bg-[#10B981]/12 text-[#10B981]",
-      dotClass: "bg-[#10B981]",
+      label: "مسلّمة (Delivered)",
+      className: "border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
     };
   }
   if (bucket === "Returned") {
     return {
-      label: "مرتجعة",
-      pillClass: "border-[#F59E0B]/40 bg-[#F59E0B]/12 text-[#F59E0B]",
-      dotClass: "bg-[#F59E0B]",
+      label: "مرتجعة (Returned)",
+      className: "border-orange-600/30 bg-orange-500/10 text-orange-700 dark:text-orange-300",
     };
   }
   if (bucket === "Shipped") {
     return {
-      label: "قيد الشحن",
-      pillClass: "border-[#F59E0B]/40 bg-[#F59E0B]/12 text-[#F59E0B]",
-      dotClass: "bg-[#F59E0B]",
+      label: "مشحونة (Shipped)",
+      className: "border-purple-600/30 bg-purple-500/10 text-purple-700 dark:text-purple-300",
     };
   }
   if (bucket === "Pushed to Redex") {
     return {
-      label: "مرحّلة للتوصيل",
-      pillClass: "border-[#3B82F6]/40 bg-[#3B82F6]/12 text-[#3B82F6]",
-      dotClass: "bg-[#3B82F6]",
+      label: "جاهز للإرسال (Courier)",
+      className: "border-cyan-600/30 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300",
     };
   }
   if (bucket === "Confirmed") {
     return {
-      label: "مؤكدة",
-      pillClass: "border-[#3B82F6]/40 bg-[#3B82F6]/12 text-[#3B82F6]",
-      dotClass: "bg-[#3B82F6]",
+      label: "مؤكدة (Confirmed)",
+      className: "border-blue-600/30 bg-blue-500/10 text-blue-700 dark:text-blue-300",
     };
   }
   return {
-    label: "قيد الانتظار",
-    pillClass: "border-[#F59E0B]/40 bg-[#F59E0B]/12 text-[#F59E0B]",
-    dotClass: "bg-[#F59E0B]",
+    label: "قيد الانتظار (Pending)",
+    className: "border-amber-600/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
   };
 }
 
@@ -184,6 +171,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
     [allMappedOrders, orderId],
   );
 
+  // Also check converted orders scope if not present in active orders list
   React.useEffect(() => {
     if (isLoading || liveMatchedOrder) return;
     let cancelled = false;
@@ -199,7 +187,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
         }
       })
       .catch(() => {
-        /* fallback order rendering remains active */
+        /* fallback order rendering remains active without product images */
       });
     return () => {
       cancelled = true;
@@ -265,6 +253,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
     [order, refresh],
   );
 
+  // Smart scroll section observer
   React.useEffect(() => {
     if (!order) return;
     const observers: IntersectionObserver[] = [];
@@ -367,59 +356,37 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
 
   if (!order && isLoading) {
     return (
-      <div
-        data-content-padding="false"
-        className="orva-dispatch-dark flex min-h-[calc(100dvh-3rem)] w-full flex-col items-center justify-center gap-3 px-6 py-24 text-center"
-        dir="rtl"
-      >
-        <Loader2 className="size-7 animate-spin text-[#F97316]" />
-        <p className="text-[14px] text-[#8B95A8]">جارٍ تحميل بيانات الطلبية ومسار الإرسال...</p>
+      <div className="mx-auto flex max-w-6xl flex-col items-center justify-center gap-3 py-24 text-center" dir="rtl">
+        <Loader2 className="size-7 animate-spin text-primary" />
+        <p className="text-muted-foreground text-sm">جارٍ تحميل بيانات الطلبية ومسار الإرسال...</p>
       </div>
     );
   }
 
   if (!order) {
     return (
-      <div
-        data-content-padding="false"
-        className="orva-dispatch-dark flex min-h-[calc(100dvh-3rem)] w-full flex-col items-center justify-center gap-4 px-6 py-20 text-center"
-        dir="rtl"
-      >
-        <div className="grid size-12 place-items-center rounded-[8px] border border-[#1E2538] bg-[#141929]">
-          <Package className="size-6 text-[#8B95A8]" />
-        </div>
+      <div className="mx-auto flex max-w-3xl flex-col items-center gap-4 py-20 text-center" dir="rtl">
+        <Package className="size-10 text-muted-foreground/50" />
         <div className="space-y-1">
-          <h1 className="font-bold text-[20px] text-[#E8ECF4]">الطلبية غير موجودة</h1>
-          <p className="text-[14px] text-[#8B95A8]">
-            لم يتم العثور على سجل بالمعرّف{" "}
-            <span className="font-mono text-[#E8ECF4]" dir="ltr">
-              {orderId}
-            </span>{" "}
-            أو تم حذفه.
+          <h1 className="font-semibold text-xl">الطلبية غير موجودة</h1>
+          <p className="text-muted-foreground text-sm">
+            لم يتم العثور على سجل بالمعرّف <span dir="ltr">{orderId}</span> أو تم حذفه.
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-2">
-          <button
-            type="button"
-            onClick={handleBackNavigation}
-            className="orva-dispatch-btn inline-flex h-9 items-center gap-2 rounded-[4px] bg-[#F97316] px-4 font-semibold text-[#0A0E1A] text-[13px]"
-          >
+          <Button type="button" onClick={handleBackNavigation} className="gap-1.5">
             <ArrowRight className="size-4" />
             <span>العودة إلى جدول الطلبيات</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => navigateWithOrderTransition(router, overviewHref)}
-            className="orva-dispatch-btn inline-flex h-9 items-center rounded-[4px] border border-[#1E2538] bg-[#141929] px-4 font-medium text-[#E8ECF4] text-[13px] hover:bg-[#1B2236]"
-          >
+          </Button>
+          <Button type="button" variant="outline" onClick={() => navigateWithOrderTransition(router, overviewHref)}>
             الرئيسية
-          </button>
+          </Button>
         </div>
       </div>
     );
   }
 
-  const statusPill = resolveStatusPill(order);
+  const statusMeta = resolveStatusBadge(order);
   const trackingCode = order.redex_tracking_code || order.redex_tracking_id || "";
   const wilayaCode = extractWilayaCode(order.wilaya);
   const destinationPoint = wilayaCode ? (WILAYA_POINTS_MAP.get(wilayaCode) ?? null) : null;
@@ -442,714 +409,631 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
   const bucket = resolveOperationalOrderBucket(order);
   const isTerminal = bucket === "Delivered" || bucket === "Cancelled" || bucket === "Returned";
   const sentToCourier = Boolean(order.in_redex || trackingCode);
-  const riskScore = order.riskScore ?? 0;
-  const strengthText = `${order.strengthLabelAr ?? "جيدة (طلبية جديدة)"} (المخاطرة: ${riskScore})`;
-  const previewUnpushedNodes = [
-    "تأكيد الطلب",
-    "تسجيل الطرد",
-    "مركز التوزيع",
-    order.deliveryType?.includes("مكتب") ? "مكتب الاستلام" : "قيد التوصيل",
-    "تم التسليم",
-  ];
 
   return (
     <MotionConfig reducedMotion="user">
-      <div
-        data-content-padding="false"
-        className="orva-dispatch-dark min-h-[calc(100dvh-3rem)] w-full px-4 py-6 md:px-6 md:py-8"
-        dir="rtl"
-      >
-        <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-8">
-          {/* Compact Top Navigation Bar (8px radius, solid #141929 surface, 1px #1E2538 border) */}
-          <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, ease: EASE_OUT_CINEMATIC }}
-            className="orva-dispatch-card sticky top-2 z-20 flex flex-wrap items-center justify-between gap-2 px-4 py-2"
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleBackNavigation}
-                className="orva-dispatch-btn inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[#1E2538] bg-[#0A0E1A] px-3 font-medium text-[12px] text-[#E8ECF4] hover:border-[#2C3650] hover:bg-[#1B2236]"
-              >
-                <ArrowRight className="size-3.5 text-[#F97316]" />
-                <span>العودة للطلبيات</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => navigateWithOrderTransition(router, overviewHref)}
-                className="orva-dispatch-btn inline-flex h-8 items-center rounded-[4px] px-2.5 font-medium text-[12px] text-[#8B95A8] hover:bg-[#1B2236] hover:text-[#E8ECF4]"
-              >
-                الرئيسية
-              </button>
-            </div>
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-3 pb-14 md:px-6" dir="rtl">
+        {/* Sticky Smart Scroll Anchor Bar */}
+        <motion.div
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, ease: EASE_OUT_CINEMATIC }}
+          className="sticky top-2 z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border bg-background/85 px-3 py-2 shadow-sm backdrop-blur-md"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button type="button" size="sm" variant="ghost" onClick={handleBackNavigation} className="gap-1.5 text-xs">
+              <ArrowRight className="size-3.5" />
+              <span>العودة للطلبيات</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => navigateWithOrderTransition(router, overviewHref)}
+              className="text-muted-foreground text-xs"
+            >
+              الرئيسية
+            </Button>
+          </div>
 
-            <nav className="flex flex-wrap items-center gap-1" aria-label="التنقل الذكي داخل الطلبية">
-              {SMART_SECTIONS.map((sec) => {
-                const isActive = activeSection === sec.id;
-                return (
-                  <button
-                    key={sec.id}
-                    type="button"
-                    onClick={() => scrollToSection(sec.id)}
-                    className={`relative rounded-[4px] px-3 py-1.5 text-[12px] transition-colors duration-150 ${
-                      isActive
-                        ? "font-semibold text-[#0A0E1A]"
-                        : "text-[#8B95A8] hover:bg-[#1B2236] hover:text-[#E8ECF4]"
-                    }`}
-                  >
-                    {isActive ? (
+          <nav className="flex flex-wrap items-center gap-1" aria-label="التنقل الذكي داخل الطلبية">
+            {SMART_SECTIONS.map((sec) => {
+              const isActive = activeSection === sec.id;
+              return (
+                <button
+                  key={sec.id}
+                  type="button"
+                  onClick={() => scrollToSection(sec.id)}
+                  className={`relative rounded-full px-2.5 py-1 text-xs transition-colors duration-150 ${
+                    isActive
+                      ? "font-medium text-primary-foreground"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                  }`}
+                >
+                  {isActive ? (
+                    <motion.span
+                      layoutId="order-detail-active-section-pill"
+                      transition={TAB_INDICATOR_SPRING}
+                      className="absolute inset-0 rounded-full bg-primary shadow-xs"
+                    />
+                  ) : null}
+                  <span className="relative z-10">{sec.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </motion.div>
+
+        {/* Section 1: Hero Header & Quick Actions */}
+        <motion.section
+          id="section-summary"
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, ease: EASE_OUT_CINEMATIC }}
+          className="scroll-mt-20"
+        >
+          <Card className="overflow-hidden border-primary/15">
+            <CardHeader className="gap-4 bg-muted/30">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CardTitle className="text-xl sm:text-2xl font-bold tracking-tight">
+                      طلبية {order.customer || "عميل"}
+                    </CardTitle>
+                    <AnimatePresence initial={false} mode="popLayout">
                       <motion.span
-                        layoutId="order-detail-active-section-pill"
-                        transition={TAB_INDICATOR_SPRING}
-                        className="absolute inset-0 rounded-[4px] bg-[#F97316]"
-                      />
+                        key={statusMeta.label}
+                        initial={{ opacity: 0, scale: 0.96, y: 3 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={{ opacity: 0, scale: 0.97, y: -3, transition: { duration: 0.12 } }}
+                        transition={{ duration: 0.22, ease: ACTION_EASE_OUT }}
+                        className="inline-flex"
+                      >
+                        <Badge variant="outline" className={statusMeta.className}>
+                          {statusMeta.label}
+                        </Badge>
+                      </motion.span>
+                    </AnimatePresence>
+                    {order.isSwitched ? (
+                      <Badge
+                        variant="outline"
+                        className="border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                      >
+                        طلبية محوّلة
+                      </Badge>
                     ) : null}
-                    <span className="relative z-10">{sec.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-          </motion.div>
-
-          {/* 1. Header Section (Full Width — 24px padding, 8px radius, strict hierarchy) */}
-          <motion.section
-            id="section-summary"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, ease: EASE_OUT_CINEMATIC }}
-            className="orva-dispatch-card scroll-mt-20 p-6"
-          >
-            <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
-              {/* Order ID + Customer Name + Status Pill Badges */}
-              <div className="space-y-4">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <h1
-                      className="font-bold text-[24px] leading-tight tracking-tight text-[#E8ECF4] tabular-nums"
-                      dir="ltr"
-                    >
-                      {order.id}
-                    </h1>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 text-muted-foreground text-xs">
                     <button
                       type="button"
                       onClick={() => copyValue("orderId", order.id)}
-                      aria-label="نسخ رقم الطلبية"
-                      title="نسخ رقم الطلبية"
-                      className="orva-dispatch-btn grid size-8 place-items-center rounded-[4px] border border-[#1E2538] bg-[#0A0E1A] text-[#8B95A8] hover:border-[#2C3650] hover:bg-[#1B2236] hover:text-[#E8ECF4]"
+                      className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-0.5 font-mono text-foreground transition-[background-color,scale] duration-150 ease-out hover:bg-muted enabled:active:scale-[0.96]"
+                      dir="ltr"
                     >
-                      <AnimatedCopyIcon copied={copiedKey === "orderId"} className="size-4" />
+                      <span>{order.id}</span>
+                      <AnimatedCopyIcon copied={copiedKey === "orderId"} className="size-3" />
                     </button>
-
-                    <AnimatePresence initial={false} mode="popLayout">
-                      <motion.span
-                        key={statusPill.label}
-                        initial={{ opacity: 0, scale: 0.96 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.12 } }}
-                        transition={{ duration: 0.2, ease: ACTION_EASE_OUT }}
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium text-[12px] ${statusPill.pillClass}`}
-                      >
-                        <span className={`size-1.5 rounded-full ${statusPill.dotClass}`} />
-                        <span>{statusPill.label}</span>
-                      </motion.span>
-                    </AnimatePresence>
-
-                    {order.isSwitched ? (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-3 py-1 font-medium text-[12px] text-[#F59E0B]">
-                        <RefreshCw className="size-3" />
-                        <span>محوّلة</span>
-                      </span>
-                    ) : null}
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar className="size-3.5" />
+                      <span>{formatDateLabel(order.date)}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 font-semibold text-foreground">
+                      <span>الإجمالي COD:</span>
+                      <span className="tabular-nums">{order.total}</span>
+                    </span>
                   </div>
-
-                  <p className="font-medium text-[16px] text-[#E8ECF4]">{order.customer || "عميل"}</p>
                 </div>
 
-                {/* Pill-Shaped Status Action Badges Row: [مستلمة ✓] [مرحّلة / مرتجعة ⟳] [إلغاء ✗] */}
                 <div className="flex flex-wrap items-center gap-2">
-                  {transitions.includes("confirmed") ? (
-                    <button
+                  <OrderWhatsAppButton orderId={order.id} mode={workspace} />
+                  {!isTerminal ? (
+                    <Button
                       type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setSwitchDialogOpen(true)}
+                      className="gap-1.5"
+                    >
+                      <RefreshCw className="size-3.5" />
+                      <span>تحويل</span>
+                    </Button>
+                  ) : null}
+                  {!sentToCourier && !isTerminal ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => setPushDialogOpen(true)}
+                      className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700"
+                    >
+                      <Truck className="size-3.5" />
+                      <span>إرسال للتوصيل</span>
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* Outcome status transitions row */}
+              {transitions.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5 border-t pt-3">
+                  <span className="ml-1 text-muted-foreground text-xs">تغيير الحالة:</span>
+                  {transitions.includes("confirmed") ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
                       disabled={statusBusy}
                       onClick={() => void handleUpdateStatus("confirmed")}
-                      className="orva-dispatch-btn inline-flex h-7 items-center gap-1.5 rounded-full border border-[#3B82F6]/40 bg-[#3B82F6]/12 px-3 font-medium text-[12px] text-[#3B82F6] hover:bg-[#3B82F6]/20 disabled:opacity-50"
+                      className="gap-1 border-blue-500/40 text-blue-700 hover:bg-blue-500/10 dark:text-blue-300"
                     >
                       <CheckCircle2 className="size-3.5" />
                       <span>تأكيد</span>
-                    </button>
+                    </Button>
                   ) : null}
-
-                  <button
-                    type="button"
-                    disabled={statusBusy || !transitions.includes("delivered")}
-                    onClick={() => void handleUpdateStatus("delivered")}
-                    className={`orva-dispatch-btn inline-flex h-7 items-center gap-1.5 rounded-full border px-3 font-medium text-[12px] ${
-                      bucket === "Delivered"
-                        ? "border-[#10B981] bg-[#10B981]/20 text-[#10B981]"
-                        : transitions.includes("delivered")
-                          ? "border-[#10B981]/40 bg-[#10B981]/10 text-[#10B981] hover:bg-[#10B981]/20"
-                          : "border-[#1E2538] bg-[#0A0E1A] text-[#8B95A8] opacity-55"
-                    }`}
-                  >
-                    <Check className="size-3.5" />
-                    <span>مستلمة</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={statusBusy || (!transitions.includes("returned") && sentToCourier)}
-                    onClick={() => {
-                      if (transitions.includes("returned")) {
-                        void handleUpdateStatus("returned");
-                      } else if (!sentToCourier && !isTerminal) {
-                        setPushDialogOpen(true);
-                      }
-                    }}
-                    className={`orva-dispatch-btn inline-flex h-7 items-center gap-1.5 rounded-full border px-3 font-medium text-[12px] ${
-                      bucket === "Returned" || sentToCourier
-                        ? "border-[#F59E0B]/45 bg-[#F59E0B]/12 text-[#F59E0B]"
-                        : "border-[#F59E0B]/35 bg-[#F59E0B]/10 text-[#F59E0B] hover:bg-[#F59E0B]/20"
-                    }`}
-                  >
-                    <RotateCcw className="size-3.5" />
-                    <span>{transitions.includes("returned") || bucket === "Returned" ? "مرتجعة" : "مرحّلة"}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={statusBusy || !transitions.includes("cancelled")}
-                    onClick={() => void handleUpdateStatus("cancelled")}
-                    className={`orva-dispatch-btn inline-flex h-7 items-center gap-1.5 rounded-full border px-3 font-medium text-[12px] ${
-                      bucket === "Cancelled"
-                        ? "border-[#EF4444] bg-[#EF4444]/20 text-[#EF4444]"
-                        : transitions.includes("cancelled")
-                          ? "border-[#EF4444]/40 bg-[#EF4444]/10 text-[#EF4444] hover:bg-[#EF4444]/20"
-                          : "border-[#1E2538] bg-[#0A0E1A] text-[#8B95A8] opacity-55"
-                    }`}
-                  >
-                    <XCircle className="size-3.5" />
-                    <span>إلغاء</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Total COD (Orange Accent) + Date + Outlined Action Buttons */}
-              <div className="flex flex-col justify-between gap-4 border-t border-[#1E2538] pt-4 lg:items-end lg:border-t-0 lg:pt-0">
-                <div className="flex flex-wrap items-baseline justify-between gap-4 lg:flex-col lg:items-end lg:gap-1">
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-[12px] text-[#8B95A8]">إجمالي COD:</span>
-                    <span className="font-bold text-[24px] leading-none text-[#F97316] tabular-nums">
-                      {order.total}
-                    </span>
-                  </div>
-                  <div className="inline-flex items-center gap-1.5 text-[12px] text-[#8B95A8]" dir="ltr">
-                    <Calendar className="size-3.5 text-[#8B95A8]" />
-                    <span className="tabular-nums">{formatHeaderDate(order.date)}</span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <OrderWhatsAppButton
-                    orderId={order.id}
-                    mode={workspace}
-                    className="orva-dispatch-btn h-9 rounded-[4px] border-[#1E2538] bg-[#0A0E1A] px-3.5 font-medium text-[13px] text-[#E8ECF4] hover:border-[#10B981]/50 hover:bg-[#10B981]/12 hover:text-[#10B981]"
-                  />
-                  {!isTerminal ? (
-                    <button
+                  {transitions.includes("delivered") ? (
+                    <Button
                       type="button"
-                      onClick={() => setSwitchDialogOpen(true)}
-                      className="orva-dispatch-btn inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-[#1E2538] bg-[#0A0E1A] px-3.5 font-medium text-[13px] text-[#E8ECF4] hover:border-[#F97316]/50 hover:bg-[#1B2236]"
+                      size="sm"
+                      variant="outline"
+                      disabled={statusBusy}
+                      onClick={() => void handleUpdateStatus("delivered")}
+                      className="gap-1 border-emerald-500/40 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
                     >
-                      <RefreshCw className="size-4 text-[#F97316]" />
-                      <span>تحويل</span>
-                    </button>
+                      <CheckCircle2 className="size-3.5" />
+                      <span>مستلمة</span>
+                    </Button>
                   ) : null}
-                  {!sentToCourier && !isTerminal ? (
-                    <button
+                  {transitions.includes("returned") ? (
+                    <Button
                       type="button"
-                      onClick={() => setPushDialogOpen(true)}
-                      className="orva-dispatch-btn inline-flex h-9 items-center gap-1.5 rounded-[4px] bg-[#F97316] px-4 font-semibold text-[#0A0E1A] text-[13px]"
+                      size="sm"
+                      variant="outline"
+                      disabled={statusBusy}
+                      onClick={() => void handleUpdateStatus("returned")}
+                      className="gap-1 border-orange-500/40 text-orange-700 hover:bg-orange-500/10 dark:text-orange-300"
                     >
-                      <Truck className="size-4" />
-                      <span>إرسال للتوصيل</span>
-                    </button>
+                      <RotateCcw className="size-3.5" />
+                      <span>مرتجعة</span>
+                    </Button>
+                  ) : null}
+                  {transitions.includes("cancelled") ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={statusBusy}
+                      onClick={() => void handleUpdateStatus("cancelled")}
+                      className="gap-1 border-red-500/40 text-red-700 hover:bg-red-500/10 dark:text-red-300"
+                    >
+                      <XCircle className="size-3.5" />
+                      <span>إلغاء</span>
+                    </Button>
                   ) : null}
                 </div>
-              </div>
-            </div>
-          </motion.section>
+              ) : null}
+            </CardHeader>
+          </Card>
+        </motion.section>
 
-          {/* 2. Main Content Grid (60/40 Split: Visual Left 60% [Map + Customer], Visual Right 40% [Path + Live Tracking]) */}
-          <motion.section
-            id="section-route-map"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, delay: 0.08, ease: EASE_OUT_CINEMATIC }}
-            className="scroll-mt-20 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
-          >
-            {/* Visual Right Column in RTL (40% — 2fr): C. Shipment Path Card + D. Live Tracking Card */}
-            <div className="flex flex-col gap-6">
-              {/* C. Shipment Path & Control Card */}
-              <div className="orva-dispatch-card space-y-4 p-6">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <Compass className="size-[18px] text-[#F97316]" aria-hidden="true" />
-                    <h3 className="font-medium text-[16px] text-[#E8ECF4]">مسار الإرسال والتحكم</h3>
-                  </div>
-                  <span className="rounded-full border border-[#1E2538] bg-[#0A0E1A] px-2.5 py-0.5 font-medium text-[11px] text-[#8B95A8]">
-                    تحكم فوري
-                  </span>
+        {/* Section 2: Delivery Route Map + Origin-to-Destination Telemetry (Delayed Reveal) */}
+        <motion.section
+          id="section-route-map"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.58, delay: 0.14, ease: EASE_OUT_CINEMATIC }}
+          className="scroll-mt-20 grid grid-cols-1 items-start gap-4 lg:grid-cols-12"
+        >
+          <Card className="lg:col-span-4 flex flex-col justify-start">
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Compass className="size-4 text-primary" />
+                  <CardTitle className="text-base">مسار الإرسال والتحكم</CardTitle>
                 </div>
+                <Badge variant="outline" className="text-[10px]">
+                  تحكم فوري
+                </Badge>
+              </div>
+              <CardDescription className="text-xs">تواصل، تعديل العميل والمنتجات والخصم، ومسار التوصيل</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2.5 text-xs">
+              <OrderQuickControlDeck
+                order={order}
+                trackingCode={trackingCode}
+                sentToCourier={sentToCourier}
+                isTerminal={isTerminal}
+                statusBusy={statusBusy}
+                workspace={workspace}
+                onOpenPushDialog={() => setPushDialogOpen(true)}
+                onOpenSwitchDialog={() => setSwitchDialogOpen(true)}
+                onUpdateStatus={handleUpdateStatus}
+                onOrderPatched={handleOrderPatched}
+                onOrderDeleted={handleBackNavigation}
+              />
 
-                <OrderQuickControlDeck
-                  order={order}
-                  trackingCode={trackingCode}
-                  sentToCourier={sentToCourier}
-                  isTerminal={isTerminal}
-                  statusBusy={statusBusy}
-                  workspace={workspace}
-                  onOpenPushDialog={() => setPushDialogOpen(true)}
-                  onOpenSwitchDialog={() => setSwitchDialogOpen(true)}
-                  onUpdateStatus={handleUpdateStatus}
-                  onOrderPatched={handleOrderPatched}
-                  onOrderDeleted={handleBackNavigation}
-                />
-
-                {/* Origin & Destination Boxes */}
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <div className="rounded-[6px] border border-[#1E2538] bg-[#0A0E1A] p-3">
-                    <div className="flex items-center gap-1.5 text-[11px] text-[#8B95A8]">
-                      <Warehouse className="size-3.5 text-[#F97316]" />
-                      <span>نقطة الانطلاق</span>
-                    </div>
-                    <div className="mt-1 font-medium text-[13px] text-[#E8ECF4]">{BISKRA_ORIGIN_HUB.label}</div>
-                  </div>
-
-                  <div className="rounded-[6px] border border-[#1E2538] bg-[#0A0E1A] p-3">
-                    <div className="flex items-center gap-1.5 text-[11px] text-[#8B95A8]">
-                      <MapPin className="size-3.5 text-[#3B82F6]" />
-                      <span>وجهة التسليم</span>
-                    </div>
-                    <div className="mt-1 font-medium text-[13px] text-[#E8ECF4]">{order.wilaya || "—"}</div>
-                    <div className="text-[11px] text-[#8B95A8]">{order.commune || "—"}</div>
+              <div className="rounded-xl border bg-muted/30 p-2.5 space-y-2">
+                <div className="flex items-start gap-2.5">
+                  <Warehouse className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                  <div>
+                    <div className="text-muted-foreground">نقطة الانطلاق</div>
+                    <div className="font-semibold text-foreground">{BISKRA_ORIGIN_HUB.label}</div>
                   </div>
                 </div>
 
                 {switchedRoute?.previousDestination ? (
-                  <div className="flex items-center justify-between gap-2 rounded-[6px] border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3 py-2 text-[12px]">
-                    <span className="inline-flex items-center gap-1.5 text-[#F59E0B]">
-                      <Navigation className="size-3.5" />
-                      <span>الوجهة السابقة:</span>
-                    </span>
-                    <span className="font-medium text-[#E8ECF4]">
-                      {switchedRoute.previousDestination.recipientName ?? "—"} (
-                      {switchedRoute.previousDestination.wilayaName
-                        ? switchedRoute.previousDestination.wilayaName
-                        : "—"}
-                      )
-                    </span>
+                  <div className="flex items-start gap-2.5 border-r-2 border-amber-500/50 pr-2">
+                    <Navigation className="mt-0.5 size-4 shrink-0 text-amber-600" />
+                    <div>
+                      <div className="text-muted-foreground">نقطة التحويل السابقة</div>
+                      <div className="font-medium text-foreground">
+                        {switchedRoute.previousDestination.recipientName
+                          ? switchedRoute.previousDestination.recipientName
+                          : "—"}
+                      </div>
+                      <div className="text-muted-foreground">
+                        {switchedRoute.previousDestination.wilayaName
+                          ? switchedRoute.previousDestination.wilayaName
+                          : "—"}
+                      </div>
+                    </div>
                   </div>
                 ) : null}
 
-                {/* Distance & Shipping Metrics */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-[6px] border border-[#1E2538] bg-[#0A0E1A] p-3">
-                    <div className="text-[11px] text-[#8B95A8]">المسافة</div>
-                    <div className="mt-1 font-semibold text-[14px] text-[#E8ECF4] tabular-nums">
-                      {distanceKm !== null ? `${distanceKm.toLocaleString("en-US")} كم` : "غير محددة"}
-                    </div>
-                  </div>
-                  <div className="rounded-[6px] border border-[#1E2538] bg-[#0A0E1A] p-3">
-                    <div className="text-[11px] text-[#8B95A8]">رسوم التوصيل</div>
-                    <div className="mt-1 font-semibold text-[14px] text-[#F97316] tabular-nums">
-                      {order.shippingFee || "0 د.ج"}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Delivery Type & Tracking Number Data Rows */}
-                <div className="divide-y divide-[#1E2538] rounded-[6px] border border-[#1E2538] bg-[#0A0E1A] px-3.5 text-[13px]">
-                  <div className="flex items-center justify-between gap-3 py-2.5">
-                    <span className="text-[#8B95A8]">نوع التوصيل</span>
-                    <span className="font-medium text-[#E8ECF4]">{order.deliveryType || "—"}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3 py-2.5">
-                    <span className="text-[#8B95A8]">رقم التتبع</span>
-                    {trackingCode ? (
-                      <button
-                        type="button"
-                        onClick={() => copyValue("tracking", trackingCode)}
-                        className="orva-dispatch-btn inline-flex items-center gap-1.5 font-mono text-[13px] text-[#E8ECF4] hover:text-[#F97316]"
-                        dir="ltr"
-                      >
-                        <span className="font-semibold">{trackingCode}</span>
-                        <AnimatedCopyIcon copied={copiedKey === "tracking"} className="size-3.5 text-[#8B95A8]" />
-                      </button>
-                    ) : (
-                      <span className="text-[12px] text-[#8B95A8]">لم يُصدر بعد</span>
-                    )}
+                <div className="flex items-start gap-2.5">
+                  <MapPin className="mt-0.5 size-4 shrink-0 text-primary" />
+                  <div>
+                    <div className="text-muted-foreground">وجهة التسليم الحالية</div>
+                    <div className="font-semibold text-foreground">{order.wilaya || "—"}</div>
+                    <div className="text-muted-foreground">{order.commune || "—"}</div>
                   </div>
                 </div>
               </div>
 
-              {/* D. Live Tracking Card */}
-              <div id="section-tracking-customer" className="orva-dispatch-card scroll-mt-20 space-y-4 p-6">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <Truck className="size-[18px] text-[#F97316]" aria-hidden="true" />
-                    <h3 className="font-medium text-[16px] text-[#E8ECF4]">التتبع المباشر ومحطات الطرد</h3>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-xl border p-2.5">
+                  <div className="text-muted-foreground text-[11px]">المسافة المباشرة</div>
+                  <div className="mt-0.5 font-semibold text-sm tabular-nums">
+                    {distanceKm !== null ? `${distanceKm.toLocaleString("en-US")} كم` : "غير محددة"}
                   </div>
-                  {trackingCode ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/40 bg-[#10B981]/12 px-2.5 py-0.5 font-medium text-[11px] text-[#10B981]">
-                      <span className="size-1.5 rounded-full bg-[#10B981]" />
-                      <span>تتبع حي مفعل</span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-2.5 py-0.5 font-medium text-[11px] text-[#F59E0B]">
-                      <Clock className="size-3" />
-                      <span>بانتظار الإرسال</span>
-                    </span>
-                  )}
                 </div>
+                <div className="rounded-xl border p-2.5">
+                  <div className="text-muted-foreground text-[11px]">رسوم الشحن</div>
+                  <div className="mt-0.5 font-semibold text-sm tabular-nums">{order.shippingFee || "0 د.ج"}</div>
+                </div>
+              </div>
 
-                <AnimatedStageContainer stageKey={trackingCode ? `tracked:${trackingCode}` : "unpushed"}>
+              <div className="rounded-xl border p-2.5 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">نوع التسليم</span>
+                  <span className="font-medium">{order.deliveryType || "—"}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">شركة التوصيل</span>
+                  <span className="font-medium">{order.courierName || (sentToCourier ? "متصل" : "لم يُرسل بعد")}</span>
+                </div>
+                {trackingCode ? (
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="text-muted-foreground">رمز التتبع</span>
+                    <button
+                      type="button"
+                      onClick={() => copyValue("tracking", trackingCode)}
+                      className="inline-flex items-center gap-1 font-mono text-foreground transition-[color,scale] duration-150 ease-out hover:text-primary enabled:active:scale-[0.96]"
+                      dir="ltr"
+                    >
+                      <span>{trackingCode}</span>
+                      <AnimatedCopyIcon copied={copiedKey === "tracking"} className="size-3" />
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            </CardContent>
+          </Card>
+
+          <div className="lg:col-span-8 min-h-[380px]">
+            <AlgeriaMap
+              orders={[mapSelectedOrder]}
+              selectedWilayaCode={wilayaCode}
+              onSelectWilaya={() => {
+                /* route map intentionally focuses on this single order */
+              }}
+              selectedOrder={mapSelectedOrder}
+            />
+          </div>
+        </motion.section>
+
+        {/* Section 3: Live Tracking & Customer / Attribution Info (Delayed Reveal) */}
+        <motion.section
+          id="section-tracking-customer"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.58, delay: 0.24, ease: EASE_OUT_CINEMATIC }}
+          className="scroll-mt-20 grid grid-cols-1 items-start gap-4 lg:grid-cols-12"
+        >
+          <Card className="lg:col-span-6 overflow-hidden">
+            <CardHeader>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Truck className="size-4 text-primary" />
+                  <CardTitle className="text-base">التتبع المباشر ومحطات الطرد</CardTitle>
+                </div>
+                {trackingCode ? (
+                  <Badge
+                    variant="outline"
+                    className="border-emerald-500/30 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300"
+                  >
+                    تتبع حي مفعل
+                  </Badge>
+                ) : null}
+              </div>
+            </CardHeader>
+            <CardContent>
+              <AnimatedStageContainer stageKey={trackingCode ? `tracked:${trackingCode}` : "unpushed"}>
+                {trackingCode ? (
+                  <OrderLiveParcelTracker
+                    order={order}
+                    trackingCode={trackingCode}
+                    distanceKm={distanceKm}
+                    workspace={workspace}
+                    justPushed={isJustPushedActive}
+                    pushedAtIso={justPushedMeta?.orderId === order.id ? justPushedMeta.pushedAtIso : null}
+                    liveTracking={liveTracking}
+                    syncing={trackingSyncing}
+                    onRefreshTracking={() => refreshTracking()}
+                  />
+                ) : (
+                  <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed bg-muted/20 px-4 py-10 text-center text-muted-foreground text-xs">
+                    <div className="flex size-11 items-center justify-center rounded-2xl border bg-background shadow-2xs">
+                      <Truck className="size-5 text-muted-foreground/75" />
+                    </div>
+                    <div className="space-y-1">
+                      <p className="font-medium text-foreground text-sm">
+                        لم يتم دفع هذه الطلبية إلى شركة التوصيل بعد.
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        بمجرد الإرسال، ستتحول البطاقة مباشرة إلى خريطة التتبع الحية ومحطات الطرد من مركز{" "}
+                        {BISKRA_ORIGIN_HUB.name_ar} إلى {order.wilaya || "وجهة العميل"}.
+                      </p>
+                    </div>
+                    {!isTerminal ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setPushDialogOpen(true)}
+                        className="mt-0.5 gap-1.5 transition-[background-color,border-color,scale] duration-150 ease-out hover:border-emerald-500/50 hover:bg-emerald-500/10 hover:text-emerald-700 enabled:active:scale-[0.96] dark:hover:text-emerald-300"
+                      >
+                        <Send className="size-3.5" />
+                        <span>إرسال إلى التوصيل الآن</span>
+                      </Button>
+                    ) : null}
+                  </div>
+                )}
+              </AnimatedStageContainer>
+            </CardContent>
+          </Card>
+
+          <Card className="lg:col-span-6">
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <User className="size-4 text-primary" />
+                <CardTitle className="text-base">بيانات العميل والمخاطرة والإسناد</CardTitle>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-2.5 text-xs">
+              <div className="flex items-center justify-between border-b pb-2">
+                <span className="text-muted-foreground flex items-center gap-1.5">
+                  <User className="size-3.5" />
+                  العميل
+                </span>
+                <span className="font-semibold">{order.customer || "—"}</span>
+              </div>
+              <div className="flex items-center justify-between border-b pb-2">
+                <span className="text-muted-foreground flex items-center gap-1.5">
+                  <Phone className="size-3.5" />
+                  رقم الهاتف
+                </span>
+                <div className="flex items-center gap-2">
+                  {order.phone ? (
+                    <a
+                      href={`tel:${order.phone}`}
+                      className="font-mono font-semibold text-primary hover:underline"
+                      dir="ltr"
+                    >
+                      {order.phone}
+                    </a>
+                  ) : (
+                    <span>—</span>
+                  )}
+                  {order.phone ? (
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      onClick={() => copyValue("phone", order.phone)}
+                      aria-label="نسخ رقم الهاتف"
+                      className="transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
+                    >
+                      <AnimatedCopyIcon copied={copiedKey === "phone"} className="size-3" />
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+              <div className="flex items-center justify-between border-b pb-2">
+                <span className="text-muted-foreground flex items-center gap-1.5">
+                  <ShieldAlert className="size-3.5" />
+                  موثوقية الطلبية
+                </span>
+                <span className="font-medium">
+                  {order.strengthLabelAr ?? "جيدة"} (المخاطرة: {order.riskScore ?? 0})
+                </span>
+              </div>
+              <div className="flex items-center justify-between border-b pb-2">
+                <span className="text-muted-foreground">مصدر الإحالة</span>
+                <span className="font-medium">
+                  {formatAttributionSourceLabel(order.attribution_source || "direct")}
+                </span>
+              </div>
+              {order.fb_campaign_id ? (
+                <div className="flex items-center justify-between gap-2 border-b pb-2">
+                  <span className="text-muted-foreground">حملة Meta</span>
+                  <span className="font-mono text-muted-foreground" dir="ltr">
+                    {shortenLongToken(order.fb_campaign_id)}
+                  </span>
+                </div>
+              ) : null}
+              {order.fbclid ? (
+                <div className="flex items-center justify-between gap-2 border-b pb-2">
+                  <span className="text-muted-foreground">fbclid</span>
+                  <span className="font-mono text-muted-foreground" dir="ltr">
+                    {shortenLongToken(order.fbclid)}
+                  </span>
+                </div>
+              ) : null}
+
+              {/* Courier MAJ & Shipment Operations placed directly under Customer & Order Details */}
+              <div className="pt-1.5">
+                <AnimatedStageContainer stageKey={trackingCode ? `maj:${trackingCode}` : "maj-unpushed"}>
                   {trackingCode ? (
-                    <OrderLiveParcelTracker
-                      order={order}
+                    <ShipmentTrackingPanel
                       trackingCode={trackingCode}
-                      distanceKm={distanceKm}
-                      workspace={workspace}
-                      justPushed={isJustPushedActive}
-                      pushedAtIso={justPushedMeta?.orderId === order.id ? justPushedMeta.pushedAtIso : null}
-                      liveTracking={liveTracking}
-                      syncing={trackingSyncing}
-                      onRefreshTracking={() => refreshTracking()}
+                      courierId={order.courierId}
+                      onSwitchOrder={() => setSwitchDialogOpen(true)}
+                      externalData={liveTracking}
+                      externalLoading={trackingSyncing}
+                      onExternalRefresh={() => refreshTracking()}
+                      defaultOpen
                     />
                   ) : (
-                    <div className="space-y-4">
-                      {/* Preview 5-Node Horizontal Stepper in Stage 0 */}
-                      <div className="rounded-[8px] border border-[#1E2538] bg-[#0A0E1A] px-3 py-4">
-                        <div className="relative">
-                          <div className="pointer-events-none absolute top-3.5 right-[10%] left-[10%] h-[2px] bg-[#1E2538]" />
-                          <ol className="relative z-10 grid grid-cols-5 gap-1">
-                            {previewUnpushedNodes.map((label, idx) => (
-                              <li key={label} className="flex flex-col items-center text-center">
-                                <span
-                                  className={`grid size-7 place-items-center rounded-full border font-semibold text-[11px] ${
-                                    idx === 0
-                                      ? "border-[#F97316] bg-[#F97316] text-[#0A0E1A] ring-4 ring-[#F97316]/20"
-                                      : "border-[#1E2538] bg-[#141929] text-[#8B95A8]"
-                                  }`}
-                                >
-                                  {idx + 1}
-                                </span>
-                                <span
-                                  className={`mt-2 line-clamp-1 font-medium text-[11px] ${
-                                    idx === 0 ? "text-[#F97316]" : "text-[#8B95A8]"
-                                  }`}
-                                >
-                                  {label}
-                                </span>
-                              </li>
-                            ))}
-                          </ol>
-                        </div>
-                      </div>
-
-                      {/* Subtle Empty State Action Box */}
-                      <div className="flex flex-col items-center justify-center gap-3 rounded-[8px] border border-dashed border-[#1E2538] bg-[#0A0E1A] px-4 py-6 text-center">
-                        <Truck className="size-5 text-[#8B95A8]" />
-                        <div className="space-y-1">
-                          <p className="font-medium text-[14px] text-[#E8ECF4]">لم يتم تسجيل الطرد لدى شركة التوصيل</p>
-                          <p className="text-[12px] text-[#8B95A8]">
-                            أرسل الطلبية لتوليد رقم التتبع وتفعيل محطات العبور من {BISKRA_ORIGIN_HUB.name_ar} إلى{" "}
-                            {order.wilaya || "وجهة العميل"}.
-                          </p>
-                        </div>
-                        {!isTerminal ? (
-                          <button
-                            type="button"
-                            onClick={() => setPushDialogOpen(true)}
-                            className="orva-dispatch-btn inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[#F97316] px-3.5 font-semibold text-[#0A0E1A] text-[12px]"
-                          >
-                            <Send className="size-3.5" />
-                            <span>إرسال إلى التوصيل الآن</span>
-                          </button>
-                        ) : null}
-                      </div>
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-dashed bg-muted/20 px-3 py-2.5 text-[11px] text-muted-foreground">
+                      <span>تتفعّل إجراءات الشحنة وملاحظات السائق (MAJ) هنا فور إرسال الطرد.</span>
+                      {!isTerminal ? (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          onClick={() => setPushDialogOpen(true)}
+                          className="h-7 shrink-0 gap-1 text-[11px] enabled:active:scale-[0.97]"
+                        >
+                          <Truck className="size-3" />
+                          <span>إرسال</span>
+                        </Button>
+                      ) : null}
                     </div>
                   )}
                 </AnimatedStageContainer>
               </div>
-            </div>
+            </CardContent>
+          </Card>
+        </motion.section>
 
-            {/* Visual Left Column in RTL (60% — 3fr): A. Compact Map Card + B. Customer Info Card */}
-            <div className="flex flex-col gap-6">
-              {/* A. Compact Algeria Delivery & Shipment Map (max 300px viewport) */}
-              <AlgeriaMap
-                variant="order-summary"
-                orders={[mapSelectedOrder]}
-                selectedWilayaCode={wilayaCode}
-                onSelectWilaya={() => {
-                  /* single-order summary keeps focus on the active order route */
-                }}
-                selectedOrder={mapSelectedOrder}
-              />
-
-              {/* B. Customer Info Card + Bottom Full-Width Outlined MAJ Actions */}
-              <div className="orva-dispatch-card space-y-4 p-6">
-                <div className="flex items-center gap-2.5">
-                  <User className="size-[18px] text-[#3B82F6]" aria-hidden="true" />
-                  <h3 className="font-medium text-[16px] text-[#E8ECF4]">بيانات العميل والمخاطرة والإسناد</h3>
-                </div>
-
-                <div className="divide-y divide-[#1E2538] rounded-[6px] border border-[#1E2538] bg-[#0A0E1A] px-4 text-[14px]">
-                  <div className="flex items-center justify-between gap-4 py-3">
-                    <span className="inline-flex items-center gap-2 text-[#8B95A8]">
-                      <User className="size-4" />
-                      <span>العميل</span>
-                    </span>
-                    <span className="font-medium text-[#E8ECF4]">{order.customer || "—"}</span>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-4 py-3">
-                    <span className="inline-flex items-center gap-2 text-[#8B95A8]">
-                      <Phone className="size-4" />
-                      <span>رقم الهاتف</span>
-                    </span>
-                    <div className="flex items-center gap-2">
-                      {order.phone ? (
-                        <a
-                          href={`tel:${order.phone}`}
-                          className="font-mono font-semibold text-[#3B82F6] hover:underline"
-                          dir="ltr"
-                        >
-                          {order.phone}
-                        </a>
-                      ) : (
-                        <span className="text-[#8B95A8]">—</span>
-                      )}
-                      {order.phone ? (
-                        <button
-                          type="button"
-                          onClick={() => copyValue("phone", order.phone)}
-                          aria-label="نسخ رقم الهاتف"
-                          className="orva-dispatch-btn grid size-7 place-items-center rounded-[4px] border border-[#1E2538] bg-[#141929] text-[#8B95A8] hover:border-[#2C3650] hover:bg-[#1B2236] hover:text-[#E8ECF4]"
-                        >
-                          <AnimatedCopyIcon copied={copiedKey === "phone"} className="size-3.5" />
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-4 py-3">
-                    <span className="inline-flex items-center gap-2 text-[#8B95A8]">
-                      <ShieldCheck className="size-4" />
-                      <span>موثوقية الطلبية</span>
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 font-medium text-[12px] ${
-                        riskScore >= 60
-                          ? "border-[#EF4444]/40 bg-[#EF4444]/12 text-[#EF4444]"
-                          : riskScore >= 30
-                            ? "border-[#F59E0B]/40 bg-[#F59E0B]/12 text-[#F59E0B]"
-                            : "border-[#10B981]/40 bg-[#10B981]/12 text-[#10B981]"
-                      }`}
-                    >
-                      {strengthText}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-4 py-3">
-                    <span className="text-[#8B95A8]">مصدر الإحالة</span>
-                    <span className="font-medium text-[#E8ECF4]">
-                      {formatAttributionSourceLabel(order.attribution_source || "direct")}
-                    </span>
-                  </div>
-
-                  {order.fb_campaign_id ? (
-                    <div className="flex items-center justify-between gap-4 py-3">
-                      <span className="text-[#8B95A8]">حملة Meta</span>
-                      <span className="font-mono text-[12px] text-[#8B95A8]" dir="ltr">
-                        {shortenLongToken(order.fb_campaign_id)}
-                      </span>
-                    </div>
-                  ) : null}
-
-                  {order.fbclid ? (
-                    <div className="flex items-center justify-between gap-4 py-3">
-                      <span className="text-[#8B95A8]">fbclid</span>
-                      <span className="font-mono text-[12px] text-[#8B95A8]" dir="ltr">
-                        {shortenLongToken(order.fbclid)}
-                      </span>
-                    </div>
-                  ) : null}
-                </div>
-
-                {/* Full-Width Outlined MAJ Actions at Bottom of Customer Card */}
-                <div>
-                  <AnimatedStageContainer stageKey={trackingCode ? `maj:${trackingCode}` : "maj-unpushed"}>
-                    {trackingCode ? (
-                      <ShipmentTrackingPanel
-                        variant="order-summary"
-                        trackingCode={trackingCode}
-                        courierId={order.courierId}
-                        onSwitchOrder={() => setSwitchDialogOpen(true)}
-                        externalData={liveTracking}
-                        externalLoading={trackingSyncing}
-                        onExternalRefresh={() => refreshTracking()}
-                        defaultOpen
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={isTerminal}
-                        onClick={() => setPushDialogOpen(true)}
-                        className="orva-dispatch-btn flex min-h-10 w-full items-center justify-between gap-2 rounded-[4px] border border-[#1E2538] bg-[#0A0E1A] px-4 py-2.5 font-medium text-[13px] text-[#E8ECF4] hover:border-[#F97316]/50 hover:bg-[#1B2236] disabled:opacity-50"
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          <Truck className="size-4 text-[#F97316]" />
-                          <span>إجراءات الشحنة وملاحظات التوصيل (MAJ)</span>
-                        </span>
-                        <span className="text-[12px] text-[#8B95A8]">تتفعّل بعد إرسال الطرد ←</span>
-                      </button>
-                    )}
-                  </AnimatedStageContainer>
-                </div>
+        {/* Section 4: Line Items, Pricing Breakdown & Conversion History */}
+        <motion.section
+          id="section-items-history"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.58, delay: 0.32, ease: EASE_OUT_CINEMATIC }}
+          className="scroll-mt-20 grid grid-cols-1 gap-4 lg:grid-cols-12"
+        >
+          <Card className={order.conversions && order.conversions.length > 0 ? "lg:col-span-7" : "lg:col-span-12"}>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <Package className="size-4 text-primary" />
+                <CardTitle className="text-base">المنتجات والتسعير</CardTitle>
               </div>
-            </div>
-          </motion.section>
-
-          {/* 3. Products & Pricing Section (Full Width — 24px padding, 8px radius, orange total accent) */}
-          <motion.section
-            id="section-items-history"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, delay: 0.14, ease: EASE_OUT_CINEMATIC }}
-            className="scroll-mt-20 grid grid-cols-1 gap-6 lg:grid-cols-12"
-          >
-            <div
-              className={`orva-dispatch-card space-y-4 p-6 ${
-                order.conversions && order.conversions.length > 0 ? "lg:col-span-8" : "lg:col-span-12"
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Package className="size-[18px] text-[#F97316]" aria-hidden="true" />
-                <h2 className="font-semibold text-[18px] text-[#E8ECF4]">المنتجات والتسعير</h2>
-              </div>
-
+            </CardHeader>
+            <CardContent className="space-y-3 text-xs">
               {lineItems.length > 0 ? (
-                <div className="divide-y divide-[#1E2538] rounded-[6px] border border-[#1E2538] bg-[#0A0E1A]">
+                <div className="divide-y rounded-xl border">
                   {lineItems.map((item, idx) => (
                     <div
                       key={`${item.productId || item.productName}-${idx}`}
-                      className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 text-[14px]"
+                      className="flex items-center justify-between gap-3 px-3 py-2.5"
                     >
-                      <div className="flex min-w-0 flex-wrap items-center gap-3">
-                        <span className="font-medium text-[#E8ECF4]">{item.productName}</span>
-                        <span className="text-[#1E2538]">|</span>
-                        <span className="text-[13px] text-[#8B95A8]">الكمية: {item.quantity}</span>
-                        {item.sku ? (
-                          <span
-                            className="rounded-[4px] border border-[#1E2538] bg-[#141929] px-2 py-0.5 font-mono text-[11px] text-[#8B95A8]"
-                            dir="ltr"
-                          >
-                            {item.sku}
-                          </span>
-                        ) : null}
+                      <div className="min-w-0">
+                        <div className="font-medium text-foreground">{item.productName}</div>
+                        <div className="text-muted-foreground">الكمية: {item.quantity}</div>
                       </div>
-                      <div className="shrink-0 font-semibold text-[#E8ECF4] tabular-nums">
+                      <div className="shrink-0 font-semibold tabular-nums">
                         {formatDzd(item.lineTotal || item.unitPrice * item.quantity)}
                       </div>
                     </div>
                   ))}
                 </div>
               ) : (
-                <div className="rounded-[6px] border border-[#1E2538] bg-[#0A0E1A] px-4 py-3 text-[14px] text-[#E8ECF4]">
-                  {order.items || "لا توجد منتجات مسجلة"}
-                </div>
+                <div className="rounded-xl border p-3 text-foreground">{order.items}</div>
               )}
 
-              <div className="border-t border-[#1E2538] pt-4">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <span className="text-[14px] text-[#8B95A8]">
-                    سعر المنتجات + التوصيل ({order.shippingFee || "0 د.ج"})
-                  </span>
-                  <span className="font-bold text-[24px] leading-none text-[#F97316] tabular-nums">{order.total}</span>
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/40 px-3.5 py-2.5">
+                <span className="text-muted-foreground">سعر المنتجات + التوصيل ({order.shippingFee || "0 د.ج"})</span>
+                <span className="font-bold text-base tabular-nums">{order.total}</span>
               </div>
-            </div>
+            </CardContent>
+          </Card>
 
-            {order.conversions && order.conversions.length > 0 ? (
-              <div className="orva-dispatch-card space-y-4 p-6 lg:col-span-4">
-                <div className="flex items-center gap-2.5">
-                  <History className="size-[18px] text-[#F59E0B]" aria-hidden="true" />
-                  <h2 className="font-semibold text-[18px] text-[#E8ECF4]">
-                    سجل التحويلات ({order.conversions.length})
-                  </h2>
+          {order.conversions && order.conversions.length > 0 ? (
+            <Card className="lg:col-span-5">
+              <CardHeader>
+                <div className="flex items-center gap-2">
+                  <History className="size-4 text-amber-600" />
+                  <CardTitle className="text-base">سجل التحويلات ({order.conversions.length})</CardTitle>
                 </div>
-                <div className="space-y-3 text-[13px]">
-                  {order.conversions.map((c, idx) => (
-                    <div
-                      key={String(c.conversion_id ?? `${c.timestamp_utc ?? idx}-${idx}`)}
-                      className="space-y-1 rounded-[6px] border border-[#1E2538] bg-[#0A0E1A] p-3"
-                    >
-                      <div className="flex items-center justify-between text-[12px] text-[#8B95A8]">
-                        <span>تحويل #{String(c.conversion_sequence ?? idx + 1)}</span>
-                        <span dir="ltr">
-                          {formatHeaderDate(typeof c.timestamp_utc === "string" ? c.timestamp_utc : undefined)}
-                        </span>
-                      </div>
-                      {typeof c.reason === "string" && c.reason ? (
-                        <div className="font-medium text-[#E8ECF4]">{c.reason}</div>
-                      ) : null}
+              </CardHeader>
+              <CardContent className="space-y-2 text-xs">
+                {order.conversions.map((c, idx) => (
+                  <div
+                    key={String(c.conversion_id ?? `${c.timestamp_utc ?? idx}-${idx}`)}
+                    className="rounded-xl border bg-muted/30 p-3 space-y-1"
+                  >
+                    <div className="flex items-center justify-between text-muted-foreground">
+                      <span>تحويل #{String(c.conversion_sequence ?? idx + 1)}</span>
+                      <span>{formatDateLabel(typeof c.timestamp_utc === "string" ? c.timestamp_utc : undefined)}</span>
                     </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-          </motion.section>
+                    {typeof c.reason === "string" && c.reason ? (
+                      <div className="font-medium text-foreground">{c.reason}</div>
+                    ) : null}
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          ) : null}
+        </motion.section>
 
-          <OrderPushDialog
-            order={order}
-            open={pushDialogOpen}
-            onOpenChange={setPushDialogOpen}
-            closeOnPushSuccess
-            onOrderPushed={(updatedOrder, newTrackingCode) => {
-              const pushedAtIso = new Date().toISOString();
-              React.startTransition(() => {
-                setOptimisticOrderPatch(updatedOrder);
-                setJustPushedMeta({
-                  orderId: updatedOrder.id,
-                  trackingCode: newTrackingCode,
-                  pushedAtIso,
-                });
-                setActiveSection("section-tracking-customer");
-                seedOrderDetailSnapshot(updatedOrder);
+        <OrderPushDialog
+          order={order}
+          open={pushDialogOpen}
+          onOpenChange={setPushDialogOpen}
+          closeOnPushSuccess
+          onOrderPushed={(updatedOrder, newTrackingCode) => {
+            const pushedAtIso = new Date().toISOString();
+            React.startTransition(() => {
+              setOptimisticOrderPatch(updatedOrder);
+              setJustPushedMeta({
+                orderId: updatedOrder.id,
+                trackingCode: newTrackingCode,
+                pushedAtIso,
               });
-              window.setTimeout(() => {
-                document
-                  .getElementById("section-tracking-customer")
-                  ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-              }, 280);
-              window.dispatchEvent(new CustomEvent("orva:orders-updated"));
-              void refresh();
-            }}
-          />
+              setActiveSection("section-tracking-customer");
+              seedOrderDetailSnapshot(updatedOrder);
+            });
+            window.setTimeout(() => {
+              document
+                .getElementById("section-tracking-customer")
+                ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }, 280);
+            window.dispatchEvent(new CustomEvent("orva:orders-updated"));
+            void refresh();
+          }}
+        />
 
-          <OrderSwitchDialog
-            order={order}
-            allOrders={allMappedOrders}
-            open={switchDialogOpen}
-            onOpenChange={setSwitchDialogOpen}
-            onOrderSwitched={() => {
-              window.dispatchEvent(new CustomEvent("orva:orders-updated"));
-              void refresh();
-            }}
-          />
-        </div>
+        <OrderSwitchDialog
+          order={order}
+          allOrders={allMappedOrders}
+          open={switchDialogOpen}
+          onOpenChange={setSwitchDialogOpen}
+          onOrderSwitched={() => {
+            window.dispatchEvent(new CustomEvent("orva:orders-updated"));
+            void refresh();
+          }}
+        />
       </div>
     </MotionConfig>
   );

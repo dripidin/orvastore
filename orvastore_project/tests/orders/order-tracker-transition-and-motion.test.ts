@@ -286,29 +286,38 @@ function run() {
     "InfiniteSpiral defers setPointerCapture until drag threshold so clicking any front/back card navigates to order details",
   );
 
-  console.log("\n── 7. Dark-Mode Logistics Order Summary Design System & 60/40 Split ──");
+  console.log("\n── 7. Direct AffectUI OrderTracker Reveal & Native Dashboard Theme Integrity ──");
   const globalsCssSrc = fs.readFileSync(path.join(root, "src/app/globals.css"), "utf8");
   const algeriaMapSrc = fs.readFileSync(
     path.join(root, "src/app/(main)/dashboard/logistics/_components/algeria-map.tsx"),
     "utf8",
   );
-  check(
-    globalsCssSrc.includes(".orva-dispatch-dark") &&
-      globalsCssSrc.includes("#0a0e1a") &&
-      globalsCssSrc.includes("#141929") &&
-      globalsCssSrc.includes("#1e2538") &&
-      globalsCssSrc.includes("#f97316") &&
-      routeViewSrc.includes("orva-dispatch-dark") &&
-      routeViewSrc.includes("lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"),
-    "Order Summary applies strict #0A0E1A / #141929 / #1E2538 / #F97316 dark token palette and 60/40 two-column grid",
+  const trackingPanelSrc = fs.readFileSync(
+    path.join(root, "src/app/(main)/dashboard/ecommerce/_components/shipment-tracking-panel.tsx"),
+    "utf8",
   );
   check(
-    algeriaMapSrc.includes('variant === "order-summary"') &&
-      algeriaMapSrc.includes("max-h-[300px]") &&
-      algeriaMapSrc.includes("#F97316") &&
-      algeriaMapSrc.includes("Reset View") &&
-      liveTrackerSrc.includes("grid-cols-5"),
-    "AlgeriaMap order-summary variant caps height at 300px with 3px #F97316 dashed route, Reset View, and 5-node horizontal timeline stepper",
+    liveTrackerSrc.includes("<OrderTracker") &&
+      liveTrackerSrc.includes("animateFromStart={justPushed}") &&
+      !liveTrackerSrc.includes("setViewMode"),
+    "OrderLiveParcelTracker directly reveals the @xevrion OrderTracker street-map React component without hiding it behind a stepper toggle",
+  );
+  const bannedCustomThemeHex = /#0a0e1a|#141929|#1e2538|orva-dispatch-dark/i;
+  const themeOverrideViolations = [
+    ["globals.css", globalsCssSrc],
+    ["order-detail-route-view.tsx", routeViewSrc],
+    ["order-live-parcel-tracker.tsx", liveTrackerSrc],
+    ["order-quick-control-deck.tsx", controlDeckSrc],
+    ["shipment-tracking-panel.tsx", trackingPanelSrc],
+    ["algeria-map.tsx", algeriaMapSrc],
+  ]
+    .filter(([, src]) => bannedCustomThemeHex.test(src))
+    .map(([name]) => name);
+  check(
+    themeOverrideViolations.length === 0 &&
+      routeViewSrc.includes("bg-background") &&
+      routeViewSrc.includes("text-muted-foreground"),
+    `Order Summary uses main dashboard semantic theme tokens with zero page-scoped hex theme overrides (violations: ${themeOverrideViolations.join(", ") || "none"})`,
   );
 
   console.log(`\nALL ${passed} ORDER TRACKER & MOTION TRANSITION CHECKS PASSED!`);
