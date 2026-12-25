@@ -8,6 +8,7 @@ import Link from "next/link";
 import { differenceInCalendarDays, eachDayOfInterval, eachMonthOfInterval, format } from "date-fns";
 import { ArrowUpRight, Banknote, PackageCheck, ReceiptText, RotateCcw, ShoppingBag, Users } from "lucide-react";
 
+import { useIsDarkTheme } from "@/components/reactbits/use-is-dark-theme";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { ChartConfig } from "@/components/ui/chart";
 import { formatDzd } from "@/lib/orva-api";
@@ -145,9 +146,15 @@ const RevenueOverviewChart = dynamic(
   },
 );
 
+const LightRays = dynamic(() => import("@/components/reactbits/light-rays").then((mod) => mod.LightRays), {
+  ssr: false,
+});
+
 export function KpiStrip() {
   const { period, filteredOrders, inventoryStats, products, isLoadingOrders, isLoadingProducts } =
     useEcommerceOverview();
+  const isDark = useIsDarkTheme();
+  const useLightInk = isDark === false;
 
   const metrics = React.useMemo(() => {
     let pending = 0;
@@ -464,8 +471,26 @@ export function KpiStrip() {
           </div>
 
           {/* المخطط الزمني للمبيعات والطلبيات */}
-          <Card className="h-full min-w-0 rounded-none border-0 ring-0 xl:col-span-7">
-            <CardHeader>
+          <Card className="relative h-full min-w-0 overflow-hidden rounded-none border-0 ring-0 xl:col-span-7">
+            <div className="pointer-events-none absolute inset-0 z-0" aria-hidden="true">
+              {isDark !== null && (
+                <LightRays
+                  raysOrigin="top-center"
+                  raysColor={useLightInk ? "#3b82f6" : "#ffffff"}
+                  raysSpeed={1}
+                  lightSpread={0.5}
+                  rayLength={3}
+                  glow={0.6}
+                  haze={0.25}
+                  followMouse
+                  mouseInfluence={0.1}
+                  lightMode={useLightInk}
+                  opacity={useLightInk ? 0.35 : 0.48}
+                />
+              )}
+            </div>
+
+            <CardHeader className="relative z-10">
               <div className="flex flex-col gap-0.5">
                 <CardTitle className="font-normal">ملخص المبيعات والطلبيات</CardTitle>
                 <p className="text-muted-foreground text-xs">
@@ -480,7 +505,7 @@ export function KpiStrip() {
               </CardAction>
             </CardHeader>
 
-            <CardContent>
+            <CardContent className="relative z-10">
               <RevenueOverviewChart data={chartData} />
             </CardContent>
           </Card>
