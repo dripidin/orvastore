@@ -344,6 +344,11 @@ function run() {
       routeViewSrc.includes("compactRouteView"),
     "AlgeriaMap supports compactRouteView for balanced Order Detail height without altering Logistics Hub map",
   );
+  const hasEmojiIcons = /[\u{1F4CD}\u{1F69A}\u{23F1}]/u.test(trackingPanelSrc);
+  check(
+    !hasEmojiIcons && trackingPanelSrc.includes("<Clock") && liveTrackerSrc.includes("size-9 sm:size-7"),
+    "ShipmentTrackingPanel uses crisp Lucide SVG icons instead of Unicode emojis and OrderLiveParcelTracker honors mobile touch sizes",
+  );
 
   console.log(`\nALL ${passed} ORDER TRACKER & MOTION TRANSITION CHECKS PASSED!`);
 }

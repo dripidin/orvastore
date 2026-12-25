@@ -386,24 +386,25 @@ export function OrderLiveParcelTracker({
           <button
             type="button"
             onClick={handleCopyTracking}
-            className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-2 py-1 font-mono text-foreground text-xs shadow-2xs transition-[background-color,border-color,scale] duration-150 ease-out hover:bg-muted enabled:active:scale-[0.96]"
+            className="inline-flex min-h-9 sm:min-h-7 items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1 font-mono text-foreground text-xs shadow-2xs transition-[background-color,border-color,scale] duration-150 ease-out hover:bg-muted enabled:active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-ring"
             dir="ltr"
             title="نسخ رقم التتبع"
+            aria-label={`نسخ رقم التتبع ${trackingCode}`}
           >
             <span className="truncate font-semibold">{trackingCode}</span>
             <AnimatedCopyIcon copied={copiedTracking} className="size-3" />
           </button>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-2">
           <Button
             type="button"
             size="xs"
             variant="outline"
             onClick={() => window.open(labelPdfUrl, "_blank", "noopener,noreferrer")}
-            className="h-7 gap-1 text-[11px] transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
+            className="h-9 sm:h-7 gap-1 text-xs sm:text-[11px] transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
           >
-            <Printer className="size-3" />
+            <Printer className="size-3.5 sm:size-3" />
             <span>البوردورو</span>
             <ExternalLink className="size-2.5 opacity-60" />
           </Button>
@@ -416,9 +417,9 @@ export function OrderLiveParcelTracker({
               onClick={() => void onRefreshTracking()}
               title="تحديث حالة التتبع من شركة التوصيل"
               aria-label="تحديث حالة التتبع من شركة التوصيل"
-              className="size-7 transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
+              className="size-9 sm:size-7 transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
             >
-              <RefreshCw className={`size-3.5 ${syncing ? "animate-spin text-primary" : ""}`} />
+              <RefreshCw className={`size-4 sm:size-3.5 ${syncing ? "animate-spin text-primary" : ""}`} />
             </Button>
           ) : null}
         </div>

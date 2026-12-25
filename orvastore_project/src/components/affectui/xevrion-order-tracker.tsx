@@ -529,7 +529,7 @@ export function OrderTracker({
         </svg>
       </div>
 
-      <ol className="relative mt-3 mb-2 h-[78px]">
+      <ol className="relative mt-3 mb-2 h-[78px] overflow-x-clip">
         {effectiveStops.map((stop, i) => {
           const x = geometry.points[i].x / W;
           const hasValidAt = Boolean(parseSafeTrackingDate(stop.at));
@@ -540,7 +540,7 @@ export function OrderTracker({
               aria-current={i === clampedCurrent ? "step" : undefined}
               style={{ left: `${x * 100}%` }}
               // INSET keeps a centred label inside the card, down to 375px.
-              className="absolute top-0 flex w-[clamp(56px,17%,92px)] -translate-x-1/2 flex-col items-center gap-1.5 text-center"
+              className="absolute top-0 flex w-[clamp(54px,16%,90px)] -translate-x-1/2 flex-col items-center gap-1.5 text-center"
             >
               <span
                 className={cn(

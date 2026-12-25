@@ -6,6 +6,7 @@ import {
   Building2,
   CheckCircle2,
   ChevronDown,
+  Clock,
   Loader2,
   MapPin,
   MessageSquarePlus,
@@ -194,10 +195,10 @@ export function ShipmentTrackingPanel({
           size="xs"
           variant="outline"
           aria-expanded={open}
-          className="h-7 gap-1.5 text-[11px] transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
+          className="min-h-9 sm:min-h-7 gap-1.5 text-xs sm:text-[11px] transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
           onClick={toggle}
         >
-          <Truck className="size-3 text-primary" />
+          <Truck className="size-3.5 sm:size-3 text-primary" />
           <span>إجراءات الشحنة وملاحظات التوصيل (MAJ)</span>
           <ChevronDown
             className={`size-3 text-muted-foreground transition-transform duration-200 ease-out ${open ? "rotate-180" : ""}`}
@@ -208,12 +209,12 @@ export function ShipmentTrackingPanel({
             type="button"
             size="icon-xs"
             variant="ghost"
-            className="size-6 transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
+            className="size-9 sm:size-6 transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
             onClick={() => void load()}
             disabled={loading}
             aria-label="تحديث سجل الشحنة"
           >
-            <RefreshCw className={`size-3 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`size-3.5 sm:size-3 ${loading ? "animate-spin" : ""}`} />
           </Button>
         ) : null}
       </div>
@@ -233,8 +234,9 @@ export function ShipmentTrackingPanel({
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <span className="font-bold text-purple-700 dark:text-purple-300">{data.statusAr ?? data.status}</span>
                   {data.locationStage && (
-                    <Badge variant="outline" className="text-[10px]">
-                      📍 {getLocationStageLabelAr(data.locationStage)}
+                    <Badge variant="outline" className="gap-1 text-[10px]">
+                      <MapPin className="size-3 text-primary" aria-hidden="true" />
+                      <span>{getLocationStageLabelAr(data.locationStage)}</span>
                     </Badge>
                   )}
                 </div>
@@ -320,12 +322,12 @@ export function ShipmentTrackingPanel({
               )}
 
               {/* Courier Actions Toolbar */}
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 {data.isSwitchable && onSwitchOrder && (
                   <Button
                     type="button"
                     size="xs"
-                    className="h-7 gap-1 bg-amber-600 hover:bg-amber-700 text-white text-[11px]"
+                    className="min-h-9 sm:min-h-7 gap-1 bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-[11px]"
                     onClick={onSwitchOrder}
                   >
                     <RefreshCw className="size-3" />
@@ -336,7 +338,7 @@ export function ShipmentTrackingPanel({
                   type="button"
                   size="xs"
                   variant="outline"
-                  className="h-7 gap-1 text-[11px]"
+                  className="min-h-9 sm:min-h-7 gap-1 text-xs sm:text-[11px]"
                   disabled={Boolean(actionBusy)}
                   onClick={() => void runCourierAction("validate_order")}
                 >
@@ -351,7 +353,7 @@ export function ShipmentTrackingPanel({
                   type="button"
                   size="xs"
                   variant="outline"
-                  className="h-7 gap-1 text-[11px] text-orange-700"
+                  className="min-h-9 sm:min-h-7 gap-1 text-xs sm:text-[11px] text-orange-700 dark:text-orange-300"
                   disabled={Boolean(actionBusy)}
                   onClick={() => void runCourierAction("ask_return")}
                 >
@@ -366,7 +368,7 @@ export function ShipmentTrackingPanel({
                   type="button"
                   size="xs"
                   variant="outline"
-                  className="h-7 gap-1 text-[11px]"
+                  className="min-h-9 sm:min-h-7 gap-1 text-xs sm:text-[11px]"
                   disabled={Boolean(actionBusy)}
                   onClick={() => void runCourierAction("valid_returns")}
                 >
@@ -400,18 +402,19 @@ export function ShipmentTrackingPanel({
                   </div>
                 )}
 
-                <form onSubmit={handleSendRemark} className="flex items-center gap-1.5">
+                <form onSubmit={handleSendRemark} className="flex items-center gap-2">
                   <Input
                     value={remarkDraft}
                     onChange={(e) => setRemarkDraft(e.target.value)}
+                    aria-label="ملاحظة التوصيل لشركة التوصيل أو السائق"
                     placeholder="أضف تعليمات أو ملاحظة لشركة التوصيل / السائق (حتى 240 حرف)..."
                     maxLength={240}
-                    className="h-7 text-[11px]"
+                    className="h-9 sm:h-7 text-xs sm:text-[11px]"
                   />
                   <Button
                     type="submit"
                     size="xs"
-                    className="h-7 gap-1 shrink-0"
+                    className="h-9 sm:h-7 gap-1 shrink-0"
                     disabled={sendingRemark || !remarkDraft.trim()}
                   >
                     {sendingRemark ? <Loader2 className="size-3 animate-spin" /> : <Send className="size-3" />}
@@ -429,13 +432,22 @@ export function ShipmentTrackingPanel({
                     <li key={`${a.date}-${a.time}-${i}`} className="relative">
                       <span className="-right-[17px] absolute top-1 size-2 rounded-full bg-purple-500" />
                       <div className="font-semibold">{a.statusAr || a.status}</div>
-                      <div className="text-[11px] text-muted-foreground">
-                        {[a.date, a.time].filter(Boolean).join(" ")}
-                        {a.station || a.scanLocation ? ` • ${a.station || a.scanLocation}` : ""}
-                        {a.driver ? ` • 🚚 ${a.driver}` : ""}
+                      <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground">
+                        <span>{[a.date, a.time].filter(Boolean).join(" ")}</span>
+                        {a.station || a.scanLocation ? <span>• {a.station || a.scanLocation}</span> : null}
+                        {a.driver ? (
+                          <span className="inline-flex items-center gap-1">
+                            <span>•</span>
+                            <Truck className="size-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                            <span>{a.driver}</span>
+                          </span>
+                        ) : null}
                       </div>
                       {(a.postponedTo || a.postponed_to) && (
-                        <div className="text-[10px] text-amber-600">⏱ مؤجلة إلى: {a.postponedTo || a.postponed_to}</div>
+                        <div className="flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400">
+                          <Clock className="size-3 shrink-0" aria-hidden="true" />
+                          <span>مؤجلة إلى: {a.postponedTo || a.postponed_to}</span>
+                        </div>
                       )}
                       {(a.details || a.reason) && <div className="text-[11px]">{a.reason || a.details}</div>}
                     </li>
