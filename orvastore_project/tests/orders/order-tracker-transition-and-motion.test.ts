@@ -320,6 +320,17 @@ function run() {
     `Order Summary uses main dashboard semantic theme tokens with zero page-scoped hex theme overrides (violations: ${themeOverrideViolations.join(", ") || "none"})`,
   );
 
+  console.log("\n── 8. Order Detail UI/UX Polish & Skeleton Loading Audit ──");
+  const skeletonExists = fs.existsSync(path.join(root, "src/components/orders/order-detail-skeleton.tsx"));
+  check(
+    skeletonExists &&
+      routeViewSrc.includes("<OrderDetailSkeleton") &&
+      routeViewSrc.includes("[html[data-navbar-style=sticky]_&]:top-14") &&
+      routeViewSrc.includes("scroll-mt-28") &&
+      routeViewSrc.includes('aria-current={isActive ? "location" : undefined}'),
+    "OrderDetailRouteView renders structural OrderDetailSkeleton, compensates sticky navbar offset, and uses scroll-mt-28",
+  );
+
   console.log(`\nALL ${passed} ORDER TRACKER & MOTION TRANSITION CHECKS PASSED!`);
 }
 

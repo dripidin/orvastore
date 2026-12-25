@@ -11,7 +11,6 @@ import {
   CheckCircle2,
   Compass,
   History,
-  Loader2,
   MapPin,
   Navigation,
   Package,
@@ -47,6 +46,7 @@ import {
   AnimatedStageContainer,
   TAB_INDICATOR_SPRING,
 } from "@/components/orders/animated-stage-container";
+import { OrderDetailSkeleton } from "@/components/orders/order-detail-skeleton";
 import { OrderLiveParcelTracker, useOrderLiveCourierTracking } from "@/components/orders/order-live-parcel-tracker";
 import { OrderQuickControlDeck } from "@/components/orders/order-quick-control-deck";
 import { Badge } from "@/components/ui/badge";
@@ -355,12 +355,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
   );
 
   if (!order && isLoading) {
-    return (
-      <div className="mx-auto flex max-w-6xl flex-col items-center justify-center gap-3 py-24 text-center" dir="rtl">
-        <Loader2 className="size-7 animate-spin text-primary" />
-        <p className="text-muted-foreground text-sm">جارٍ تحميل بيانات الطلبية ومسار الإرسال...</p>
-      </div>
-    );
+    return <OrderDetailSkeleton />;
   }
 
   if (!order) {
@@ -413,15 +408,21 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
   return (
     <MotionConfig reducedMotion="user">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-3 pb-14 md:px-6" dir="rtl">
-        {/* Sticky Smart Scroll Anchor Bar */}
+        {/* Sticky Smart Scroll Anchor Bar (offsets cleanly below sticky dashboard header) */}
         <motion.div
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.45, ease: EASE_OUT_CINEMATIC }}
-          className="sticky top-2 z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border bg-background/85 px-3 py-2 shadow-sm backdrop-blur-md"
+          className="sticky top-2 z-30 [html[data-navbar-style=sticky]_&]:top-14 flex flex-wrap items-center justify-between gap-2 rounded-2xl border bg-background/90 px-3 py-2 shadow-sm backdrop-blur-md"
         >
           <div className="flex flex-wrap items-center gap-1.5">
-            <Button type="button" size="sm" variant="ghost" onClick={handleBackNavigation} className="gap-1.5 text-xs">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={handleBackNavigation}
+              className="min-h-9 sm:min-h-7 gap-1.5 text-xs"
+            >
               <ArrowRight className="size-3.5" />
               <span>العودة للطلبيات</span>
             </Button>
@@ -430,21 +431,25 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
               size="sm"
               variant="ghost"
               onClick={() => navigateWithOrderTransition(router, overviewHref)}
-              className="text-muted-foreground text-xs"
+              className="min-h-9 sm:min-h-7 text-muted-foreground text-xs"
             >
               الرئيسية
             </Button>
           </div>
 
-          <nav className="flex flex-wrap items-center gap-1" aria-label="التنقل الذكي داخل الطلبية">
+          <nav
+            className="flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0"
+            aria-label="التنقل الذكي داخل الطلبية"
+          >
             {SMART_SECTIONS.map((sec) => {
               const isActive = activeSection === sec.id;
               return (
                 <button
                   key={sec.id}
                   type="button"
+                  aria-current={isActive ? "location" : undefined}
                   onClick={() => scrollToSection(sec.id)}
-                  className={`relative rounded-full px-2.5 py-1 text-xs transition-colors duration-150 ${
+                  className={`relative min-h-9 sm:min-h-7 shrink-0 rounded-full px-3 py-1 text-xs transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring ${
                     isActive
                       ? "font-medium text-primary-foreground"
                       : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -457,7 +462,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                       className="absolute inset-0 rounded-full bg-primary shadow-xs"
                     />
                   ) : null}
-                  <span className="relative z-10">{sec.label}</span>
+                  <span className="relative z-10 whitespace-nowrap">{sec.label}</span>
                 </button>
               );
             })}
@@ -470,7 +475,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, ease: EASE_OUT_CINEMATIC }}
-          className="scroll-mt-20"
+          className="scroll-mt-28"
         >
           <Card className="overflow-hidden border-primary/15">
             <CardHeader className="gap-4 bg-muted/30">
@@ -620,7 +625,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.58, delay: 0.14, ease: EASE_OUT_CINEMATIC }}
-          className="scroll-mt-20 grid grid-cols-1 items-start gap-4 lg:grid-cols-12"
+          className="scroll-mt-28 grid grid-cols-1 items-start gap-4 lg:grid-cols-12"
         >
           <Card className="lg:col-span-4 flex flex-col justify-start">
             <CardHeader className="pb-2">
@@ -746,7 +751,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.58, delay: 0.24, ease: EASE_OUT_CINEMATIC }}
-          className="scroll-mt-20 grid grid-cols-1 items-start gap-4 lg:grid-cols-12"
+          className="scroll-mt-28 grid grid-cols-1 items-start gap-4 lg:grid-cols-12"
         >
           <Card className="lg:col-span-6 overflow-hidden">
             <CardHeader>
@@ -818,16 +823,16 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                 <CardTitle className="text-base">بيانات العميل والمخاطرة والإسناد</CardTitle>
               </div>
             </CardHeader>
-            <CardContent className="space-y-2.5 text-xs">
-              <div className="flex items-center justify-between border-b pb-2">
-                <span className="text-muted-foreground flex items-center gap-1.5">
+            <CardContent className="space-y-3 text-sm">
+              <div className="flex items-center justify-between border-b pb-2.5">
+                <span className="text-muted-foreground text-xs flex items-center gap-1.5">
                   <User className="size-3.5" />
                   العميل
                 </span>
                 <span className="font-semibold">{order.customer || "—"}</span>
               </div>
-              <div className="flex items-center justify-between border-b pb-2">
-                <span className="text-muted-foreground flex items-center gap-1.5">
+              <div className="flex items-center justify-between border-b pb-2.5">
+                <span className="text-muted-foreground text-xs flex items-center gap-1.5">
                   <Phone className="size-3.5" />
                   رقم الهاتف
                 </span>
@@ -850,47 +855,47 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                       variant="ghost"
                       onClick={() => copyValue("phone", order.phone)}
                       aria-label="نسخ رقم الهاتف"
-                      className="transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
+                      className="size-9 sm:size-7 transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
                     >
-                      <AnimatedCopyIcon copied={copiedKey === "phone"} className="size-3" />
+                      <AnimatedCopyIcon copied={copiedKey === "phone"} className="size-3.5 sm:size-3" />
                     </Button>
                   ) : null}
                 </div>
               </div>
-              <div className="flex items-center justify-between border-b pb-2">
-                <span className="text-muted-foreground flex items-center gap-1.5">
+              <div className="flex items-center justify-between border-b pb-2.5">
+                <span className="text-muted-foreground text-xs flex items-center gap-1.5">
                   <ShieldAlert className="size-3.5" />
                   موثوقية الطلبية
                 </span>
-                <span className="font-medium">
+                <span className="font-medium text-xs sm:text-sm">
                   {order.strengthLabelAr ?? "جيدة"} (المخاطرة: {order.riskScore ?? 0})
                 </span>
               </div>
-              <div className="flex items-center justify-between border-b pb-2">
-                <span className="text-muted-foreground">مصدر الإحالة</span>
-                <span className="font-medium">
+              <div className="flex items-center justify-between border-b pb-2.5">
+                <span className="text-muted-foreground text-xs">مصدر الإحالة</span>
+                <span className="font-medium text-xs sm:text-sm">
                   {formatAttributionSourceLabel(order.attribution_source || "direct")}
                 </span>
               </div>
               {order.fb_campaign_id ? (
-                <div className="flex items-center justify-between gap-2 border-b pb-2">
-                  <span className="text-muted-foreground">حملة Meta</span>
-                  <span className="font-mono text-muted-foreground" dir="ltr">
+                <div className="flex items-center justify-between gap-2 border-b pb-2.5">
+                  <span className="text-muted-foreground text-xs">حملة Meta</span>
+                  <span className="font-mono text-xs text-muted-foreground" dir="ltr">
                     {shortenLongToken(order.fb_campaign_id)}
                   </span>
                 </div>
               ) : null}
               {order.fbclid ? (
-                <div className="flex items-center justify-between gap-2 border-b pb-2">
-                  <span className="text-muted-foreground">fbclid</span>
-                  <span className="font-mono text-muted-foreground" dir="ltr">
+                <div className="flex items-center justify-between gap-2 border-b pb-2.5">
+                  <span className="text-muted-foreground text-xs">fbclid</span>
+                  <span className="font-mono text-xs text-muted-foreground" dir="ltr">
                     {shortenLongToken(order.fbclid)}
                   </span>
                 </div>
               ) : null}
 
               {/* Courier MAJ & Shipment Operations placed directly under Customer & Order Details */}
-              <div className="pt-1.5">
+              <div className="pt-1">
                 <AnimatedStageContainer stageKey={trackingCode ? `maj:${trackingCode}` : "maj-unpushed"}>
                   {trackingCode ? (
                     <ShipmentTrackingPanel
@@ -903,20 +908,9 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                       defaultOpen
                     />
                   ) : (
-                    <div className="flex items-center justify-between gap-2 rounded-xl border border-dashed bg-muted/20 px-3 py-2.5 text-[11px] text-muted-foreground">
-                      <span>تتفعّل إجراءات الشحنة وملاحظات السائق (MAJ) هنا فور إرسال الطرد.</span>
-                      {!isTerminal ? (
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          onClick={() => setPushDialogOpen(true)}
-                          className="h-7 shrink-0 gap-1 text-[11px] enabled:active:scale-[0.97]"
-                        >
-                          <Truck className="size-3" />
-                          <span>إرسال</span>
-                        </Button>
-                      ) : null}
+                    <div className="flex items-center gap-2 rounded-xl border border-dashed bg-muted/20 px-3 py-2.5 text-xs text-muted-foreground">
+                      <Truck className="size-3.5 shrink-0 text-muted-foreground/75" />
+                      <span>تتفعّل إجراءات الشحنة وملاحظات السائق (MAJ) هنا تلقائياً فور إرسال الطرد.</span>
                     </div>
                   )}
                 </AnimatedStageContainer>
@@ -931,7 +925,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.58, delay: 0.32, ease: EASE_OUT_CINEMATIC }}
-          className="scroll-mt-20 grid grid-cols-1 gap-4 lg:grid-cols-12"
+          className="scroll-mt-28 grid grid-cols-1 gap-4 lg:grid-cols-12"
         >
           <Card className={order.conversions && order.conversions.length > 0 ? "lg:col-span-7" : "lg:col-span-12"}>
             <CardHeader>
@@ -940,7 +934,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                 <CardTitle className="text-base">المنتجات والتسعير</CardTitle>
               </div>
             </CardHeader>
-            <CardContent className="space-y-3 text-xs">
+            <CardContent className="space-y-3 text-sm">
               {lineItems.length > 0 ? (
                 <div className="divide-y rounded-xl border">
                   {lineItems.map((item, idx) => (
@@ -950,7 +944,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                     >
                       <div className="min-w-0">
                         <div className="font-medium text-foreground">{item.productName}</div>
-                        <div className="text-muted-foreground">الكمية: {item.quantity}</div>
+                        <div className="text-xs text-muted-foreground">الكمية: {item.quantity}</div>
                       </div>
                       <div className="shrink-0 font-semibold tabular-nums">
                         {formatDzd(item.lineTotal || item.unitPrice * item.quantity)}
@@ -963,7 +957,9 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/40 px-3.5 py-2.5">
-                <span className="text-muted-foreground">سعر المنتجات + التوصيل ({order.shippingFee || "0 د.ج"})</span>
+                <span className="text-xs sm:text-sm text-muted-foreground">
+                  سعر المنتجات + التوصيل ({order.shippingFee || "0 د.ج"})
+                </span>
                 <span className="font-bold text-base tabular-nums">{order.total}</span>
               </div>
             </CardContent>
