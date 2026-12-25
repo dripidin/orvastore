@@ -1320,16 +1320,20 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
   };
 
   // ── Orva Agent AI (Gemini) Handlers ─────────────────────────────────────────
-  const handleSaveGeminiAi = async () => {
+  const handleSaveGeminiAi = async (override?: { enabled?: boolean; model?: string }) => {
     setGeminiSaving(true);
     setGeminiFeedback(null);
+    const nextEnabled = override?.enabled ?? geminiEnabled;
+    const nextModel = (override?.model ?? geminiModel).trim() || "auto";
+    if (override?.enabled !== undefined) setGeminiEnabled(override.enabled);
+    if (override?.model !== undefined) setGeminiModel(override.model);
     try {
       const payload: Record<string, unknown> = {
-        enabled: geminiEnabled,
+        enabled: nextEnabled,
         name: geminiName.trim() || "Orva Agent AI",
         projectName: geminiProjectName.trim() || "projects/347934146406",
         projectNumber: geminiProjectNumber.trim() || "347934146406",
-        model: geminiModel.trim() || "auto",
+        model: nextModel,
       };
       if (geminiApiKey.trim()) {
         payload.apiKey = geminiApiKey.trim();
@@ -1895,7 +1899,7 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
       testReport={geminiTestReport}
       testSnapshot={geminiTestSnapshot}
       copiedReport={copiedReport}
-      onSave={() => void handleSaveGeminiAi()}
+      onSave={(override) => void handleSaveGeminiAi(override)}
       onTest={() => void handleTestGeminiAiReport()}
       onClearKey={() => void handleClearGeminiKey()}
       onCopyReport={handleCopyReport}

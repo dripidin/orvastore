@@ -2,13 +2,29 @@
 
 import * as React from "react";
 
-import { AlertCircle, Bot, Check, CheckCircle2, Copy, Eye, EyeOff, Loader2, Save, Trash2, Zap } from "lucide-react";
+import {
+  AlertCircle,
+  Bot,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Copy,
+  Eye,
+  EyeOff,
+  Loader2,
+  Save,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  Zap,
+} from "lucide-react";
 
 import { Badge as ReuiBadge } from "@/components/reui/badge";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -18,10 +34,10 @@ import type { ImageStudioProviderConfig } from "@/lib/ai/image-studio-config";
 import { ImageStudioProviderCard } from "./image-studio-provider-card";
 
 const GEMINI_MODEL_OPTIONS = [
-  { value: "auto", label: "auto (الاختيار التلقائي الذكي لأسرع نموذج شغال — موصى به)" },
-  { value: "gemini-flash-lite-latest", label: "gemini-flash-lite-latest (Fast Live ~1.2s)" },
-  { value: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Live ~3.2s)" },
-  { value: "gemini-3.5-flash", label: "gemini-3.5-flash (Live ~7.4s)" },
+  { value: "auto", label: "تلقائي ذكي (أسرع نموذج متاح)" },
+  { value: "gemini-flash-lite-latest", label: "gemini-flash-lite-latest" },
+  { value: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite" },
+  { value: "gemini-3.5-flash", label: "gemini-3.5-flash" },
   { value: "gemini-3.8-flash", label: "gemini-3.8-flash" },
   { value: "gemini-3.1-pro-preview", label: "gemini-3.1-pro-preview" },
 ];
@@ -69,7 +85,7 @@ export interface AiGatewayPanelProps {
   testReport: string | null;
   testSnapshot: GeminiTestSnapshot | null;
   copiedReport: boolean;
-  onSave: () => void;
+  onSave: (override?: { enabled?: boolean; model?: string }) => void;
   onTest: () => void;
   onClearKey: () => void;
   onCopyReport: () => void;
@@ -113,187 +129,245 @@ export function AiGatewayPanel({
   onClearImageStudioSecret,
 }: AiGatewayPanelProps) {
   const [showGeminiKey, setShowGeminiKey] = React.useState(false);
+  const [advancedOpen, setAdvancedOpen] = React.useState(false);
+
   const effectivePreviewModel = model && model !== "auto" ? model : (resolvedModel ?? "gemini-flash-lite-latest");
+  const needsOneClickActivation = !enabled && (isConfigured || Boolean(apiKey.trim()));
+
+  const statusBadge =
+    enabled && isConfigured ? (
+      <ReuiBadge variant="success-light" size="xs">
+        متصل ونشط
+      </ReuiBadge>
+    ) : (
+      <ReuiBadge variant={isConfigured ? "info-light" : "warning-light"} size="xs">
+        {isConfigured ? "جاهز للتفعيل" : "يحتاج مفتاح API"}
+      </ReuiBadge>
+    );
+
+  const handlePrimaryAction = () => {
+    if (needsOneClickActivation) {
+      onSave({ enabled: true, model: model || "auto" });
+      return;
+    }
+    onSave();
+  };
+
+  let primaryIcon = <Save className="size-3.5" aria-hidden="true" />;
+  if (saving) {
+    primaryIcon = <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />;
+  } else if (needsOneClickActivation) {
+    primaryIcon = <Sparkles className="size-3.5" aria-hidden="true" />;
+  }
 
   return (
-    <div className="space-y-4">
-      <Card className="border-emerald-500/30 shadow-xs">
+    <div className="space-y-4" dir="rtl">
+      <Card className="border-emerald-500/25 shadow-xs">
         <CardHeader className="pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
               <CardTitle className="flex items-center gap-2 font-bold text-base">
-                <Bot className="size-4 text-emerald-600" />
-                <span>إعدادات الذكاء الاصطناعي — {name || "ORVA Agent AI"}</span>
+                <Bot className="size-4 text-emerald-600" aria-hidden="true" />
+                <span>وكيل المتجر الذكي — {name || "ORVA AI"}</span>
               </CardTitle>
-              <CardDescription className="text-xs">
-                إدارة محرك الذكاء الاصطناعي المرتبط بنافذة المحادثة الذكية مع توجيه تلقائي لأسرع نموذج متاح وتوقف آمن
-                عند الانقطاع.
-              </CardDescription>
+              <CardDescription className="mt-0.5 text-xs">مساعد اللوحة وتلخيص التقارير الفورية</CardDescription>
             </div>
+            {statusBadge}
           </div>
         </CardHeader>
 
-        <CardContent className="space-y-4 text-xs">
+        <CardContent className="space-y-3 text-xs">
           {feedback && (
-            <Alert variant={feedback.type === "error" ? "destructive" : "default"} className="py-2.5">
+            <Alert variant={feedback.type === "error" ? "destructive" : "default"} className="py-2">
               {feedback.type === "error" ? <AlertCircle className="size-4" /> : <CheckCircle2 className="size-4" />}
-              <AlertTitle className="font-bold text-xs">
-                {feedback.type === "error" ? "تنبيه" : "نتيجة العملية"}
-              </AlertTitle>
-              <AlertDescription className="mt-0.5 text-xs">{feedback.message}</AlertDescription>
+              <AlertDescription className="font-medium text-xs">{feedback.message}</AlertDescription>
             </Alert>
           )}
 
-          <div className="flex items-center justify-between rounded-xl border bg-muted/20 p-3.5">
-            <div className="space-y-0.5">
-              <Label htmlFor="gemini-tab-toggle" className="cursor-pointer font-bold text-xs">
-                تفعيل وكيل الذكاء الاصطناعي ({name || "ORVA Agent AI"}) في لوحة التحكم
-              </Label>
-              <div className="text-[11px] text-muted-foreground">
-                إظهار بطاقة المحادثة الذكية العائمة وتمكين الاستعلام المباشر عن الطلبيات والتقارير عبر Google Gemini
-                API.
+          {/* Core 2-column row: Quick Enable + Single Key Input */}
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div className="flex items-center justify-between gap-3 rounded-xl border bg-muted/20 p-3">
+              <div>
+                <Label htmlFor="gemini-tab-toggle" className="cursor-pointer font-bold text-xs">
+                  تفعيل المساعد الذكي
+                </Label>
+                <div className="mt-0.5 text-[11px] text-muted-foreground">يظهر في اللوحة ويجيب عن الطلبيات</div>
               </div>
-            </div>
-            <Switch id="gemini-tab-toggle" checked={enabled} onCheckedChange={onEnabledChange} />
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="gemini-tab-name" className="font-semibold text-xs">
-                اسم الوكيل (Name):
-              </Label>
-              <Input
-                id="gemini-tab-name"
-                type="text"
-                value={name}
-                onChange={(e) => onNameChange(e.target.value)}
-                placeholder="ORVA Agent AI"
-                className="font-medium text-xs"
-                dir="ltr"
-              />
+              <Switch id="gemini-tab-toggle" checked={enabled} onCheckedChange={onEnabledChange} />
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="gemini-tab-project-name" className="font-semibold text-xs">
-                اسم المشروع (Project Name):
-              </Label>
-              <Input
-                id="gemini-tab-project-name"
-                type="text"
-                value={projectName}
-                onChange={(e) => onProjectNameChange(e.target.value)}
-                placeholder="projects/347934146406"
-                className="font-mono text-xs"
-                dir="ltr"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="gemini-tab-project-number" className="font-semibold text-xs">
-                رقم المشروع (Project Number):
-              </Label>
-              <Input
-                id="gemini-tab-project-number"
-                type="text"
-                value={projectNumber}
-                onChange={(e) => onProjectNumberChange(e.target.value)}
-                placeholder="347934146406"
-                className="font-mono text-xs"
-                dir="ltr"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="gemini-tab-model" className="font-semibold text-xs">
-                نموذج Gemini المعتمد (Model):
-              </Label>
-              <Select
-                items={GEMINI_MODEL_OPTIONS}
-                value={model}
-                onValueChange={(value) => {
-                  if (value) onModelChange(value);
-                }}
-              >
-                <SelectTrigger id="gemini-tab-model" className="h-9 w-full font-mono text-xs" dir="ltr">
-                  <SelectValue placeholder="اختر نموذج Gemini" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {GEMINI_MODEL_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value} className="font-mono text-xs" dir="ltr">
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 rounded-xl border bg-muted/20 p-3">
               <div className="flex items-center justify-between">
-                <Label htmlFor="gemini-tab-api-key" className="font-semibold text-xs">
-                  مفتاح Gemini API Key (X-goog-api-key):
+                <Label htmlFor="gemini-tab-api-key" className="font-bold text-xs">
+                  مفتاح Gemini API
                 </Label>
                 {isConfigured && (
-                  <ReuiBadge variant="success-light" size="xs">
-                    🔒 محفوظ ومحمي على الخادم
-                  </ReuiBadge>
+                  <span className="font-medium text-[10px] text-emerald-600 dark:text-emerald-400">محفوظ</span>
                 )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <Input
                   id="gemini-tab-api-key"
                   type={showGeminiKey ? "text" : "password"}
                   value={apiKey}
                   onChange={(e) => onApiKeyChange(e.target.value)}
-                  placeholder={
-                    isConfigured
-                      ? `${apiKeyMask ?? "••••••••••••••••••••"} (محفوظ على الخادم — اتركه فارغاً للإبقاء عليه)`
-                      : "أدخل مفتاح Gemini API (مثال: AQ.Ab8RN6...)"
-                  }
-                  className="flex-1 font-mono text-xs"
+                  placeholder={isConfigured ? `${apiKeyMask ?? "••••••••"} (محفوظ)` : "ألصق مفتاح Gemini API"}
+                  className="h-8 flex-1 bg-background font-mono text-xs"
                   dir="ltr"
                 />
                 <Button
                   type="button"
                   variant="outline"
-                  size="icon"
+                  size="icon-sm"
                   onClick={() => setShowGeminiKey((prev) => !prev)}
-                  title={showGeminiKey ? "إخفاء المفتاح" : "إظهار المفتاح"}
+                  aria-label={showGeminiKey ? "إخفاء المفتاح" : "إظهار المفتاح"}
                 >
                   {showGeminiKey ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
                 </Button>
               </div>
-              <div className="text-[11px] text-muted-foreground">
-                يُرسل المفتاح من الخادم فقط ويُحفظ بشكل آمن في قاعدة البيانات.
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="font-semibold text-xs">نقطة النهاية النشطة (Active Gemini Endpoint):</Label>
-              <Input
-                type="text"
-                readOnly
-                value={`https://generativelanguage.googleapis.com/v1beta/models/${effectivePreviewModel}:generateContent`}
-                className="bg-muted/40 font-mono text-[11px] text-muted-foreground"
-                dir="ltr"
-              />
-              <div className="text-[11px] text-muted-foreground">
-                {model === "auto"
-                  ? "الوضع التلقائي يجرب أسرع نموذج عامل ويتخطى أي نموذج متعطل تلقائياً."
-                  : "بوابة الوكيل الداخلية في المتجر: POST /api/ai-agent"}
-              </div>
             </div>
           </div>
 
+          {/* Progressive Disclosure: Developer fields & live diagnostic test */}
+          <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
+            <CollapsibleTrigger className="flex w-full items-center justify-between rounded-lg border bg-muted/10 px-3 py-2 font-semibold text-muted-foreground text-xs transition-colors hover:bg-muted/25 hover:text-foreground">
+              <span className="flex items-center gap-1.5">
+                <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+                <span>إعدادات متقدمة وفحص الاتصال</span>
+              </span>
+              <ChevronDown
+                className={`size-3.5 transition-transform duration-200 ${advancedOpen ? "rotate-180" : ""}`}
+                aria-hidden="true"
+              />
+            </CollapsibleTrigger>
+
+            <CollapsibleContent className="pt-3">
+              <div className="space-y-3 rounded-xl border bg-muted/15 p-3">
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label htmlFor="gemini-tab-name" className="font-semibold text-xs">
+                      اسم الوكيل
+                    </Label>
+                    <Input
+                      id="gemini-tab-name"
+                      type="text"
+                      value={name}
+                      onChange={(e) => onNameChange(e.target.value)}
+                      placeholder="ORVA Agent AI"
+                      className="h-8 bg-background text-xs"
+                      dir="ltr"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label htmlFor="gemini-tab-model" className="font-semibold text-xs">
+                      النموذج المعتمد
+                    </Label>
+                    <Select
+                      items={GEMINI_MODEL_OPTIONS}
+                      value={model}
+                      onValueChange={(value) => {
+                        if (value) onModelChange(value);
+                      }}
+                    >
+                      <SelectTrigger
+                        id="gemini-tab-model"
+                        className="h-8 w-full bg-background font-mono text-xs"
+                        dir="ltr"
+                      >
+                        <SelectValue placeholder="اختر النموذج" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {GEMINI_MODEL_OPTIONS.map((option) => (
+                            <SelectItem key={option.value} value={option.value} className="font-mono text-xs" dir="ltr">
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label htmlFor="gemini-tab-project-name" className="font-semibold text-xs">
+                      Project Name
+                    </Label>
+                    <Input
+                      id="gemini-tab-project-name"
+                      type="text"
+                      value={projectName}
+                      onChange={(e) => onProjectNameChange(e.target.value)}
+                      placeholder="projects/347934146406"
+                      className="h-8 bg-background font-mono text-xs"
+                      dir="ltr"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label htmlFor="gemini-tab-project-number" className="font-semibold text-xs">
+                      Project Number
+                    </Label>
+                    <Input
+                      id="gemini-tab-project-number"
+                      type="text"
+                      value={projectNumber}
+                      onChange={(e) => onProjectNumberChange(e.target.value)}
+                      placeholder="347934146406"
+                      className="h-8 bg-background font-mono text-xs"
+                      dir="ltr"
+                    />
+                  </div>
+
+                  <div className="space-y-1 md:col-span-2">
+                    <Label className="font-semibold text-xs">Endpoint</Label>
+                    <Input
+                      type="text"
+                      readOnly
+                      value={`https://generativelanguage.googleapis.com/v1beta/models/${effectivePreviewModel}:generateContent`}
+                      className="h-8 bg-muted/40 font-mono text-[11px] text-muted-foreground"
+                      dir="ltr"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={onTest}
+                    disabled={testing || (!isConfigured && !apiKey.trim())}
+                    className="h-7 gap-1.5 text-xs"
+                  >
+                    {testing ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
+                    <span>فحص وتجربة التقرير</span>
+                  </Button>
+
+                  {isConfigured && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={onClearKey}
+                      disabled={saving}
+                      className="h-7 gap-1 text-destructive text-xs hover:bg-destructive/10 hover:text-destructive"
+                    >
+                      <Trash2 className="size-3.5" />
+                      <span>مسح المفتاح</span>
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+
           {(testSnapshot ?? testReport) && (
-            <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4" dir="rtl">
+            <div className="space-y-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5 font-bold text-emerald-700 text-xs dark:text-emerald-300">
-                  <Zap className="size-4" />
-                  <span>نتيجة الاختبار المباشر: التقارير الأخيرة لعدد الطلبيات والتقرير العام للمتجر</span>
+                <div className="flex items-center gap-1.5 font-bold text-emerald-700 text-xs dark:text-emerald-300">
+                  <Zap className="size-3.5" />
+                  <span>نتيجة الفحص</span>
                   {resolvedModel && (
                     <Badge variant="outline" className="border-emerald-500/40 font-mono text-[10px]">
                       {resolvedModel}
@@ -307,45 +381,43 @@ export function AiGatewayPanel({
                     variant="outline"
                     size="sm"
                     onClick={onCopyReport}
-                    className="h-7 gap-1 text-[11px]"
+                    className="h-6 gap-1 text-[11px]"
                   >
                     {copiedReport ? <Check className="size-3 text-emerald-600" /> : <Copy className="size-3" />}
-                    <span>{copiedReport ? "تم نسخ التقرير" : "نسخ التقرير"}</span>
+                    <span>{copiedReport ? "تم النسخ" : "نسخ"}</span>
                   </Button>
                 )}
               </div>
 
               {testSnapshot && (
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-6">
-                  <div className="rounded-lg border bg-background/80 p-2.5">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                  <div className="rounded-lg border bg-background/80 p-2">
                     <div className="text-[10px] text-muted-foreground">إجمالي الطلبيات</div>
                     <div className="font-extrabold font-mono text-sm">{testSnapshot.totalOrders}</div>
                   </div>
-                  <div className="rounded-lg border bg-background/80 p-2.5">
-                    <div className="text-[10px] text-muted-foreground">مسلّمة (Delivered)</div>
+                  <div className="rounded-lg border bg-background/80 p-2">
+                    <div className="text-[10px] text-muted-foreground">مسلّمة</div>
                     <div className="font-extrabold font-mono text-emerald-600 text-sm">
                       {testSnapshot.statusCounts.delivered}
                     </div>
                   </div>
-                  <div className="rounded-lg border bg-background/80 p-2.5">
-                    <div className="text-[10px] text-muted-foreground">قيد الانتظار / مؤكدة</div>
+                  <div className="rounded-lg border bg-background/80 p-2">
+                    <div className="text-[10px] text-muted-foreground">قيد التأكيد</div>
                     <div className="font-extrabold font-mono text-amber-600 text-sm">
                       {testSnapshot.statusCounts.pending + testSnapshot.statusCounts.confirmed}
                     </div>
                   </div>
-                  <div className="rounded-lg border bg-background/80 p-2.5">
-                    <div className="text-muted-foreground text-xs">مشحونة</div>
-                    <div className="font-extrabold font-mono text-info-foreground text-sm dark:text-info">
-                      {testSnapshot.statusCounts.shipped}
-                    </div>
+                  <div className="rounded-lg border bg-background/80 p-2">
+                    <div className="text-[10px] text-muted-foreground">مشحونة</div>
+                    <div className="font-extrabold font-mono text-sm">{testSnapshot.statusCounts.shipped}</div>
                   </div>
-                  <div className="rounded-lg border bg-background/80 p-2.5">
-                    <div className="text-[10px] text-muted-foreground">المبيعات المحصّلة</div>
+                  <div className="rounded-lg border bg-background/80 p-2">
+                    <div className="text-[10px] text-muted-foreground">المحصّل</div>
                     <div className="font-extrabold font-mono text-emerald-600 text-sm">
                       {testSnapshot.deliveredRevenueDzd.toLocaleString("fr-DZ")} د.ج
                     </div>
                   </div>
-                  <div className="rounded-lg border bg-background/80 p-2.5">
+                  <div className="rounded-lg border bg-background/80 p-2">
                     <div className="text-[10px] text-muted-foreground">شحنات Redex</div>
                     <div className="font-extrabold font-mono text-sm">{testSnapshot.redexTrackedCount}</div>
                   </div>
@@ -353,7 +425,7 @@ export function AiGatewayPanel({
               )}
 
               {testReport && (
-                <div className="whitespace-pre-wrap rounded-lg border bg-background/90 p-3.5 font-sans text-foreground text-xs leading-relaxed">
+                <div className="whitespace-pre-wrap rounded-lg border bg-background/90 p-3 text-xs leading-relaxed">
                   {testReport}
                 </div>
               )}
@@ -361,39 +433,17 @@ export function AiGatewayPanel({
           )}
         </CardContent>
 
-        <CardFooter className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t bg-card/95 px-4 py-2.5 backdrop-blur">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Button type="button" size="sm" onClick={onSave} disabled={saving} className="h-8 gap-1.5 text-xs">
-              {saving ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
-              <span>حفظ إعدادات ORVA Agent AI</span>
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onTest}
-              disabled={testing || (!isConfigured && !apiKey.trim())}
-              className="h-8 gap-1.5 border-emerald-500/40 text-emerald-700 text-xs hover:bg-emerald-500/10 dark:text-emerald-300"
-            >
-              {testing ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
-              <span>اختبار التقارير الأخيرة لعدد الطلبيات والتقارير العامة للمتجر</span>
-            </Button>
-          </div>
-
-          {isConfigured && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={onClearKey}
-              disabled={saving}
-              className="h-8 gap-1.5 text-destructive text-xs hover:bg-destructive/10 hover:text-destructive"
-            >
-              <Trash2 className="size-3.5" />
-              <span>مسح مفتاح API</span>
-            </Button>
-          )}
+        <CardFooter className="flex justify-end border-t pt-3">
+          <Button
+            type="button"
+            size="sm"
+            onClick={handlePrimaryAction}
+            disabled={saving}
+            className="gap-1.5 font-bold text-xs"
+          >
+            {primaryIcon}
+            <span>{needsOneClickActivation ? "ربط وتفعيل بنقرة واحدة" : "حفظ إعدادات الوكيل"}</span>
+          </Button>
         </CardFooter>
       </Card>
 

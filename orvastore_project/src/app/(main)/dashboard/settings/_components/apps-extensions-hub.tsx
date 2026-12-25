@@ -4,18 +4,16 @@ import * as React from "react";
 
 import {
   Activity,
-  BellRing,
   Check,
   CheckCircle2,
-  Code2,
+  ChevronDown,
   Copy,
   FileSpreadsheet,
   Globe2,
   Loader2,
   Rss,
   Save,
-  ShieldAlert,
-  ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   Webhook,
   Zap,
@@ -24,12 +22,14 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import type { AppsExtensionsConfig } from "@/lib/integrations/apps-extensions";
+
+import { StoreProtectionCard } from "./store-protection-card";
 
 interface AppsExtensionsHubProps {
   config: AppsExtensionsConfig;
@@ -56,6 +56,9 @@ export function AppsExtensionsHub({
   const [extraMetaInput, setExtraMetaInput] = React.useState(config.extraMetaPixels.join(", "));
   const [extraTikTokInput, setExtraTikTokInput] = React.useState(config.extraTikTokPixels.join(", "));
   const [copiedFeed, setCopiedFeed] = React.useState(false);
+  const [extraTrackingOpen, setExtraTrackingOpen] = React.useState(
+    Boolean(config.gtmContainerId || config.extraMetaPixels.length > 0 || config.extraTikTokPixels.length > 0),
+  );
 
   React.useEffect(() => {
     setState(config);
@@ -90,82 +93,106 @@ export function AppsExtensionsHub({
     });
   };
 
+  const showSheetsInput = state.googleSheetsSyncEnabled || Boolean(state.googleSheetsWebhookUrl.trim());
+  const showWebhookInputs =
+    state.outgoingWebhookEnabled || Boolean(state.outgoingWebhookUrl.trim() || state.hasOutgoingWebhookSecret);
+
   return (
-    <div className="space-y-5" dir="rtl">
-      {/* 1. Analytics & Pixels Hub */}
+    <div className="space-y-4" dir="rtl">
+      {/* 1. Core Tracking & Domain Verification */}
       <Card>
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <CardTitle className="flex items-center gap-2 font-bold text-base">
                 <Activity className="size-4 text-primary" aria-hidden="true" />
-                <span>التحليلات، توثيق النطاق، وتعدد البكسلات (GA4 / GTM / Multi-Pixel)</span>
+                <span>التتبع وتوثيق النطاق</span>
               </CardTitle>
-              <CardDescription className="text-xs">
-                اربط Google Analytics 4 و Google Tag Manager وتوثيق نطاق Meta وبكسلات إعلانية إضافية بأمان تام.
-              </CardDescription>
+              <CardDescription className="mt-0.5 text-xs">ربط GA4 وتوثيق نطاق Meta بأمان</CardDescription>
             </div>
             <Badge variant="secondary" className="text-[11px]">
-              حماية كاملة من حقن السكربتات
+              محمي
             </Badge>
           </div>
         </CardHeader>
-        <CardContent className="grid grid-cols-1 gap-4 text-xs md:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="app-ga4">Google Analytics 4 (Measurement ID)</Label>
-            <Input
-              id="app-ga4"
-              dir="ltr"
-              value={state.ga4MeasurementId}
-              onChange={(e) => setState((p) => ({ ...p, ga4MeasurementId: e.target.value }))}
-              placeholder="G-XXXXXXXXXX"
-              className="h-8 font-mono text-xs"
-            />
+
+        <CardContent className="space-y-3 text-xs">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="app-ga4">Google Analytics 4</Label>
+              <Input
+                id="app-ga4"
+                dir="ltr"
+                value={state.ga4MeasurementId}
+                onChange={(e) => setState((p) => ({ ...p, ga4MeasurementId: e.target.value }))}
+                placeholder="G-XXXXXXXXXX"
+                className="h-8 font-mono text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="app-meta-verify">توثيق نطاق Meta</Label>
+              <Input
+                id="app-meta-verify"
+                dir="ltr"
+                value={state.metaDomainVerification}
+                onChange={(e) => setState((p) => ({ ...p, metaDomainVerification: e.target.value }))}
+                placeholder="Meta Business Verification"
+                className="h-8 font-mono text-xs"
+              />
+            </div>
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="app-gtm">Google Tag Manager (Container ID)</Label>
-            <Input
-              id="app-gtm"
-              dir="ltr"
-              value={state.gtmContainerId}
-              onChange={(e) => setState((p) => ({ ...p, gtmContainerId: e.target.value }))}
-              placeholder="GTM-XXXXXXX"
-              className="h-8 font-mono text-xs"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="app-meta-verify">Meta Domain Verification Code (meta tag)</Label>
-            <Input
-              id="app-meta-verify"
-              dir="ltr"
-              value={state.metaDomainVerification}
-              onChange={(e) => setState((p) => ({ ...p, metaDomainVerification: e.target.value }))}
-              placeholder="رمز توثيق النطاق في Meta Business Manager"
-              className="h-8 font-mono text-xs"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="app-extra-meta">معرّفات Meta Pixel إضافية (مفصولة بفاصلة)</Label>
-            <Input
-              id="app-extra-meta"
-              dir="ltr"
-              value={extraMetaInput}
-              onChange={(e) => setExtraMetaInput(e.target.value)}
-              placeholder="123456789012345, 987654321098765"
-              className="h-8 font-mono text-xs"
-            />
-          </div>
-          <div className="space-y-1.5 md:col-span-2">
-            <Label htmlFor="app-extra-tt">معرّفات TikTok Pixel إضافية (مفصولة بفاصلة)</Label>
-            <Input
-              id="app-extra-tt"
-              dir="ltr"
-              value={extraTikTokInput}
-              onChange={(e) => setExtraTikTokInput(e.target.value)}
-              placeholder="CXXXX123456, CYYYY987654"
-              className="h-8 font-mono text-xs"
-            />
-          </div>
+
+          <Collapsible open={extraTrackingOpen} onOpenChange={setExtraTrackingOpen}>
+            <CollapsibleTrigger className="flex w-full items-center justify-between rounded-lg border bg-muted/10 px-3 py-2 font-semibold text-muted-foreground text-xs transition-colors hover:bg-muted/25 hover:text-foreground">
+              <span className="flex items-center gap-1.5">
+                <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+                <span>خيارات إضافية (GTM وبكسلات متعددة)</span>
+              </span>
+              <ChevronDown
+                className={`size-3.5 transition-transform duration-200 ${extraTrackingOpen ? "rotate-180" : ""}`}
+                aria-hidden="true"
+              />
+            </CollapsibleTrigger>
+
+            <CollapsibleContent className="pt-3">
+              <div className="grid grid-cols-1 gap-3 rounded-xl border bg-muted/15 p-3 md:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor="app-gtm">Google Tag Manager</Label>
+                  <Input
+                    id="app-gtm"
+                    dir="ltr"
+                    value={state.gtmContainerId}
+                    onChange={(e) => setState((p) => ({ ...p, gtmContainerId: e.target.value }))}
+                    placeholder="GTM-XXXXXXX"
+                    className="h-8 bg-background font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="app-extra-meta">Meta Pixels إضافية</Label>
+                  <Input
+                    id="app-extra-meta"
+                    dir="ltr"
+                    value={extraMetaInput}
+                    onChange={(e) => setExtraMetaInput(e.target.value)}
+                    placeholder="123456789012345, ..."
+                    className="h-8 bg-background font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1 md:col-span-2">
+                  <Label htmlFor="app-extra-tt">TikTok Pixels إضافية</Label>
+                  <Input
+                    id="app-extra-tt"
+                    dir="ltr"
+                    value={extraTikTokInput}
+                    onChange={(e) => setExtraTikTokInput(e.target.value)}
+                    placeholder="CXXXX123456, ..."
+                    className="h-8 bg-background font-mono text-xs"
+                  />
+                </div>
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
         </CardContent>
       </Card>
 
@@ -174,36 +201,37 @@ export function AppsExtensionsHub({
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 font-bold text-base">
             <Webhook className="size-4 text-primary" aria-hidden="true" />
-            <span>كتالوج XML، Google Sheets و Webhooks التلقائية</span>
+            <span>الكتالوج، Google Sheets و Webhooks</span>
           </CardTitle>
-          <CardDescription className="text-xs">
-            مزامنة الطلبيات لحظياً مع Google Sheets أو أي نظام ERP خارجي (محمي بجدار SSRF ضد العناوين الداخلية).
-          </CardDescription>
+          <CardDescription className="mt-0.5 text-xs">تفعيل المزامنة بنقرة واحدة</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4 text-xs">
-          {/* XML Feed Box */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/20 p-3">
-            <div className="min-w-0 space-y-0.5">
+
+        <CardContent className="space-y-3 text-xs">
+          {/* Row 1: Catalog XML */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/20 p-3">
+            <div className="min-w-0">
               <div className="flex items-center gap-1.5 font-bold text-foreground">
                 <Rss className="size-3.5 text-amber-600" aria-hidden="true" />
-                <span>رابط كتالوج المنتجات XML (Meta / Google Shopping Feed)</span>
+                <span>كتالوج المنتجات XML</span>
               </div>
-              <code className="block truncate font-mono text-[11px] text-muted-foreground" dir="ltr">
+              <code className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground" dir="ltr">
                 {feedRelativePath}
               </code>
             </div>
 
             <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => void copyFeedUrl()}
-                className="h-7 gap-1 text-xs"
-              >
-                {copiedFeed ? <Check className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
-                <span>{copiedFeed ? "تم النسخ" : "نسخ الرابط"}</span>
-              </Button>
+              {state.catalogFeedEnabled && (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  onClick={() => void copyFeedUrl()}
+                  title={copiedFeed ? "تم النسخ" : "نسخ رابط الكتالوج"}
+                  aria-label="نسخ رابط الكتالوج"
+                >
+                  {copiedFeed ? <Check className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
+                </Button>
+              )}
               <Switch
                 checked={state.catalogFeedEnabled}
                 onCheckedChange={(c) => setState((p) => ({ ...p, catalogFeedEnabled: Boolean(c) }))}
@@ -211,234 +239,151 @@ export function AppsExtensionsHub({
             </div>
           </div>
 
-          {/* Google Sheets Live Sync */}
-          <div className="space-y-2 rounded-xl border bg-muted/15 p-3.5">
+          {/* Row 2: Google Sheets */}
+          <div className="space-y-2.5 rounded-xl border bg-muted/20 p-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 font-bold">
-                <FileSpreadsheet className="size-4 text-emerald-600" aria-hidden="true" />
-                <span>المزامنة التلقائية مع Google Sheets</span>
-              </span>
+              <div className="flex items-center gap-1.5 font-bold">
+                <FileSpreadsheet className="size-3.5 text-emerald-600" aria-hidden="true" />
+                <span>المزامنة مع Google Sheets</span>
+              </div>
               <Switch
                 checked={state.googleSheetsSyncEnabled}
                 onCheckedChange={(c) => setState((p) => ({ ...p, googleSheetsSyncEnabled: Boolean(c) }))}
               />
             </div>
-            <Input
-              dir="ltr"
-              value={state.googleSheetsWebhookUrl}
-              onChange={(e) => setState((p) => ({ ...p, googleSheetsWebhookUrl: e.target.value }))}
-              placeholder="https://script.google.com/macros/s/.../exec"
-              className="h-8 font-mono text-xs"
-            />
+            {showSheetsInput && (
+              <Input
+                dir="ltr"
+                value={state.googleSheetsWebhookUrl}
+                onChange={(e) => setState((p) => ({ ...p, googleSheetsWebhookUrl: e.target.value }))}
+                placeholder="https://script.google.com/macros/s/.../exec"
+                className="h-8 bg-background font-mono text-xs"
+              />
+            )}
           </div>
 
-          {/* Outgoing Webhooks */}
-          <div className="space-y-2.5 rounded-xl border bg-muted/15 p-3.5">
+          {/* Row 3: Outgoing Webhooks */}
+          <div className="space-y-2.5 rounded-xl border bg-muted/20 p-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 font-bold">
-                <Globe2 className="size-4 text-blue-600" aria-hidden="true" />
-                <span>Outgoing Webhook (إشعار الأنظمة الخارجية عند كل طلبية)</span>
-              </span>
+              <div className="flex items-center gap-1.5 font-bold">
+                <Globe2 className="size-3.5 text-blue-600" aria-hidden="true" />
+                <span>Webhook خارجي للطلبيات</span>
+              </div>
               <Switch
                 checked={state.outgoingWebhookEnabled}
                 onCheckedChange={(c) => setState((p) => ({ ...p, outgoingWebhookEnabled: Boolean(c) }))}
               />
             </div>
-            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-              <div className="space-y-1">
-                <Label htmlFor="app-webhook-url">Webhook HTTPS Endpoint</Label>
-                <Input
-                  id="app-webhook-url"
-                  dir="ltr"
-                  value={state.outgoingWebhookUrl}
-                  onChange={(e) => setState((p) => ({ ...p, outgoingWebhookUrl: e.target.value }))}
-                  placeholder="https://hooks.example.com/orva-orders"
-                  className="h-8 font-mono text-xs"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="app-webhook-secret">
-                  مفتاح التوقيع HMAC{" "}
-                  {state.hasOutgoingWebhookSecret && state.outgoingWebhookSecretMask
-                    ? `(${state.outgoingWebhookSecretMask})`
-                    : ""}
-                </Label>
-                <div className="flex items-center gap-1.5">
-                  <Input
-                    id="app-webhook-secret"
-                    type="password"
-                    dir="ltr"
-                    value={state.outgoingWebhookSecret ?? ""}
-                    onChange={(e) => setState((p) => ({ ...p, outgoingWebhookSecret: e.target.value }))}
-                    placeholder={
-                      state.hasOutgoingWebhookSecret ? "اتركه فارغاً للإبقاء على المفتاح" : "اختياري (X-Orva-Signature)"
-                    }
-                    className="h-8 flex-1 font-mono text-xs"
-                  />
-                  {state.hasOutgoingWebhookSecret && (
+
+            {showWebhookInputs && (
+              <div className="grid grid-cols-1 gap-2.5 border-t pt-2.5 md:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor="app-webhook-url">HTTPS Endpoint</Label>
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      id="app-webhook-url"
+                      dir="ltr"
+                      value={state.outgoingWebhookUrl}
+                      onChange={(e) => setState((p) => ({ ...p, outgoingWebhookUrl: e.target.value }))}
+                      placeholder="https://hooks.example.com/orders"
+                      className="h-8 flex-1 bg-background font-mono text-xs"
+                    />
                     <Button
                       type="button"
                       size="icon-sm"
-                      variant="ghost"
-                      title="مسح مفتاح التوقيع"
-                      onClick={() => void onClearWebhookSecret()}
-                      className="text-destructive"
+                      variant="outline"
+                      disabled={testingWebhook || !state.outgoingWebhookUrl.trim()}
+                      onClick={() => void onTestWebhook(state.outgoingWebhookUrl)}
+                      title="اختبار الإرسال"
+                      aria-label="اختبار Webhook"
                     >
-                      <Trash2 className="size-3.5" aria-hidden="true" />
+                      {testingWebhook ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
                     </Button>
-                  )}
+                  </div>
                 </div>
-              </div>
-            </div>
-            <div className="flex justify-end">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={testingWebhook || !state.outgoingWebhookUrl.trim()}
-                onClick={() => void onTestWebhook(state.outgoingWebhookUrl)}
-                className="h-7 gap-1.5 text-xs"
-              >
-                {testingWebhook ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
-                <span>اختبار إرسال Webhook</span>
-              </Button>
-            </div>
-            {!showProtectionCard && feedback && (
-              <Alert variant={feedback.type === "error" ? "destructive" : "default"}>
-                <CheckCircle2 className="size-4" aria-hidden="true" />
-                <AlertDescription className="text-xs font-medium">{feedback.message}</AlertDescription>
-              </Alert>
-            )}
-            {!showProtectionCard && (
-              <div className="flex justify-end pt-1">
-                <Button type="button" disabled={saving} onClick={handleSave} className="gap-1.5">
-                  {saving ? (
-                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Save className="size-4" aria-hidden="true" />
-                  )}
-                  <span>حفظ إعدادات التطبيقات والـ Webhooks</span>
-                </Button>
+
+                <div className="space-y-1">
+                  <Label htmlFor="app-webhook-secret">توقيع HMAC</Label>
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      id="app-webhook-secret"
+                      type="password"
+                      dir="ltr"
+                      value={state.outgoingWebhookSecret ?? ""}
+                      onChange={(e) => setState((p) => ({ ...p, outgoingWebhookSecret: e.target.value }))}
+                      placeholder={
+                        state.hasOutgoingWebhookSecret
+                          ? `${state.outgoingWebhookSecretMask || "••••"} (محفوظ)`
+                          : "اختياري"
+                      }
+                      className="h-8 flex-1 bg-background font-mono text-xs"
+                    />
+                    {state.hasOutgoingWebhookSecret && (
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        title="مسح المفتاح"
+                        aria-label="مسح مفتاح HMAC"
+                        onClick={() => void onClearWebhookSecret()}
+                        className="text-destructive"
+                      >
+                        <Trash2 className="size-3.5" aria-hidden="true" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
           </div>
+
+          {!showProtectionCard && feedback && (
+            <Alert variant={feedback.type === "error" ? "destructive" : "default"} className="py-2">
+              <CheckCircle2 className="size-4" aria-hidden="true" />
+              <AlertDescription className="font-medium text-xs">{feedback.message}</AlertDescription>
+            </Alert>
+          )}
         </CardContent>
+
+        {!showProtectionCard && (
+          <CardFooter className="flex justify-end border-t pt-3">
+            <Button
+              type="button"
+              size="sm"
+              disabled={saving}
+              onClick={handleSave}
+              className="gap-1.5 font-bold text-xs"
+            >
+              {saving ? (
+                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Save className="size-3.5" aria-hidden="true" />
+              )}
+              <span>حفظ الإعدادات</span>
+            </Button>
+          </CardFooter>
+        )}
       </Card>
 
-      {/* 3. Risk Security Guardrails + Low Stock + Custom CSS */}
       {showProtectionCard && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 font-bold text-base">
-              <ShieldCheck className="size-4 text-emerald-600" aria-hidden="true" />
-              <span>حماية المتجر، تنبيهات المخزون و CSS المخصص</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4 text-xs">
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <div className="flex items-center justify-between gap-2 rounded-xl border bg-muted/20 p-3">
-                <div>
-                  <div className="flex items-center gap-1.5 font-bold">
-                    <ShieldAlert className="size-3.5 text-amber-600" aria-hidden="true" />
-                    <span>حظر/عزل طلبات VPN و Proxy المجهولة</span>
-                  </div>
-                  <p className="mt-0.5 text-[10px] text-muted-foreground">
-                    يحوّل الطلبات المشبوهة لقسم المراجعة (Spams) دون حظر شبكات الهاتف العادية.
-                  </p>
-                </div>
-                <Switch
-                  checked={state.blockVpnProxyCheckouts}
-                  onCheckedChange={(c) => setState((p) => ({ ...p, blockVpnProxyCheckouts: Boolean(c) }))}
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-2 rounded-xl border bg-muted/20 p-3">
-                <div>
-                  <div className="flex items-center gap-1.5 font-bold">
-                    <BellRing className="size-3.5 text-blue-600" aria-hidden="true" />
-                    <span>تنبيه تيليجرام عند انخفاض المخزون</span>
-                  </div>
-                  <div className="mt-1 flex items-center gap-2">
-                    <span className="text-[10px] text-muted-foreground">الحد الأدنى:</span>
-                    <Input
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={state.lowStockThresholdDefault}
-                      onChange={(e) =>
-                        setState((p) => ({
-                          ...p,
-                          lowStockThresholdDefault: Math.max(1, Math.min(100, Number(e.target.value) || 5)),
-                        }))
-                      }
-                      className="h-6 w-16 font-mono text-[11px]"
-                    />
-                  </div>
-                </div>
-                <Switch
-                  checked={state.lowStockTelegramAlertsEnabled}
-                  onCheckedChange={(c) => setState((p) => ({ ...p, lowStockTelegramAlertsEnabled: Boolean(c) }))}
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-2 rounded-xl border bg-muted/20 p-3">
-                <div>
-                  <div className="font-bold">منع الزر الأيمن على الصور والنصوص</div>
-                  <div className="text-[10px] text-muted-foreground">حماية المحتوى مع استثناء حقول نموذج الطلب.</div>
-                </div>
-                <Switch
-                  checked={state.disableCopyRightClick}
-                  onCheckedChange={(c) => setState((p) => ({ ...p, disableCopyRightClick: Boolean(c) }))}
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-2 rounded-xl border bg-muted/20 p-3">
-                <div>
-                  <div className="font-bold">منع تحديد ونسخ النصوص عشوائياً</div>
-                  <div className="text-[10px] text-muted-foreground">خيار إضافي لحماية أوصاف المنتجات.</div>
-                </div>
-                <Switch
-                  checked={state.disableTextSelection}
-                  onCheckedChange={(c) => setState((p) => ({ ...p, disableTextSelection: Boolean(c) }))}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5 border-t pt-3">
-              <Label htmlFor="app-custom-css" className="flex items-center gap-1.5 font-bold">
-                <Code2 className="size-3.5 text-primary" aria-hidden="true" />
-                <span>CSS مخصّص للمتجر (تُزال أي وسوم أو سكربتات تلقائياً)</span>
-              </Label>
-              <Textarea
-                id="app-custom-css"
-                dir="ltr"
-                rows={4}
-                value={state.customCss}
-                onChange={(e) => setState((p) => ({ ...p, customCss: e.target.value }))}
-                placeholder={"/* مثال */\n.orva-custom-badge { border-radius: 9999px; }"}
-                className="font-mono text-xs"
-              />
-            </div>
-
-            {feedback && (
-              <Alert variant={feedback.type === "error" ? "destructive" : "default"}>
-                <CheckCircle2 className="size-4" aria-hidden="true" />
-                <AlertDescription className="text-xs font-medium">{feedback.message}</AlertDescription>
-              </Alert>
-            )}
-
-            <div className="flex justify-end pt-2">
-              <Button type="button" disabled={saving} onClick={handleSave} className="gap-1.5">
-                {saving ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Save className="size-4" aria-hidden="true" />
-                )}
-                <span>حفظ كل إعدادات التطبيقات والإضافات</span>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+        <StoreProtectionCard
+          config={state}
+          saving={saving}
+          feedback={feedback}
+          onSave={async (next) => {
+            setState(next);
+            const parseList = (str: string) =>
+              str
+                .split(/[\s,،]+/)
+                .map((s) => s.trim())
+                .filter(Boolean);
+            await onSave({
+              ...next,
+              extraMetaPixels: parseList(extraMetaInput),
+              extraTikTokPixels: parseList(extraTikTokInput),
+            });
+          }}
+        />
       )}
     </div>
   );
