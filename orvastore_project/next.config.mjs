@@ -21,10 +21,21 @@ export default function nextConfig(phase) {
   return {
     distDir: isDev ? ".next-dev" : ".next",
     outputFileTracingRoot: __dirname,
+    turbopack: {
+      root: __dirname,
+    },
+    serverExternalPackages: ["mysql2", "imapflow", "mailparser", "capi-param-builder-nodejs"],
     ...(isDev ? {} : { output: "standalone" }),
     compress: true,
     experimental: {
-      optimizePackageImports: ["lucide-react", "recharts", "date-fns", "@tanstack/react-table"],
+      optimizePackageImports: [
+        "lucide-react",
+        "simple-icons",
+        "recharts",
+        "date-fns",
+        "@tanstack/react-table",
+        "motion",
+      ],
     },
     images: {
       unoptimized: false,
