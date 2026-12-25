@@ -7,7 +7,7 @@ import { signUpsellToken } from "@/lib/conversion/upsell-engine";
 import { renderWhatsAppTemplate, sendWhatsAppCloudMessage } from "@/lib/conversion/whatsapp-suite";
 import { getDatabaseClient, isDatabaseConfigured } from "@/lib/db";
 import { resolveAuthoritativeDeliveryFee, resolveCatalogSelection } from "@/lib/delivery/shipping-policy";
-import { detectVpnProxySignals } from "@/lib/integrations/apps-extensions";
+import { DEFAULT_PAUSE_ORDERS_MESSAGE, detectVpnProxySignals } from "@/lib/integrations/apps-extensions";
 import { onOrderCreatedMetaCapi } from "@/lib/integrations/meta/capi-service";
 import {
   extractFbclidFromMetaFbc,
@@ -737,8 +737,20 @@ async function executeCodOrderSubmission(
       };
     }
 
-    // 2B. Server-side 10-minute duplicate guard (same normalized phone + pack_id)
-    const duplicateWindowStartMs = Date.now() - 10 * 60 * 1000;
+    const earlySettings = await getAdminSettingsInternal().catch(() => null);
+    if (earlySettings?.appsExtensions?.pauseStorefrontOrders) {
+      return {
+        success: false,
+        error: earlySettings.appsExtensions.pauseOrdersMessage || DEFAULT_PAUSE_ORDERS_MESSAGE,
+      };
+    }
+
+    // 2B. Server-side configurable duplicate guard (same normalized phone + pack_id)
+    const duplicateGuardMinutes =
+      typeof earlySettings?.appsExtensions?.duplicateOrderGuardMinutes === "number"
+        ? Math.max(0, Math.min(180, earlySettings.appsExtensions.duplicateOrderGuardMinutes))
+        : 10;
+    const duplicateWindowStartMs = Date.now() - duplicateGuardMinutes * 60 * 1000;
     const duplicateWindowStartIso = new Date(duplicateWindowStartMs).toISOString();
     let recentDuplicateOrder: {
       order_id: string;
@@ -746,7 +758,7 @@ async function executeCodOrderSubmission(
       risk_decision?: string | null;
     } | null = null;
 
-    if (normalizedPhone && cleanPack) {
+    if (duplicateGuardMinutes > 0 && normalizedPhone && cleanPack) {
       try {
         if (supabase) {
           let { data: recentRows, error: recentErr } = await supabase
@@ -891,13 +903,18 @@ async function executeCodOrderSubmission(
       behavioralSignals: validated.behavioralSignals ?? null,
     };
     try {
-      const earlySettings = await getAdminSettingsInternal().catch(() => null);
       let vpnReasons: string[] | undefined;
-      if (earlySettings?.appsExtensions?.blockVpnProxyCheckouts) {
+      if (
+        earlySettings?.appsExtensions?.blockVpnProxyCheckouts ||
+        earlySettings?.appsExtensions?.quarantineNonAlgeriaIp
+      ) {
         try {
           const { headers } = await import("next/headers");
           const reqHdrs = await headers();
-          const vpnCheck = detectVpnProxySignals(reqHdrs);
+          const vpnCheck = detectVpnProxySignals(reqHdrs, {
+            blockVpnProxy: Boolean(earlySettings.appsExtensions.blockVpnProxyCheckouts),
+            quarantineNonAlgeriaIp: Boolean(earlySettings.appsExtensions.quarantineNonAlgeriaIp),
+          });
           if (vpnCheck.flagged) {
             vpnReasons = vpnCheck.reasons;
           }
@@ -1752,18 +1769,50 @@ async function executeCodOrderSubmission(
         if (liveSettings.appsExtensions.lowStockTelegramAlertsEnabled && liveSettings.telegram.enabled) {
           void (async () => {
             try {
-              const db = getDatabaseClient();
-              const { data: prodRow } = await db
-                .from("products")
-                .select("stock_quantity, name")
-                .eq("slug", validated.packId.toLowerCase())
-                .maybeSingle();
-              if (prodRow && typeof prodRow.stock_quantity === "number") {
+              const targetKey = validated.packId.trim().toLowerCase();
+              let matchedName = validated.productName;
+              let remainingStock: number | null = null;
+              let productThreshold = liveSettings.appsExtensions.lowStockThresholdDefault;
+
+              // Primary catalog lookup (supports MySQL + Supabase seamlessly)
+              const { listPublishedProducts } = await import("@/lib/catalog/server");
+              const catalogList = await listPublishedProducts().catch(() => []);
+              const catalogMatch = catalogList.find(
+                (p) =>
+                  p.slug.trim().toLowerCase() === targetKey ||
+                  p.packId.trim().toLowerCase() === targetKey ||
+                  p.id.trim().toLowerCase() === targetKey ||
+                  p.sku.trim().toLowerCase() === targetKey,
+              );
+              if (catalogMatch && typeof catalogMatch.stockQuantity === "number") {
+                matchedName = catalogMatch.title || matchedName;
+                remainingStock = catalogMatch.stockQuantity;
+              }
+
+              // Fallback direct DB check if not in published catalog cache
+              if (remainingStock === null) {
+                const db = getDatabaseClient();
+                const { data: prodRows } = await db
+                  .from("products")
+                  .select("stock_quantity, name, slug, sku, id")
+                  .limit(50);
+                const dbRow = Array.isArray(prodRows)
+                  ? prodRows.find((r: Record<string, unknown>) =>
+                      [r.slug, r.sku, r.id].some((v) => String(v ?? "").trim().toLowerCase() === targetKey),
+                    )
+                  : null;
+                if (dbRow && typeof dbRow.stock_quantity === "number") {
+                  matchedName = String(dbRow.name ?? matchedName);
+                  remainingStock = dbRow.stock_quantity;
+                }
+              }
+
+              if (remainingStock !== null) {
                 await notifyLowStockIfNeeded({
                   packId: validated.packId,
-                  productName: String(prodRow.name ?? validated.productName),
-                  remainingStock: prodRow.stock_quantity,
-                  threshold: liveSettings.appsExtensions.lowStockThresholdDefault,
+                  productName: matchedName,
+                  remainingStock,
+                  threshold: productThreshold,
                   telegramEnabled: liveSettings.telegram.enabled,
                   telegramBotToken: liveSettings.telegram.botToken,
                   telegramChatId: liveSettings.telegram.chatId,

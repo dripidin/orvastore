@@ -502,6 +502,45 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: result.ok, ...result }, { status: result.ok ? 200 : 400 });
     }
 
+    if (body.action === "send_low_stock_digest") {
+      const settings = await getAdminSettingsInternal();
+      const defaultThreshold = settings.appsExtensions.lowStockThresholdDefault;
+      const { adminListProducts } = await import("@/lib/catalog/server");
+      const { sendLowStockDigestToTelegram } = await import("@/lib/integrations/outbound-webhooks");
+      const catalogProducts = await adminListProducts();
+      const digestItems = catalogProducts
+        .filter((p) => p.status !== "archived")
+        .map((p) => ({
+          id: p.id,
+          title: p.title,
+          sku: p.sku,
+          stockQuantity: Number(p.stockQuantity) || 0,
+          threshold: Math.max(1, Number(p.lowStockThreshold) || defaultThreshold),
+        }));
+
+      const digestResult = await sendLowStockDigestToTelegram({
+        items: digestItems,
+        defaultThreshold,
+        telegramEnabled: settings.telegram.enabled,
+        telegramBotToken: settings.telegram.botToken,
+        telegramChatId: settings.telegram.chatId,
+      });
+
+      return NextResponse.json(
+        {
+          success: digestResult.sent,
+          lowCount: digestResult.lowCount,
+          outOfStockCount: digestResult.outOfStockCount,
+          message: digestResult.sent
+            ? digestResult.lowCount > 0
+              ? `تم إرسال تقرير المخزون المنخفض إلى تيليجرام (${digestResult.lowCount} منتج، منها ${digestResult.outOfStockCount} نافد).`
+              : "جميع المنتجات فوق الحد الأدنى — تم إرسال تأكيد السلامة إلى تيليجرام."
+            : digestResult.reason || "تعذر إرسال التقرير إلى تيليجرام — تحقق من تفعيل البوت.",
+        },
+        { status: digestResult.sent ? 200 : 400 },
+      );
+    }
+
     // 3. Backwards compatible test actions
     if (body.action === "test_telegram") {
       const result = await testTelegramNotificationInternal(body.token, body.chatId);

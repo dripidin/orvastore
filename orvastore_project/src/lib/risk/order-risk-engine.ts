@@ -403,7 +403,8 @@ export async function evaluateOrderRiskForCheckout(input: EvaluateOrderRiskInput
   }
 
   if (Array.isArray(input.vpnReasons) && input.vpnReasons.length > 0) {
-    rawBehavioralAndHistoryScore += 45;
+    // Crossing the >= 50 spam threshold ensures explicit VPN/Tor or foreign-IP quarantines route to Spams.
+    rawBehavioralAndHistoryScore += 55;
     for (const r of input.vpnReasons) {
       reasons.push(r);
     }

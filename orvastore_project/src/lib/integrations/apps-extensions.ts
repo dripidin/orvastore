@@ -3,7 +3,8 @@
  *
  * Supports GA4, GTM, Meta Domain Verification, Multi-Pixel IDs, Catalog XML Feed,
  * SSRF-guarded Outgoing Webhooks & Google Sheets Live Sync, Low-Stock Telegram Alerts,
- * VPN/Proxy Risk Signal, optional copy-protection guardrails, and sanitized Custom CSS.
+ * VPN/Proxy & Non-DZ Risk Signals, Duplicate Order Guard, Storefront Pause Mode,
+ * Mobile + Desktop copy-protection guardrails, and sanitized Custom CSS.
  * Raw arbitrary <script> injection is explicitly excluded.
  */
 
@@ -24,10 +25,17 @@ export interface AppsExtensionsConfig {
   lowStockTelegramAlertsEnabled: boolean;
   lowStockThresholdDefault: number;
   blockVpnProxyCheckouts: boolean;
+  quarantineNonAlgeriaIp: boolean;
+  duplicateOrderGuardMinutes: number;
+  pauseStorefrontOrders: boolean;
+  pauseOrdersMessage: string;
   disableCopyRightClick: boolean;
   disableTextSelection: boolean;
   customCss: string;
 }
+
+export const DEFAULT_PAUSE_ORDERS_MESSAGE =
+  "تم إيقاف استقبال الطلبيات مؤقتاً بسبب جرد المخزون. يرجى المحاولة لاحقاً أو التواصل معنا عبر واتساب.";
 
 export const DEFAULT_APPS_EXTENSIONS_CONFIG: AppsExtensionsConfig = {
   ga4MeasurementId: "",
@@ -46,6 +54,10 @@ export const DEFAULT_APPS_EXTENSIONS_CONFIG: AppsExtensionsConfig = {
   lowStockTelegramAlertsEnabled: false,
   lowStockThresholdDefault: 5,
   blockVpnProxyCheckouts: false,
+  quarantineNonAlgeriaIp: false,
+  duplicateOrderGuardMinutes: 15,
+  pauseStorefrontOrders: false,
+  pauseOrdersMessage: DEFAULT_PAUSE_ORDERS_MESSAGE,
   disableCopyRightClick: false,
   disableTextSelection: false,
   customCss: "",
@@ -135,6 +147,34 @@ export function sanitizeStorefrontCss(raw: unknown): string {
   return stripped.slice(0, 4000);
 }
 
+/**
+ * Checks whether `{` and `}` braces are balanced in custom CSS for live editor feedback.
+ */
+export function validateStorefrontCssSyntax(css: string): { valid: boolean; issue?: string } {
+  const clean = css.trim();
+  if (!clean) return { valid: true };
+  let depth = 0;
+  for (const ch of clean) {
+    if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth < 0) {
+        return { valid: false, issue: "يوجد قوس إغلاق `}` زائد قبل فتحه." };
+      }
+    }
+  }
+  if (depth !== 0) {
+    return { valid: false, issue: `يوجد ${depth} قوس '{' غير مغلق في كود CSS.` };
+  }
+  return { valid: true };
+}
+
+function sanitizePauseOrdersMessage(raw: unknown, fallback: string): string {
+  if (typeof raw !== "string") return fallback;
+  const cleaned = raw.replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 260);
+  return cleaned || fallback;
+}
+
 export function sanitizeAppsExtensionsConfig(
   raw: unknown,
   fallback: AppsExtensionsConfig = DEFAULT_APPS_EXTENSIONS_CONFIG,
@@ -152,6 +192,15 @@ export function sanitizeAppsExtensionsConfig(
     Number.isFinite(rawThreshold) && rawThreshold >= 1 && rawThreshold <= 100
       ? Math.round(rawThreshold)
       : fallback.lowStockThresholdDefault;
+
+  const rawDupMinutes = Number(obj.duplicateOrderGuardMinutes);
+  const duplicateOrderGuardMinutes =
+    obj.duplicateOrderGuardMinutes !== undefined &&
+    Number.isFinite(rawDupMinutes) &&
+    rawDupMinutes >= 0 &&
+    rawDupMinutes <= 180
+      ? Math.round(rawDupMinutes)
+      : fallback.duplicateOrderGuardMinutes;
 
   return {
     ga4MeasurementId:
@@ -205,6 +254,15 @@ export function sanitizeAppsExtensionsConfig(
     lowStockThresholdDefault,
     blockVpnProxyCheckouts:
       obj.blockVpnProxyCheckouts !== undefined ? Boolean(obj.blockVpnProxyCheckouts) : fallback.blockVpnProxyCheckouts,
+    quarantineNonAlgeriaIp:
+      obj.quarantineNonAlgeriaIp !== undefined ? Boolean(obj.quarantineNonAlgeriaIp) : fallback.quarantineNonAlgeriaIp,
+    duplicateOrderGuardMinutes,
+    pauseStorefrontOrders:
+      obj.pauseStorefrontOrders !== undefined ? Boolean(obj.pauseStorefrontOrders) : fallback.pauseStorefrontOrders,
+    pauseOrdersMessage:
+      obj.pauseOrdersMessage !== undefined
+        ? sanitizePauseOrdersMessage(obj.pauseOrdersMessage, DEFAULT_PAUSE_ORDERS_MESSAGE)
+        : fallback.pauseOrdersMessage,
     disableCopyRightClick:
       obj.disableCopyRightClick !== undefined ? Boolean(obj.disableCopyRightClick) : fallback.disableCopyRightClick,
     disableTextSelection:
@@ -227,27 +285,63 @@ export interface VpnSignalResult {
   reasons: string[];
 }
 
+export interface VpnSignalOptions {
+  blockVpnProxy?: boolean;
+  quarantineNonAlgeriaIp?: boolean;
+}
+
 /**
  * Inspects safe reverse-proxy/CDN edge headers for explicit VPN / Tor / anonymizer indicators
- * without blocking legitimate Algerian cellular or residential ISPs.
+ * and optional non-Algeria geo-IP mismatch without blocking legitimate Algerian cellular ISPs.
  */
-export function detectVpnProxySignals(headers: Pick<Headers, "get"> | null | undefined): VpnSignalResult {
+export function detectVpnProxySignals(
+  headers: Pick<Headers, "get"> | null | undefined,
+  options: VpnSignalOptions = { blockVpnProxy: true, quarantineNonAlgeriaIp: false },
+): VpnSignalResult {
   if (!headers) return { flagged: false, reasons: [] };
   const reasons: string[] = [];
+  const checkVpn = options.blockVpnProxy !== false;
 
   const cfCountry = (headers.get("cf-ipcountry") ?? "").trim().toUpperCase();
-  if (cfCountry === "T1") {
-    reasons.push("مرور الطلب عبر عقدة Tor / شبكة تخفي مجهولة (T1)");
+  const geoCountry = (
+    cfCountry ||
+    headers.get("x-vercel-ip-country") ||
+    headers.get("cloudfront-viewer-country") ||
+    headers.get("x-country-code") ||
+    ""
+  )
+    .trim()
+    .toUpperCase();
+
+  if (checkVpn) {
+    if (cfCountry === "T1") {
+      reasons.push("مرور الطلب عبر عقدة Tor / شبكة تخفي مجهولة (T1)");
+    }
+
+    const explicitVpn = (headers.get("x-vpn") ?? headers.get("x-tor-exit") ?? "").trim().toLowerCase();
+    if (explicitVpn === "1" || explicitVpn === "true" || explicitVpn === "yes") {
+      reasons.push("رصد مؤشر اتصال VPN أو Proxy صريح في ترويسات الطلب");
+    }
+
+    const viaProxy = `${headers.get("via") ?? ""} ${headers.get("forwarded") ?? ""}`.toLowerCase();
+    if (/\b(tor|privoxy|anonymizer|socks5|squid-anon)\b/.test(viaProxy)) {
+      reasons.push("رصد خادم وسيط مجهول (Anonymizing Proxy) في مسار الاتصال");
+    }
+
+    const forwardedChain = (headers.get("x-forwarded-for") ?? "").split(",").filter((s) => s.trim().length > 0);
+    if (forwardedChain.length >= 5) {
+      reasons.push("سلسلة تمرير Proxy غير معتادة متعددة القفزات");
+    }
   }
 
-  const explicitVpn = (headers.get("x-vpn") ?? headers.get("x-tor-exit") ?? "").trim().toLowerCase();
-  if (explicitVpn === "1" || explicitVpn === "true" || explicitVpn === "yes") {
-    reasons.push("رصد مؤشر اتصال VPN أو Proxy صريح في ترويسات الطلب");
-  }
-
-  const forwardedChain = (headers.get("x-forwarded-for") ?? "").split(",").filter((s) => s.trim().length > 0);
-  if (forwardedChain.length >= 5) {
-    reasons.push("سلسلة تمرير Proxy غير معتادة متعددة القفزات");
+  if (
+    options.quarantineNonAlgeriaIp &&
+    /^[A-Z]{2}$/.test(geoCountry) &&
+    geoCountry !== "DZ" &&
+    geoCountry !== "XX" &&
+    geoCountry !== "T1"
+  ) {
+    reasons.push(`طلب قادم من عنوان IP خارج الجزائر (${geoCountry})`);
   }
 
   return { flagged: reasons.length > 0, reasons };
