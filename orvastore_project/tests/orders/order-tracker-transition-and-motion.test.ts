@@ -8,6 +8,7 @@ import {
   deriveOrderParcelTrackerModel,
   estimateTransitDaysByDistance,
 } from "../../src/components/orders/order-live-parcel-tracker";
+import { normalizeCleanAlgerianPhone, sanitizeOrderCustomerName } from "../../src/lib/orders/order-contact-mutation";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -237,6 +238,37 @@ function run() {
   check(
     transitionAllViolations.length === 0,
     `Zero 'transition-all' anti-patterns across all 6 motion-upgraded files (violations: ${transitionAllViolations.join(", ") || "none"})`,
+  );
+
+  console.log("\n── 5. MAJ Relocation & Map-Side Apple Segmented CRUD Control Deck ──");
+  const liveTrackerSrc = fs.readFileSync(
+    path.join(root, "src/components/orders/order-live-parcel-tracker.tsx"),
+    "utf8",
+  );
+  const controlDeckSrc = fs.readFileSync(path.join(root, "src/components/orders/order-quick-control-deck.tsx"), "utf8");
+  check(
+    !liveTrackerSrc.includes("<ShipmentTrackingPanel") &&
+      routeViewSrc.includes("<ShipmentTrackingPanel") &&
+      routeViewSrc.includes("defaultOpen") &&
+      routeViewSrc.indexOf("بيانات العميل والمخاطرة والإسناد") < routeViewSrc.indexOf("<ShipmentTrackingPanel"),
+    "MAJ ShipmentTrackingPanel is decoupled from OrderTracker card and placed directly under Customer Details card",
+  );
+  check(
+    routeViewSrc.includes("<OrderQuickControlDeck") &&
+      routeViewSrc.indexOf("<OrderQuickControlDeck") < routeViewSrc.indexOf("<AlgeriaMap") &&
+      controlDeckSrc.includes("order-control-segment-indicator") &&
+      controlDeckSrc.includes("update_order_contact") &&
+      controlDeckSrc.includes("update_order_items") &&
+      controlDeckSrc.includes("apply_discount"),
+    "Map-side card embeds minimal segmented OrderQuickControlDeck with Contact, Items, Discount, and Action CRUD",
+  );
+  check(
+    normalizeCleanAlgerianPhone("0559 31 42 80") === "0559314280" &&
+      normalizeCleanAlgerianPhone("+213661223344") === "0661223344" &&
+      normalizeCleanAlgerianPhone("01234") === null &&
+      sanitizeOrderCustomerName("  لطفي   بن صغير ") === "لطفي بن صغير" &&
+      sanitizeOrderCustomerName("<script>") === null,
+    "Order contact CRUD validators normalize Algerian phones (+213/05/06/07) and sanitize customer names",
   );
 
   console.log(`\nALL ${passed} ORDER TRACKER & MOTION TRANSITION CHECKS PASSED!`);

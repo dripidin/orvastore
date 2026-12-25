@@ -37,6 +37,7 @@ import {
   getAvailableTransitions,
   STATUS_LABELS_AR,
 } from "@/app/(main)/dashboard/ecommerce/_components/recent-orders-table/status-transitions";
+import { ShipmentTrackingPanel } from "@/app/(main)/dashboard/ecommerce/_components/shipment-tracking-panel";
 import { AlgeriaMap } from "@/app/(main)/dashboard/logistics/_components/algeria-map";
 import { confirmAction } from "@/components/confirm-action-host";
 import { OrderWhatsAppButton } from "@/components/conversion/order-whatsapp-button";
@@ -46,7 +47,8 @@ import {
   AnimatedStageContainer,
   TAB_INDICATOR_SPRING,
 } from "@/components/orders/animated-stage-container";
-import { OrderLiveParcelTracker } from "@/components/orders/order-live-parcel-tracker";
+import { OrderLiveParcelTracker, useOrderLiveCourierTracking } from "@/components/orders/order-live-parcel-tracker";
+import { OrderQuickControlDeck } from "@/components/orders/order-quick-control-deck";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -196,10 +198,18 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
   const order = React.useMemo(() => {
     if (!baseOrder) return optimisticOrderPatch;
     if (!optimisticOrderPatch || optimisticOrderPatch.id !== baseOrder.id) return baseOrder;
-    // Merge optimistic push / status fields over baseOrder until liveMatchedOrder catches up
+    const baseRaw =
+      baseOrder.rawOrder && typeof baseOrder.rawOrder === "object"
+        ? (baseOrder.rawOrder as Record<string, unknown>)
+        : {};
+    const patchRaw =
+      optimisticOrderPatch.rawOrder && typeof optimisticOrderPatch.rawOrder === "object"
+        ? (optimisticOrderPatch.rawOrder as Record<string, unknown>)
+        : {};
     return {
       ...baseOrder,
       ...optimisticOrderPatch,
+      rawOrder: { ...baseRaw, ...patchRaw },
       redex_tracking_code: baseOrder.redex_tracking_code || optimisticOrderPatch.redex_tracking_code,
       in_redex: Boolean(baseOrder.in_redex || optimisticOrderPatch.in_redex),
       courierId: baseOrder.courierId || optimisticOrderPatch.courierId,
@@ -208,6 +218,40 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
       carrier_status_ar: baseOrder.carrier_status_ar || optimisticOrderPatch.carrier_status_ar,
     };
   }, [baseOrder, optimisticOrderPatch]);
+
+  const activeTrackingCode = order?.redex_tracking_code || order?.redex_tracking_id || "";
+  const isJustPushedActive = Boolean(
+    order && justPushedMeta?.orderId === order.id && justPushedMeta.trackingCode === activeTrackingCode,
+  );
+  const {
+    liveTracking,
+    syncing: trackingSyncing,
+    refreshTracking,
+  } = useOrderLiveCourierTracking({
+    trackingCode: activeTrackingCode,
+    courierId: order?.courierId,
+    workspace,
+    justPushed: isJustPushedActive,
+  });
+
+  const handleOrderPatched = React.useCallback(
+    (patch: Partial<OrderRow>, rawPatch?: Record<string, unknown>) => {
+      if (!order) return;
+      React.startTransition(() => {
+        const prevRaw =
+          order.rawOrder && typeof order.rawOrder === "object" ? (order.rawOrder as Record<string, unknown>) : {};
+        const nextRow: OrderRow = {
+          ...order,
+          ...patch,
+          rawOrder: rawPatch ? { ...prevRaw, ...rawPatch } : prevRaw,
+        };
+        setOptimisticOrderPatch(nextRow);
+        seedOrderDetailSnapshot(nextRow);
+      });
+      void refresh();
+    },
+    [order, refresh],
+  );
 
   // Smart scroll section observer
   React.useEffect(() => {
@@ -578,18 +622,35 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
           transition={{ duration: 0.58, delay: 0.14, ease: EASE_OUT_CINEMATIC }}
           className="scroll-mt-20 grid grid-cols-1 gap-4 lg:grid-cols-12"
         >
-          <Card className="lg:col-span-4 flex flex-col justify-between">
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <Compass className="size-4 text-primary" />
-                <CardTitle className="text-base">مسار الإرسال اللوجستي</CardTitle>
+          <Card className="lg:col-span-4 flex flex-col justify-start">
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Compass className="size-4 text-primary" />
+                  <CardTitle className="text-base">مسار الإرسال والتحكم</CardTitle>
+                </div>
+                <Badge variant="outline" className="text-[10px]">
+                  تحكم فوري
+                </Badge>
               </div>
-              <CardDescription className="text-xs">
-                من المستودع الرئيسي إلى وجهة الزبون مع حساب المسافة والتسعيرة
-              </CardDescription>
+              <CardDescription className="text-xs">تواصل، تعديل العميل والمنتجات والخصم، ومسار التوصيل</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-3 text-xs">
-              <div className="rounded-xl border bg-muted/30 p-3 space-y-2.5">
+            <CardContent className="space-y-2.5 text-xs">
+              <OrderQuickControlDeck
+                order={order}
+                trackingCode={trackingCode}
+                sentToCourier={sentToCourier}
+                isTerminal={isTerminal}
+                statusBusy={statusBusy}
+                workspace={workspace}
+                onOpenPushDialog={() => setPushDialogOpen(true)}
+                onOpenSwitchDialog={() => setSwitchDialogOpen(true)}
+                onUpdateStatus={handleUpdateStatus}
+                onOrderPatched={handleOrderPatched}
+                onOrderDeleted={handleBackNavigation}
+              />
+
+              <div className="rounded-xl border bg-muted/30 p-2.5 space-y-2">
                 <div className="flex items-start gap-2.5">
                   <Warehouse className="mt-0.5 size-4 shrink-0 text-emerald-600" />
                   <div>
@@ -712,9 +773,11 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                     trackingCode={trackingCode}
                     distanceKm={distanceKm}
                     workspace={workspace}
-                    justPushed={justPushedMeta?.orderId === order.id && justPushedMeta.trackingCode === trackingCode}
+                    justPushed={isJustPushedActive}
                     pushedAtIso={justPushedMeta?.orderId === order.id ? justPushedMeta.pushedAtIso : null}
-                    onSwitchOrder={() => setSwitchDialogOpen(true)}
+                    liveTracking={liveTracking}
+                    syncing={trackingSyncing}
+                    onRefreshTracking={() => refreshTracking()}
                   />
                 ) : (
                   <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed bg-muted/20 px-4 py-10 text-center text-muted-foreground text-xs">
@@ -818,13 +881,46 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                 </div>
               ) : null}
               {order.fbclid ? (
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2 border-b pb-2">
                   <span className="text-muted-foreground">fbclid</span>
                   <span className="font-mono text-muted-foreground" dir="ltr">
                     {shortenLongToken(order.fbclid)}
                   </span>
                 </div>
               ) : null}
+
+              {/* Courier MAJ & Shipment Operations placed directly under Customer & Order Details */}
+              <div className="pt-1.5">
+                <AnimatedStageContainer stageKey={trackingCode ? `maj:${trackingCode}` : "maj-unpushed"}>
+                  {trackingCode ? (
+                    <ShipmentTrackingPanel
+                      trackingCode={trackingCode}
+                      courierId={order.courierId}
+                      onSwitchOrder={() => setSwitchDialogOpen(true)}
+                      externalData={liveTracking}
+                      externalLoading={trackingSyncing}
+                      onExternalRefresh={() => refreshTracking()}
+                      defaultOpen
+                    />
+                  ) : (
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-dashed bg-muted/20 px-3 py-2.5 text-[11px] text-muted-foreground">
+                      <span>تتفعّل إجراءات الشحنة وملاحظات السائق (MAJ) هنا فور إرسال الطرد.</span>
+                      {!isTerminal ? (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          onClick={() => setPushDialogOpen(true)}
+                          className="h-7 shrink-0 gap-1 text-[11px] enabled:active:scale-[0.97]"
+                        >
+                          <Truck className="size-3" />
+                          <span>إرسال</span>
+                        </Button>
+                      ) : null}
+                    </div>
+                  )}
+                </AnimatedStageContainer>
+              </div>
             </CardContent>
           </Card>
         </motion.section>

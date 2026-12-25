@@ -26,6 +26,7 @@ import { extractWilayaCode69 } from "@/lib/geo/algeria-69";
 import { getReturnFeesByWilayaMap } from "@/lib/geo/coverage";
 import { notifyOrderLifecycleStatusChange } from "@/lib/integrations/order-lifecycle-signals";
 import { normalizeOrderItemsPayload, recalculateOrderTotalsWithItems } from "@/lib/order-items";
+import { updateOrderContactAndDetails } from "@/lib/orders/order-contact-mutation";
 import { getStoredFallbackOrders, saveAllFallbackOrders } from "@/lib/orders-store";
 import { DEFAULT_MOCK_ORDERS } from "@/lib/repository/mock-orders-dataset";
 import { computeOrderStrength } from "@/lib/risk/order-strength";
@@ -1640,6 +1641,31 @@ export async function POST(request: NextRequest) {
           updatedAt: timestamp,
           message: "تم تحديث اسم الزبون بنجاح في الطلبية والسجلات المرتبطة.",
         });
+      });
+    }
+
+    if (action === "update_order_contact") {
+      const rawOrderId = String(body.orderId ?? body.order_id ?? body.orderNumber ?? body.id ?? "").trim();
+      if (!rawOrderId) {
+        return NextResponse.json({ success: false, error: "معرّف الطلبية مطلوب." }, { status: 400 });
+      }
+      return await withOrderMutationLock(rawOrderId, async () => {
+        const res = await updateOrderContactAndDetails({
+          orderId: rawOrderId,
+          customerName: typeof body.customerName === "string" ? body.customerName : undefined,
+          phone: typeof body.phone === "string" ? body.phone : undefined,
+          phone2: body.phone2 === null || typeof body.phone2 === "string" ? body.phone2 : undefined,
+          commune: typeof body.commune === "string" ? body.commune : undefined,
+          deliveryAddress:
+            body.deliveryAddress === null || typeof body.deliveryAddress === "string"
+              ? body.deliveryAddress
+              : undefined,
+          deliveryType: typeof body.deliveryType === "string" ? body.deliveryType : undefined,
+          adminNote: typeof body.adminNote === "string" ? body.adminNote : undefined,
+          actor: `admin:${String(adminSession?.sid ?? "local").slice(0, 8)}`,
+          syncCourier: body.syncCourier !== false,
+        });
+        return NextResponse.json(res, { status: res.success ? 200 : (res.httpStatus ?? 400) });
       });
     }
 

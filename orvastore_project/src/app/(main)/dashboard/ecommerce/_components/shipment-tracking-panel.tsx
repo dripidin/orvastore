@@ -73,6 +73,7 @@ export function ShipmentTrackingPanel({
   externalData,
   externalLoading,
   onExternalRefresh,
+  defaultOpen = false,
 }: {
   trackingCode: string;
   courierId?: string | null;
@@ -80,9 +81,10 @@ export function ShipmentTrackingPanel({
   externalData?: TrackingPanelResult | null;
   externalLoading?: boolean;
   onExternalRefresh?: () => Promise<void> | void;
+  defaultOpen?: boolean;
 }) {
   const ordersApi = workspaceOrdersApi(useWorkspaceAudience());
-  const [open, setOpen] = React.useState(false);
+  const [open, setOpen] = React.useState(defaultOpen);
   const [internalLoading, setInternalLoading] = React.useState(false);
   const [internalData, setInternalData] = React.useState<TrackingPanelResult | null>(null);
   const [remarkDraft, setRemarkDraft] = React.useState("");

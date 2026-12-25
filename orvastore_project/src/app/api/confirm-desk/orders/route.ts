@@ -6,6 +6,7 @@ import { verifyStaffCsrfOrigin } from "@/lib/auth/staff-auth";
 import { getCourierProviderManager } from "@/lib/couriers";
 import { getEcoTrackClient } from "@/lib/couriers/ecotrack-client";
 import { executeRerouteOrder } from "@/lib/delivery/reroute-service";
+import { updateOrderContactAndDetails } from "@/lib/orders/order-contact-mutation";
 import { stripAdSourceFields } from "@/lib/team/confirmation-payout";
 import {
   addStaffOrderRemark,
@@ -285,6 +286,23 @@ export async function POST(request: NextRequest) {
         operatorLabel,
       );
       return jsonNoStore({ success: true, ...result });
+    }
+
+    if (action === "update_order_contact") {
+      const res = await updateOrderContactAndDetails({
+        orderId: String(body.orderId ?? body.order_id ?? body.orderNumber ?? body.id ?? ""),
+        customerName: typeof body.customerName === "string" ? body.customerName : undefined,
+        phone: typeof body.phone === "string" ? body.phone : undefined,
+        phone2: body.phone2 === null || typeof body.phone2 === "string" ? body.phone2 : undefined,
+        commune: typeof body.commune === "string" ? body.commune : undefined,
+        deliveryAddress:
+          body.deliveryAddress === null || typeof body.deliveryAddress === "string" ? body.deliveryAddress : undefined,
+        deliveryType: typeof body.deliveryType === "string" ? body.deliveryType : undefined,
+        adminNote: typeof body.adminNote === "string" ? body.adminNote : undefined,
+        actor: operatorLabel,
+        syncCourier: body.syncCourier !== false,
+      });
+      return jsonNoStore(res, res.success ? 200 : (res.httpStatus ?? 400));
     }
 
     if (action === "update_status") {

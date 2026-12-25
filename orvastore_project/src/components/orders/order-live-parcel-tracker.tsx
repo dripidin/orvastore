@@ -8,10 +8,9 @@ import {
   type OrderRow,
   resolveOperationalOrderBucket,
 } from "@/app/(main)/dashboard/ecommerce/_components/recent-orders-table/schema";
-import {
-  ShipmentTrackingPanel,
-  type TrackingActivityItem,
-  type TrackingPanelResult,
+import type {
+  TrackingActivityItem,
+  TrackingPanelResult,
 } from "@/app/(main)/dashboard/ecommerce/_components/shipment-tracking-panel";
 import {
   OrderTracker,
@@ -237,32 +236,23 @@ export function deriveOrderParcelTrackerModel(params: {
   };
 }
 
-export interface OrderLiveParcelTrackerProps {
-  order: OrderRow;
+/**
+ * Shared single-source live tracking hook so OrderLiveParcelTracker (right card)
+ * and ShipmentTrackingPanel MAJ (left card under customer details) share one network fetch.
+ */
+export function useOrderLiveCourierTracking(params: {
   trackingCode: string;
-  distanceKm: number | null;
+  courierId?: string | null;
   workspace: WorkspaceAudience;
   justPushed?: boolean;
-  pushedAtIso?: string | null;
-  onSwitchOrder?: () => void;
-}
-
-export function OrderLiveParcelTracker({
-  order,
-  trackingCode,
-  distanceKm,
-  workspace,
-  justPushed = false,
-  pushedAtIso = null,
-  onSwitchOrder,
-}: OrderLiveParcelTrackerProps) {
+}) {
+  const { trackingCode, courierId, workspace, justPushed = false } = params;
   const ordersApi = workspaceOrdersApi(workspace);
   const [liveTracking, setLiveTracking] = React.useState<TrackingPanelResult | null>(null);
   const [syncing, setSyncing] = React.useState(false);
-  const [copiedTracking, setCopiedTracking] = React.useState(false);
   const [, startTransition] = React.useTransition();
 
-  const fetchLiveTracking = React.useCallback(
+  const refreshTracking = React.useCallback(
     async (signal?: AbortSignal) => {
       if (!trackingCode) return;
       setSyncing(true);
@@ -271,7 +261,7 @@ export function OrderLiveParcelTracker({
           action: "track",
           tracking: trackingCode,
         });
-        if (order.courierId) qs.set("courierId", order.courierId);
+        if (courierId) qs.set("courierId", courierId);
         const res = await orvaFetch(`${ordersApi}?${qs.toString()}`, {
           cache: "no-store",
           credentials: "same-origin",
@@ -298,22 +288,52 @@ export function OrderLiveParcelTracker({
         }
       }
     },
-    [trackingCode, order.courierId, ordersApi],
+    [trackingCode, courierId, ordersApi],
   );
 
   React.useEffect(() => {
+    if (!trackingCode) {
+      setLiveTracking(null);
+      return;
+    }
     const controller = new AbortController();
-    // When freshly pushed, allow the 1.1s street-map parcel travel animation to glide uninterrupted
-    // before background-polling the external courier status.
     const delayMs = justPushed ? 1250 : 60;
     const timer = window.setTimeout(() => {
-      void fetchLiveTracking(controller.signal);
+      void refreshTracking(controller.signal);
     }, delayMs);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [fetchLiveTracking, justPushed]);
+  }, [trackingCode, refreshTracking, justPushed]);
+
+  return { liveTracking, syncing, refreshTracking };
+}
+
+export interface OrderLiveParcelTrackerProps {
+  order: OrderRow;
+  trackingCode: string;
+  distanceKm: number | null;
+  workspace: WorkspaceAudience;
+  justPushed?: boolean;
+  pushedAtIso?: string | null;
+  liveTracking?: TrackingPanelResult | null;
+  syncing?: boolean;
+  onRefreshTracking?: () => Promise<void> | void;
+}
+
+export function OrderLiveParcelTracker({
+  order,
+  trackingCode,
+  distanceKm,
+  workspace,
+  justPushed = false,
+  pushedAtIso = null,
+  liveTracking = null,
+  syncing = false,
+  onRefreshTracking,
+}: OrderLiveParcelTrackerProps) {
+  const [copiedTracking, setCopiedTracking] = React.useState(false);
 
   const model = React.useMemo(
     () =>
@@ -387,18 +407,20 @@ export function OrderLiveParcelTracker({
             <span>البوردورو</span>
             <ExternalLink className="size-2.5 opacity-60" />
           </Button>
-          <Button
-            type="button"
-            size="icon-xs"
-            variant="ghost"
-            disabled={syncing}
-            onClick={() => void fetchLiveTracking()}
-            title="تحديث حالة التتبع من شركة التوصيل"
-            aria-label="تحديث حالة التتبع من شركة التوصيل"
-            className="size-7 transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
-          >
-            <RefreshCw className={`size-3.5 ${syncing ? "animate-spin text-primary" : ""}`} />
-          </Button>
+          {onRefreshTracking ? (
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              disabled={syncing}
+              onClick={() => void onRefreshTracking()}
+              title="تحديث حالة التتبع من شركة التوصيل"
+              aria-label="تحديث حالة التتبع من شركة التوصيل"
+              className="size-7 transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
+            >
+              <RefreshCw className={`size-3.5 ${syncing ? "animate-spin text-primary" : ""}`} />
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -414,16 +436,6 @@ export function OrderLiveParcelTracker({
         animateFromStart={justPushed}
         statusOverride={model.statusOverride}
         className="w-full max-w-none"
-      />
-
-      {/* Interactive Courier Operations, Driver Info & Two-Way MAJ Remarks */}
-      <ShipmentTrackingPanel
-        trackingCode={trackingCode}
-        courierId={order.courierId}
-        onSwitchOrder={onSwitchOrder}
-        externalData={liveTracking}
-        externalLoading={syncing}
-        onExternalRefresh={() => fetchLiveTracking()}
       />
     </div>
   );
