@@ -330,6 +330,14 @@ function run() {
       routeViewSrc.includes('aria-current={isActive ? "location" : undefined}'),
     "OrderDetailRouteView renders structural OrderDetailSkeleton, compensates sticky navbar offset, and uses scroll-mt-28",
   );
+  check(
+    controlDeckSrc.includes('role="tabpanel"') &&
+      controlDeckSrc.includes("aria-controls=") &&
+      controlDeckSrc.includes("ArrowLeft") &&
+      controlDeckSrc.includes("<Label") &&
+      controlDeckSrc.includes("size-9 sm:size-7"),
+    "OrderQuickControlDeck provides WAI-ARIA tabpanel/keyboard nav, visible Label elements, and >=36px/44px mobile touch targets",
+  );
 
   console.log(`\nALL ${passed} ORDER TRACKER & MOTION TRANSITION CHECKS PASSED!`);
 }
