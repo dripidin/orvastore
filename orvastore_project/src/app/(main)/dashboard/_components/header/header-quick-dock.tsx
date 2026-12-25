@@ -67,9 +67,9 @@ interface GatewayRowSummary {
 
 /**
  * Compact header quick dock providing instant 1-click access to:
- * 1) Auxiliary Gateways Window (`بوابات`) without leaving the current page
- * 2) Spree Template quick window / direct customizer (`قالب سبري`)
- * 3) Quick-add shortcut menu / direct jump to Orders & Products
+ * 1) Spree Template quick window / direct customizer (`قالب سبري`)
+ * 2) Quick-add shortcut menu / direct jump to Orders & Products
+ * (The quick gateways drawer remains accessible via `orva:open-gateways-window`.)
  */
 export function HeaderQuickDock() {
   const pathname = usePathname();
@@ -215,17 +215,6 @@ export function HeaderQuickDock() {
   return (
     <>
       <div className="flex items-center gap-1.5">
-        <IconButton
-          icon={<Cable className="size-4" />}
-          label="نافذة البوابات السريعة"
-          variant="secondary"
-          size="sm"
-          pressed={gatewaysOpen}
-          onClick={() => {
-            setGatewaysOpen(true);
-            void loadSnapshot();
-          }}
-        />
         <IconButton
           icon={<Palette className="size-4" />}
           label="نافذة قالب سبري السريعة"
