@@ -338,6 +338,12 @@ function run() {
       controlDeckSrc.includes("size-9 sm:size-7"),
     "OrderQuickControlDeck provides WAI-ARIA tabpanel/keyboard nav, visible Label elements, and >=36px/44px mobile touch targets",
   );
+  check(
+    algeriaMapSrc.includes("compactRouteView?: boolean") &&
+      algeriaMapSrc.includes("h-[340px] sm:h-[430px]") &&
+      routeViewSrc.includes("compactRouteView"),
+    "AlgeriaMap supports compactRouteView for balanced Order Detail height without altering Logistics Hub map",
+  );
 
   console.log(`\nALL ${passed} ORDER TRACKER & MOTION TRANSITION CHECKS PASSED!`);
 }

@@ -733,8 +733,9 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
             </CardContent>
           </Card>
 
-          <div className="lg:col-span-8 min-h-[380px]">
+          <div className="lg:col-span-8">
             <AlgeriaMap
+              compactRouteView
               orders={[mapSelectedOrder]}
               selectedWilayaCode={wilayaCode}
               onSelectWilaya={() => {

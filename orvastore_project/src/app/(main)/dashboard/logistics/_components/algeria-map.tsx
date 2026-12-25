@@ -75,6 +75,7 @@ export interface AlgeriaMapProps {
   activeMetricTitle?: string;
   maxMetricValue?: number;
   onSelectWilayaDemand?: (record: WilayaDemandMetricItem) => void;
+  compactRouteView?: boolean;
 }
 
 interface PinPopupInfo {
@@ -110,9 +111,12 @@ export function AlgeriaMap({
   activeMetricTitle,
   maxMetricValue,
   onSelectWilayaDemand,
+  compactRouteView = false,
 }: AlgeriaMapProps) {
   const containerRef = React.useRef<HTMLDivElement>(null);
-  const [dimensions, setDimensions] = React.useState({ width: 850, height: 600 });
+  const [dimensions, setDimensions] = React.useState(() =>
+    compactRouteView ? { width: 680, height: 420 } : { width: 850, height: 600 },
+  );
   const [hoveredWilaya, setHoveredWilaya] = React.useState<number | null>(null);
   const [searchQuery, setSearchQuery] = React.useState("");
 
@@ -172,18 +176,19 @@ export function AlgeriaMap({
 
   // 3. Dynamic Projection via d3-geo adapting to live container dimensions
   const { pathGenerator, projection } = React.useMemo(() => {
-    const w = Math.max(300, dimensions.width);
-    const h = Math.max(300, dimensions.height);
+    const w = Math.max(260, dimensions.width);
+    const h = Math.max(compactRouteView ? 240 : 300, dimensions.height);
+    const inset = compactRouteView ? 20 : 30;
     const proj = geoMercator().fitExtent(
       [
-        [30, 30],
-        [w - 30, h - 30],
+        [inset, inset],
+        [w - inset, h - inset],
       ],
       wilayaBoundariesData as any,
     );
     const pathGen = geoPath().projection(proj);
     return { pathGenerator: pathGen, projection: proj };
-  }, [dimensions.width, dimensions.height]);
+  }, [dimensions.width, dimensions.height, compactRouteView]);
 
   // 4. Compute order aggregation by wilaya code
   const wilayaStats = React.useMemo(() => {
@@ -358,17 +363,18 @@ export function AlgeriaMap({
 
   // 10. Auto-Fit View Effect on Selection
   React.useEffect(() => {
+    const fitPad = compactRouteView ? 64 : 90;
     if (switchedScreenData) {
       // Collect valid screen points to frame: Hub, Previous, New
       const points: Array<[number, number]> = [switchedScreenData.hubScreen];
       if (switchedScreenData.prevScreen) points.push(switchedScreenData.prevScreen);
       if (switchedScreenData.newScreen) points.push(switchedScreenData.newScreen);
 
-      const box = computeBoundingBoxForPoints(points, dimensions.width, dimensions.height, 90);
+      const box = computeBoundingBoxForPoints(points, dimensions.width, dimensions.height, fitPad);
       setTransform(box);
     } else if (standardRoute) {
       const points: Array<[number, number]> = [biskraPoint, standardRoute.destPoint];
-      const box = computeBoundingBoxForPoints(points, dimensions.width, dimensions.height, 90);
+      const box = computeBoundingBoxForPoints(points, dimensions.width, dimensions.height, fitPad);
       setTransform(box);
     } else if (selectedWilayaCode) {
       const p = WILAYA_POINTS_MAP.get(selectedWilayaCode);
@@ -382,7 +388,7 @@ export function AlgeriaMap({
         }
       }
     }
-  }, [switchedScreenData, standardRoute, selectedWilayaCode, dimensions, biskraPoint, projection]);
+  }, [switchedScreenData, standardRoute, selectedWilayaCode, dimensions, biskraPoint, projection, compactRouteView]);
 
   // 11. Pointer Drag Handlers (Pan interaction)
   const handlePointerDown = (e: React.PointerEvent) => {
@@ -435,7 +441,9 @@ export function AlgeriaMap({
   const handleResetView = () => {
     setTransform({ x: 0, y: 0, k: 1 });
     setActivePinPopup(null);
-    onSelectWilaya(null);
+    if (!compactRouteView) {
+      onSelectWilaya(null);
+    }
   };
 
   const clearMapSelection = (event?: React.MouseEvent<SVGElement | HTMLDivElement>) => {
@@ -500,13 +508,13 @@ export function AlgeriaMap({
 
   return (
     <Card className="border-border shadow-xs overflow-hidden" dir="ltr">
-      <CardHeader className="pb-3 border-b text-right">
+      <CardHeader className="pb-3 border-b text-right" dir="rtl">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
           <div className="space-y-0.5">
             <div className="flex flex-wrap items-center gap-2">
               <CardTitle className="text-base font-bold flex items-center gap-2">
                 <Navigation className="size-4 text-primary" />
-                <span>Algeria Delivery &amp; Shipment Map</span>
+                <span>خريطة مسار التوصيل</span>
               </CardTitle>
               {switchedRoute && (
                 <Badge
@@ -519,33 +527,38 @@ export function AlgeriaMap({
               )}
             </div>
             <CardDescription className="text-xs">
-              خريطة تفاعلية متجاوبة تدعم التكبير والتصغير والتحريك، مع تتبع مسارات التحويل للطلبيات المحوّلة عبر 69
-              ولاية.
+              {compactRouteView
+                ? "مسار الشحنة من مركز الانطلاق إلى وجهة العميل — يدعم التكبير والسحب."
+                : "خريطة تفاعلية متجاوبة تدعم التكبير والتصغير والتحريك، مع تتبع مسارات التحويل للطلبيات المحوّلة عبر 69 ولاية."}
             </CardDescription>
           </div>
 
           {/* Quick Search & Reset */}
-          <div className="flex items-center gap-2 w-full md:w-auto">
-            <form onSubmit={handleSearchWilaya} className="relative w-full md:w-56">
-              <Search className="absolute right-2.5 top-2.5 size-3.5 text-muted-foreground" />
-              <Input
-                type="text"
-                placeholder="ابحث بالاسم أو رقم الولاية..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pr-8 h-8 text-xs bg-background"
-              />
-            </form>
+          <div className="flex items-center gap-2 w-full md:w-auto justify-end">
+            {!compactRouteView ? (
+              <form onSubmit={handleSearchWilaya} className="relative w-full md:w-56">
+                <Search className="absolute right-2.5 top-2.5 size-3.5 text-muted-foreground" />
+                <Input
+                  type="text"
+                  placeholder="ابحث بالاسم أو رقم الولاية..."
+                  aria-label="ابحث عن الولاية"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pr-8 h-8 text-xs bg-background"
+                />
+              </form>
+            ) : null}
 
             <Button
+              type="button"
               size="sm"
               variant="outline"
               onClick={handleResetView}
-              className="h-8 gap-1 text-xs shrink-0"
-              title="إعادة ضبط العرض الأصلي (Reset View)"
+              className="min-h-9 sm:min-h-8 gap-1.5 text-xs shrink-0"
+              title="إعادة ضبط العرض"
             >
               <RotateCcw className="size-3" />
-              <span>إعادة ضبط العرض (Reset View)</span>
+              <span>إعادة ضبط العرض</span>
             </Button>
           </div>
         </div>
@@ -555,11 +568,13 @@ export function AlgeriaMap({
         {/* Floating Interactive Zoom & Pan Controls Toolbar */}
         <div className="absolute top-3 left-3 z-30 flex flex-col items-center bg-background/90 backdrop-blur-md border border-border/80 shadow-md rounded-lg p-1 space-y-1">
           <Button
+            type="button"
             size="icon"
             variant="ghost"
             onClick={handleZoomIn}
-            className="size-7 hover:bg-muted text-foreground"
-            title="تكبير (Zoom In)"
+            className="size-9 sm:size-7 hover:bg-muted text-foreground"
+            aria-label="تكبير الخريطة"
+            title="تكبير"
           >
             <Plus className="size-4" />
           </Button>
@@ -567,21 +582,25 @@ export function AlgeriaMap({
             {Math.round(transform.k * 100)}%
           </div>
           <Button
+            type="button"
             size="icon"
             variant="ghost"
             onClick={handleZoomOut}
-            className="size-7 hover:bg-muted text-foreground"
-            title="تصغير (Zoom Out)"
+            className="size-9 sm:size-7 hover:bg-muted text-foreground"
+            aria-label="تصغير الخريطة"
+            title="تصغير"
           >
             <Minus className="size-4" />
           </Button>
           <div className="w-full border-t border-border/60 my-0.5" />
           <Button
+            type="button"
             size="icon"
             variant="ghost"
             onClick={handleResetView}
-            className="size-7 hover:bg-muted text-muted-foreground hover:text-foreground"
-            title="إعادة ضبط العرض (Reset View)"
+            className="size-9 sm:size-7 hover:bg-muted text-muted-foreground hover:text-foreground"
+            aria-label="إعادة ضبط العرض"
+            title="إعادة ضبط العرض"
           >
             <RotateCcw className="size-3.5" />
           </Button>
@@ -852,9 +871,9 @@ export function AlgeriaMap({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          className={`w-full h-[520px] sm:h-[620px] relative overflow-hidden select-none touch-none ${
-            isDragging ? "cursor-grabbing" : "cursor-grab"
-          }`}
+          className={`w-full ${
+            compactRouteView ? "h-[340px] sm:h-[430px]" : "h-[520px] sm:h-[620px]"
+          } relative overflow-hidden select-none touch-none ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
         >
           <svg
             viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}
@@ -1387,7 +1406,10 @@ export function AlgeriaMap({
         </div>
 
         {/* Legend Footer */}
-        <div className="p-3 border-t bg-card/60 flex flex-wrap items-center justify-between gap-3 text-[11px] text-muted-foreground">
+        <div
+          dir="rtl"
+          className="p-3 border-t bg-card/60 flex flex-wrap items-center justify-between gap-3 text-[11px] text-muted-foreground"
+        >
           <div className="flex flex-wrap items-center gap-4">
             <span className="font-bold text-foreground">دليل الخريطة:</span>
 
