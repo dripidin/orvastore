@@ -89,14 +89,14 @@ export function ShopCatalogClient({
           dir="rtl"
         >
           <div className="relative min-w-[220px] flex-1 sm:max-w-sm">
-            <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-slate-400" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="ابحث بالاسم أو الكود..."
               aria-label="تصفية المنتجات"
-              className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 pr-9 pl-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:bg-white focus:outline-hidden"
+              className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 pr-9 pl-3 text-slate-900 text-xs placeholder:text-slate-400 focus:border-amber-500 focus:bg-white focus:outline-hidden"
             />
           </div>
 
@@ -119,7 +119,7 @@ export function ShopCatalogClient({
               value={sortOrder}
               onChange={(e) => setSortOrder(e.target.value as "featured" | "price_asc" | "price_desc")}
               aria-label="ترتيب المنتجات"
-              className="h-8 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-800 focus:border-amber-500 focus:outline-hidden"
+              className="h-8 rounded-xl border border-slate-200 bg-slate-50 px-3 font-bold text-slate-800 text-xs focus:border-amber-500 focus:outline-hidden"
             >
               <option value="featured">الترتيب الافتراضي</option>
               <option value="price_asc">الأقل سعراً</option>
@@ -137,7 +137,7 @@ export function ShopCatalogClient({
                 setSelectedRootId("all");
                 setSelectedChildId("all");
               }}
-              className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-bold transition cursor-pointer ${
+              className={`inline-flex cursor-pointer items-center gap-2 rounded-full border px-4 py-2 font-bold text-xs transition ${
                 selectedRootId === "all"
                   ? "border-slate-900 bg-slate-900 text-white shadow-xs"
                   : "border-slate-200 bg-white text-slate-700 hover:border-amber-400 hover:bg-amber-50/50"
@@ -157,7 +157,7 @@ export function ShopCatalogClient({
                     setSelectedRootId(cat.id);
                     setSelectedChildId("all");
                   }}
-                  className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-bold transition cursor-pointer ${
+                  className={`inline-flex cursor-pointer items-center gap-2 rounded-full border px-4 py-2 font-bold text-xs transition ${
                     isSelected
                       ? "border-amber-600 bg-amber-600 text-white shadow-xs"
                       : "border-slate-200 bg-white text-slate-700 hover:border-amber-400 hover:bg-amber-50/50"
@@ -182,7 +182,7 @@ export function ShopCatalogClient({
               <button
                 type="button"
                 onClick={() => setSelectedChildId("all")}
-                className={`rounded-full border px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                className={`cursor-pointer rounded-full border px-3 py-1 font-semibold text-xs transition ${
                   selectedChildId === "all"
                     ? "border-slate-900 bg-slate-900 text-white"
                     : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-white"
@@ -195,7 +195,7 @@ export function ShopCatalogClient({
                   key={child.id}
                   type="button"
                   onClick={() => setSelectedChildId(child.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 font-semibold text-xs transition ${
                     selectedChildId === child.id
                       ? "border-amber-600 bg-amber-100 text-amber-900"
                       : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-white"
@@ -211,7 +211,12 @@ export function ShopCatalogClient({
         </div>
       )}
 
-      <ProductGrid products={filteredProducts} themeTemplate={themeTemplate} spreeTheme={spreeTheme} />
+      <ProductGrid
+        products={filteredProducts}
+        themeTemplate={themeTemplate}
+        spreeTheme={spreeTheme}
+        mobileLayout="grid"
+      />
     </div>
   );
 }

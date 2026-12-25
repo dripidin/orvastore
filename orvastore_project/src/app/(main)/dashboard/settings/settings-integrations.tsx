@@ -1947,24 +1947,31 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
 
   if (mode === "gateways") {
     return (
-      <div className="space-y-4" dir="rtl">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/80 px-3.5 py-2.5 backdrop-blur-md">
-          <div className="text-muted-foreground text-xs">
+      <div className="space-y-3 sm:space-y-4" dir="rtl">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/80 px-3 py-2 backdrop-blur-md">
+          <div className="hidden text-muted-foreground text-xs md:block">
             مساحة موحّدة لكل بوابات الربط الخارجية — WhatsApp، Telegram، Meta، TikTok، شركات التوصيل، والذكاء الاصطناعي.
           </div>
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={fetchSettings} disabled={loading}>
+          <div className="flex w-full items-center justify-between gap-2 md:w-auto md:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={fetchSettings}
+              disabled={loading}
+              className="h-7 gap-1 text-xs"
+            >
               <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
-              <span>تحديث الحالة</span>
+              <span>تحديث</span>
             </Button>
             <Button
               nativeButton={false}
               render={<Link href="/dashboard/settings" />}
               variant="ghost"
               size="sm"
-              className="text-xs"
+              className="h-7 text-xs"
             >
-              ← إعدادات المتجر والمظهر
+              ← إعدادات المتجر
             </Button>
           </div>
         </div>

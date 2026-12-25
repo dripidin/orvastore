@@ -55,11 +55,11 @@ export function ProductCard({
           unoptimized={shouldUseUnoptimizedImage(landing.heroImage)}
           className="object-contain p-4 transition-transform duration-300 group-hover:scale-105"
         />
-        <span className="absolute top-3 right-3 rounded-full bg-amber-600 px-3 py-1 text-[11px] font-bold text-white shadow-xs">
+        <span className="absolute top-3 right-3 rounded-full bg-amber-600 px-3 py-1 font-bold text-[11px] text-white shadow-xs">
           {landing.badgeAr}
         </span>
         {hasDiscount && cfg.showSaleBadge && (
-          <span className="absolute top-3 left-3 rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-black text-white shadow-xs">
+          <span className="absolute top-3 left-3 rounded-full bg-red-600 px-2.5 py-1 font-black text-[11px] text-white shadow-xs">
             -{discountPct}%
           </span>
         )}
@@ -70,7 +70,7 @@ export function ProductCard({
           </span>
         )}
         {outOfStock && (
-          <span className="absolute inset-x-3 bottom-3 flex items-center justify-center gap-1.5 rounded-xl bg-slate-900/85 py-1.5 text-xs font-bold text-white">
+          <span className="absolute inset-x-3 bottom-3 flex items-center justify-center gap-1.5 rounded-xl bg-slate-900/85 py-1.5 font-bold text-white text-xs">
             <PackageX className="size-3.5" /> نفدت الكمية مؤقتاً
           </span>
         )}
@@ -78,19 +78,19 @@ export function ProductCard({
 
       <div className="flex flex-1 flex-col gap-3 p-5 text-right">
         {landing.reviewsCount > 0 && (
-          <div className="flex items-center gap-1 text-xs text-slate-500">
+          <div className="flex items-center gap-1 text-slate-500 text-xs">
             <Star className="size-3.5 fill-amber-500 text-amber-500" />
             <span className="font-bold text-slate-900">{landing.rating}</span>
             <span>({landing.reviewsCount} تقييم)</span>
           </div>
         )}
-        <h3 className="font-black text-lg leading-snug text-slate-900 group-hover:text-amber-700">{product.title}</h3>
+        <h3 className="font-black text-lg text-slate-900 leading-snug group-hover:text-amber-700">{product.title}</h3>
         {landing.subtitleAr && (
-          <p className="line-clamp-2 text-sm leading-relaxed text-slate-600">{landing.subtitleAr}</p>
+          <p className="line-clamp-2 text-slate-600 text-sm leading-relaxed">{landing.subtitleAr}</p>
         )}
 
         {landing.highlightsAr.length > 0 && (
-          <ul className="space-y-1.5 text-xs text-slate-700">
+          <ul className="space-y-1.5 text-slate-700 text-xs">
             {landing.highlightsAr.slice(0, 3).map((h) => (
               <li key={h} className="flex items-start gap-1.5">
                 <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
@@ -100,19 +100,19 @@ export function ProductCard({
           </ul>
         )}
 
-        <div className="mt-auto flex flex-wrap items-end justify-between gap-2 border-t border-slate-100 pt-4">
+        <div className="mt-auto flex flex-wrap items-end justify-between gap-2 border-slate-100 border-t pt-4">
           <div className="min-w-0">
             <div
-              className={`font-mono font-black text-xl sm:text-2xl ${isSpree ? accent.textAccent : "text-amber-600"}`}
+              className={`font-black font-mono text-xl sm:text-2xl ${isSpree ? accent.textAccent : "text-amber-600"}`}
             >
               {formatDzd(landing.priceDzd)}
             </div>
             {hasDiscount && (
-              <div className="font-mono text-xs text-slate-400 line-through">{formatDzd(landing.originalPriceDzd)}</div>
+              <div className="font-mono text-slate-400 text-xs line-through">{formatDzd(landing.originalPriceDzd)}</div>
             )}
           </div>
           <span
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 sm:px-4 py-2 sm:py-2.5 text-xs font-bold transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 font-bold text-xs transition sm:px-4 sm:py-2.5 ${
               isSpree
                 ? accent.primaryBtn
                 : "bg-slate-900 text-white group-hover:bg-amber-500 group-hover:text-slate-950"
@@ -131,20 +131,39 @@ export function ProductGrid({
   products,
   themeTemplate = "orva_classic",
   spreeTheme,
+  mobileLayout = "peek",
 }: {
   products: StoreProduct[];
   themeTemplate?: StoreThemeTemplateId;
   spreeTheme?: StorefrontSpreeThemeConfig;
+  mobileLayout?: "peek" | "grid";
 }) {
   if (products.length === 0) {
     return (
-      <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center text-slate-500">
+      <div className="rounded-3xl border border-slate-300 border-dashed bg-white p-10 text-center text-slate-500">
         لا توجد منتجات متاحة حالياً، عد قريباً.
       </div>
     );
   }
   const desktopColsClass =
     themeTemplate === "storefront_spree" && spreeTheme?.gridColumnsDesktop === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3";
+  const useMobilePeek = mobileLayout === "peek" && products.length > 1;
+
+  if (useMobilePeek) {
+    return (
+      <div
+        dir="rtl"
+        className={`flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 [scrollbar-width:none] md:grid md:grid-cols-2 md:gap-6 md:overflow-visible md:pb-0 [&::-webkit-scrollbar]:hidden ${desktopColsClass}`}
+      >
+        {products.map((p, i) => (
+          <div key={p.id} className="w-[86%] shrink-0 snap-start md:w-auto">
+            <ProductCard product={p} priority={i < 3} themeTemplate={themeTemplate} spreeTheme={spreeTheme} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   return (
     <div className={`grid grid-cols-1 gap-6 sm:grid-cols-2 ${desktopColsClass}`}>
       {products.map((p, i) => (

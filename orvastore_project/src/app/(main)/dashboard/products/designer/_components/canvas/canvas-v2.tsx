@@ -714,53 +714,69 @@ const MemoSectionView = React.memo(function SectionView({
             : "#cbd5e1";
         const showThumbnails = effective["gallery.showThumbnails"] !== false;
         const pureWhite = effective.studioBackground === "pure_white";
+        const hasMultiple = slides.length > 1;
 
         return (
           <div className="space-y-2.5">
-            <div
-              className={cn(
-                "relative flex w-full items-center justify-center overflow-hidden border",
-                isClassicStore ? "aspect-square" : "aspect-4/3",
-                pureWhite ? "border-slate-200 bg-white p-3 ring-1 ring-slate-100" : "border-slate-200/80 bg-slate-50",
-              )}
-              style={{
-                borderRadius: isClassicStore ? "var(--theme-radius-md, 12px)" : "var(--theme-radius-lg, 16px)",
-              }}
-            >
-              {activeSlide?.src ? (
-                <Image
-                  src={activeSlide.src}
-                  alt={String(dataCtx.product?.title ?? product?.title ?? "معاينة المعرض")}
-                  fill
-                  sizes="(max-width: 768px) 100vw, 480px"
-                  unoptimized={shouldUseUnoptimizedImage(activeSlide.src)}
-                  className="object-contain p-3"
-                />
-              ) : (
-                <div className="flex flex-col items-center gap-1.5 text-slate-400">
-                  <ImageIcon className="size-8" aria-hidden="true" />
-                  <span className="font-medium text-slate-600 text-xs">{activeSlide?.label}</span>
-                </div>
-              )}
+            <div className="relative">
+              <div
+                dir="rtl"
+                className={cn(
+                  "flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+                  hasMultiple ? "gap-3 px-2" : "px-0",
+                )}
+              >
+                {slides.map((slide, idx) => {
+                  const isCurrent = idx === safeGalleryIndex;
+                  return (
+                    <button
+                      key={slide.id}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setGalleryIndex(idx);
+                      }}
+                      className={cn(
+                        "relative flex shrink-0 snap-start items-center justify-center overflow-hidden border transition-shadow",
+                        hasMultiple ? "flex-[0_0_88%]" : "flex-[0_0_100%]",
+                        isClassicStore ? "aspect-square" : "aspect-4/3",
+                        pureWhite
+                          ? "border-slate-200 bg-white p-3 ring-1 ring-slate-100"
+                          : "border-slate-200/80 bg-white",
+                        isCurrent && hasMultiple && "ring-1 ring-amber-500/35",
+                      )}
+                      style={{
+                        borderRadius: isClassicStore ? "var(--theme-radius-lg, 20px)" : "var(--theme-radius-lg, 20px)",
+                      }}
+                    >
+                      {slide.src ? (
+                        <Image
+                          src={slide.src}
+                          alt={String(dataCtx.product?.title ?? product?.title ?? "معاينة المعرض")}
+                          fill
+                          sizes="(max-width: 768px) 88vw, 440px"
+                          unoptimized={shouldUseUnoptimizedImage(slide.src)}
+                          className="object-contain p-3"
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center gap-1.5 text-slate-400">
+                          <ImageIcon className="size-8" aria-hidden="true" />
+                          <span className="font-medium text-slate-600 text-xs">{slide.label}</span>
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
 
-              <span className="absolute bottom-2.5 left-2.5 rounded-full bg-slate-950/75 px-2 py-0.5 font-mono text-[10px] text-white tabular-nums">
-                {safeGalleryIndex + 1}/{slides.length}
-              </span>
-
-              {dotsEnabled && dotPosition === "overlay_bottom" && (
-                <GalleryDotIndicators
-                  count={slides.length}
-                  activeIndex={safeGalleryIndex}
-                  onSelect={setGalleryIndex}
-                  dotStyle={dotStyle}
-                  dotPosition="overlay_bottom"
-                  dotActiveColor={dotActiveColor}
-                  dotInactiveColor={dotInactiveColor}
-                />
+              {hasMultiple && (
+                <span className="pointer-events-none absolute top-2.5 right-4 rounded-full bg-slate-950/75 px-2 py-0.5 font-mono text-[10px] text-white tabular-nums">
+                  {safeGalleryIndex + 1}/{slides.length}
+                </span>
               )}
             </div>
 
-            {dotsEnabled && dotPosition === "below_stage" && (
+            {dotsEnabled && hasMultiple && (
               <GalleryDotIndicators
                 count={slides.length}
                 activeIndex={safeGalleryIndex}
@@ -772,11 +788,11 @@ const MemoSectionView = React.memo(function SectionView({
               />
             )}
 
-            {showThumbnails && slides.length > 1 && (
+            {showThumbnails && hasMultiple && (
               <div className="flex items-center justify-center gap-1.5">
                 {slides.map((slide) => (
                   <button
-                    key={slide.id}
+                    key={`thumb-${slide.id}`}
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();

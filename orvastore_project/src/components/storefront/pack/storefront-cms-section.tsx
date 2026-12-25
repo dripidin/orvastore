@@ -205,16 +205,26 @@ export function StorefrontCmsSection({
             {heading}
           </h2>
           {items.length > 0 && (
-            <div className="grid gap-4 sm:gap-5" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+            <div
+              className={
+                items.length > 1
+                  ? "flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 [scrollbar-width:none] md:grid md:gap-5 md:overflow-visible md:pb-0 [&::-webkit-scrollbar]:hidden"
+                  : "grid gap-4 sm:gap-5"
+              }
+              style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+            >
               {items.map((item) => (
                 <Link
                   key={item.id}
                   href={item.route}
-                  className="group flex flex-col overflow-hidden border p-3.5 transition hover:shadow-md"
+                  className={cn(
+                    "group flex flex-col overflow-hidden border p-3.5 transition hover:shadow-md",
+                    items.length > 1 && "w-[84%] shrink-0 snap-start md:w-auto",
+                  )}
                   style={{
                     backgroundColor: "var(--theme-color-surface, #ffffff)",
                     borderColor: "var(--theme-color-border, #e2e8f0)",
-                    borderRadius: "var(--theme-radius-md, 14px)",
+                    borderRadius: "var(--theme-radius-md, 20px)",
                   }}
                 >
                   <div className="relative mb-3 aspect-square w-full overflow-hidden rounded-xl bg-slate-50">

@@ -3,18 +3,7 @@
 import type { ReactNode } from "react";
 import * as React from "react";
 
-import {
-  ArrowRight,
-  Bot,
-  Cable,
-  Globe,
-  LayoutGrid,
-  MessageSquare,
-  Search,
-  Sparkles,
-  Truck,
-  Webhook,
-} from "lucide-react";
+import { ArrowRight, Bot, Cable, Globe, LayoutGrid, MessageSquare, Search, Truck, Webhook } from "lucide-react";
 
 import { IntegrationBeam } from "@/components/affectui/integration-beam";
 import {
@@ -111,7 +100,7 @@ export function GatewaysMatrixHub({
 
         {/* تقسيم سطح المكتب: شريط تنقل جانبي 260px + مساحة ضبط كاملة غير محصورة */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start">
-          <aside className="hidden lg:block lg:sticky lg:top-20">
+          <aside className="hidden lg:sticky lg:top-20 lg:block">
             <Frame spacing="xs" className="w-full">
               <FramePanel className="space-y-3 bg-card/85 p-3 backdrop-blur-md">
                 <ThemedSpecularButton
@@ -151,7 +140,7 @@ export function GatewaysMatrixHub({
                         <FeatureIconTile icon={gw.icon} tone={gw.tone} size="sm" />
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex items-center justify-between gap-1.5">
-                            <span className="truncate font-semibold text-xs text-foreground">{gw.title}</span>
+                            <span className="truncate font-semibold text-foreground text-xs">{gw.title}</span>
                           </div>
                           <GatewayStatusBadge state={gw.state} label={gw.statusLabel} />
                         </div>
@@ -164,22 +153,24 @@ export function GatewaysMatrixHub({
           </aside>
 
           {/* مساحة العمل الكاملة للبوابة النشطة */}
-          <div className="min-w-0 flex-1 space-y-4">
+          <div className="min-w-0 flex-1 space-y-3 sm:space-y-4">
             <Frame spacing="xs">
-              <FramePanel className="flex flex-col gap-3 bg-card/85 backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex min-w-0 items-start gap-3">
-                  <FeatureIconTile icon={selected.icon} tone={selected.tone} size="default" />
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-semibold text-base tracking-tight text-foreground">{selected.title}</h2>
+              <FramePanel className="flex flex-row items-center justify-between gap-2.5 bg-card/85 px-3 py-2.5 backdrop-blur-md sm:px-4 sm:py-3">
+                <div className="flex min-w-0 items-center gap-2.5 sm:items-start sm:gap-3">
+                  <FeatureIconTile icon={selected.icon} tone={selected.tone} size="sm" />
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      <h2 className="truncate font-semibold text-foreground text-sm tracking-tight sm:text-base">
+                        {selected.title}
+                      </h2>
                       <GatewayStatusBadge state={selected.state} label={selected.statusLabel} />
                       {selected.metaLabel ? (
-                        <ReuiBadge variant="outline" size="xs">
+                        <ReuiBadge variant="outline" size="xs" className="hidden sm:inline-flex">
                           {selected.metaLabel}
                         </ReuiBadge>
                       ) : null}
                     </div>
-                    <p className="text-xs text-muted-foreground leading-relaxed">{selected.subtitle}</p>
+                    <p className="hidden text-muted-foreground text-xs leading-relaxed sm:block">{selected.subtitle}</p>
                   </div>
                 </div>
                 <ThemedSpecularButton
@@ -188,10 +179,10 @@ export function GatewaysMatrixHub({
                   radius={12}
                   tone="default"
                   onClick={() => onOpenGateway(null)}
-                  className="shrink-0 gap-1.5 self-start px-3 py-2 text-xs sm:self-center"
+                  className="shrink-0 gap-1.5 px-2.5 py-1.5 text-xs sm:px-3 sm:py-2"
                 >
                   <LayoutGrid className="size-3.5" />
-                  <span>كل البوابات</span>
+                  <span className="hidden sm:inline">كل البوابات</span>
                 </ThemedSpecularButton>
               </FramePanel>
             </Frame>
@@ -227,22 +218,24 @@ export function GatewaysMatrixHub({
         </div>
       </div>
 
-      {/* مخطط الترابط البصري للبوابات */}
-      <IntegrationBeam
-        className="w-full"
-        label="خريطة ارتباط المتجر بالبوابات النشطة"
-        center={{ name: "المتجر", logo: <LayoutGrid className="size-4" /> }}
-        left={[
-          { name: "واتساب", logo: <MessageSquare className="size-4" /> },
-          { name: "تيليجرام", logo: <MessageSquare className="size-4" /> },
-          { name: "Meta & TikTok", logo: <Globe className="size-4" /> },
-        ]}
-        right={[
-          { name: "الشحن 69", logo: <Truck className="size-4" /> },
-          { name: "الذكاء الاصطناعي", logo: <Bot className="size-4" /> },
-          { name: "Webhooks", logo: <Webhook className="size-4" /> },
-        ]}
-      />
+      {/* مخطط الترابط البصري للبوابات (مخفي على الهاتف لتقليص التمرير) */}
+      <div className="hidden md:block">
+        <IntegrationBeam
+          className="w-full"
+          label="خريطة ارتباط المتجر بالبوابات النشطة"
+          center={{ name: "المتجر", logo: <LayoutGrid className="size-4" /> }}
+          left={[
+            { name: "واتساب", logo: <MessageSquare className="size-4" /> },
+            { name: "تيليجرام", logo: <MessageSquare className="size-4" /> },
+            { name: "Meta & TikTok", logo: <Globe className="size-4" /> },
+          ]}
+          right={[
+            { name: "الشحن 69", logo: <Truck className="size-4" /> },
+            { name: "الذكاء الاصطناعي", logo: <Bot className="size-4" /> },
+            { name: "Webhooks", logo: <Webhook className="size-4" /> },
+          ]}
+        />
+      </div>
 
       {filteredGateways.length === 0 ? (
         <Frame spacing="sm">
