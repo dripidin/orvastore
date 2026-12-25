@@ -210,7 +210,7 @@ export function classifyParcelLocationStage(
   rawStatus: string | null | undefined,
   activity?: Array<{ status?: string; station?: string; driver?: string }>,
 ): ParcelLocationStage {
-  const key = normalizeLookup(rawStatus || "");
+  const key = normalizeLookup(rawStatus ?? "");
   if (
     ["suspendu", "attempt_delivery", "echec_livraison", "client_absent", "client_injoignable", "reporte"].some((k) =>
       key.includes(k),
@@ -255,15 +255,15 @@ export function classifyParcelLocationStage(
   ) {
     return "at_hub_station";
   }
-  if (["vers_wilaya", "vers_hub", "en_transit", "in_transit", "expedie"].some((k) => key.includes(k))) {
-    return "in_transit";
-  }
   if (
     ["prete_a_expedier", "pret_a_expedier", "order_information_received_by_carrier", "pending"].some((k) =>
       key.includes(k),
     )
   ) {
     return "ready";
+  }
+  if (["vers_wilaya", "vers_hub", "en_transit", "in_transit", "expedie"].some((k) => key.includes(k))) {
+    return "in_transit";
   }
 
   const last = activity?.[activity.length - 1];
@@ -273,7 +273,7 @@ export function classifyParcelLocationStage(
 }
 
 export function isSwitchableAtCourier(rawStatus: string | null | undefined): boolean {
-  const key = normalizeLookup(rawStatus || "");
+  const key = normalizeLookup(rawStatus ?? "");
   if (!key) return true;
   if (
     key.includes("return") ||
@@ -296,7 +296,7 @@ export function isSwitchableAtCourier(rawStatus: string | null | undefined): boo
 }
 
 export function classifyCourierFinancialStage(rawStatus: string | null | undefined): CourierFinancialStage {
-  const key = normalizeLookup(rawStatus || "");
+  const key = normalizeLookup(rawStatus ?? "");
   if (key === "livre_non_encaisse") return "uncollected";
   if (key === "encaisse_non_paye" || key === "encaissed") return "collected_unpaid";
   if (key === "paiements_prets") return "ready_to_pay";
@@ -326,7 +326,7 @@ export function getLocationStageLabelAr(stage: ParcelLocationStage): string {
 }
 
 export function mapCourierStatusRich(rawCode: string | null | undefined): RichCourierStatusMapping {
-  const rawStatus = (rawCode || "").trim();
+  const rawStatus = (rawCode ?? "").trim();
   const normalizedStatus = normalizeCourierStatus(rawStatus);
   const locationStage = classifyParcelLocationStage(rawStatus);
   const financialStage = classifyCourierFinancialStage(rawStatus);

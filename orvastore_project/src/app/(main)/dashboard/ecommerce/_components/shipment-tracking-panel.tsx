@@ -5,6 +5,7 @@ import * as React from "react";
 import {
   Building2,
   CheckCircle2,
+  ChevronDown,
   Loader2,
   MapPin,
   MessageSquarePlus,
@@ -16,6 +17,7 @@ import {
   User,
 } from "lucide-react";
 
+import { AnimatedDisclosure } from "@/components/orders/animated-stage-container";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,7 +28,7 @@ import { orvaFetch } from "@/lib/orva-api";
 import { workspaceOrdersApi } from "@/lib/workspace/workspace-api";
 import { useWorkspaceAudience } from "@/lib/workspace/workspace-audience";
 
-interface Activity {
+export interface TrackingActivityItem {
   date?: string;
   time?: string;
   status?: string;
@@ -40,7 +42,7 @@ interface Activity {
   postponed_to?: string;
 }
 
-interface TrackingResult {
+export interface TrackingPanelResult {
   success: boolean;
   courierId?: string;
   status?: string;
@@ -60,7 +62,7 @@ interface TrackingResult {
   };
   remarks?: CourierRemarkItem[];
   reasons?: string[];
-  activity?: Activity[];
+  activity?: TrackingActivityItem[];
   error?: string;
 }
 
@@ -68,21 +70,35 @@ export function ShipmentTrackingPanel({
   trackingCode,
   courierId,
   onSwitchOrder,
+  externalData,
+  externalLoading,
+  onExternalRefresh,
 }: {
   trackingCode: string;
   courierId?: string | null;
   onSwitchOrder?: () => void;
+  externalData?: TrackingPanelResult | null;
+  externalLoading?: boolean;
+  onExternalRefresh?: () => Promise<void> | void;
 }) {
   const ordersApi = workspaceOrdersApi(useWorkspaceAudience());
   const [open, setOpen] = React.useState(false);
-  const [loading, setLoading] = React.useState(false);
-  const [data, setData] = React.useState<TrackingResult | null>(null);
+  const [internalLoading, setInternalLoading] = React.useState(false);
+  const [internalData, setInternalData] = React.useState<TrackingPanelResult | null>(null);
   const [remarkDraft, setRemarkDraft] = React.useState("");
   const [sendingRemark, setSendingRemark] = React.useState(false);
   const [actionBusy, setActionBusy] = React.useState<string | null>(null);
 
+  const isControlledExternally = externalData !== undefined;
+  const data = isControlledExternally ? externalData : internalData;
+  const loading = Boolean(externalLoading) || internalLoading;
+
   const load = React.useCallback(async () => {
-    setLoading(true);
+    if (onExternalRefresh) {
+      await onExternalRefresh();
+      return;
+    }
+    setInternalLoading(true);
     try {
       const qs = new URLSearchParams({
         action: "track",
@@ -93,18 +109,18 @@ export function ShipmentTrackingPanel({
         cache: "no-store",
         credentials: "same-origin",
       });
-      setData((await res.json().catch(() => null)) ?? { success: false, error: "استجابة غير صالحة" });
+      setInternalData((await res.json().catch(() => null)) ?? { success: false, error: "استجابة غير صالحة" });
     } catch {
-      setData({ success: false, error: "تعذر الاتصال بخدمة التتبع" });
+      setInternalData({ success: false, error: "تعذر الاتصال بخدمة التتبع" });
     } finally {
-      setLoading(false);
+      setInternalLoading(false);
     }
-  }, [trackingCode, courierId, ordersApi]);
+  }, [trackingCode, courierId, ordersApi, onExternalRefresh]);
 
   const toggle = () => {
     const next = !open;
     setOpen(next);
-    if (next && !data) void load();
+    if (next && !data && !loading) void load();
   };
 
   const handleSendRemark = async (e: React.FormEvent) => {
@@ -119,19 +135,19 @@ export function ShipmentTrackingPanel({
         body: JSON.stringify({
           action: "add_remark",
           tracking: trackingCode,
-          courierId: courierId || data?.courierId || "redex",
+          courierId: (courierId?.trim() ? courierId : undefined) ?? data?.courierId ?? "redex",
           content,
         }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) {
-        throw new Error(json?.error || "تعذر إرسال الملاحظة لشركة التوصيل");
+        throw new Error((json?.error as string | undefined) ?? "تعذر إرسال الملاحظة لشركة التوصيل");
       }
       setRemarkDraft("");
       toast.add({ title: "تم إرسال التحديث (MAJ) لشركة التوصيل", type: "success" });
       await load();
-    } catch (err: any) {
-      toast.add({ title: "خطأ", description: err?.message, type: "error" });
+    } catch (err: unknown) {
+      toast.add({ title: "خطأ", description: err instanceof Error ? err.message : undefined, type: "error" });
     } finally {
       setSendingRemark(false);
     }
@@ -143,7 +159,7 @@ export function ShipmentTrackingPanel({
       const payload: Record<string, unknown> = {
         action,
         tracking: trackingCode,
-        courierId: courierId || data?.courierId || "redex",
+        courierId: (courierId?.trim() ? courierId : undefined) ?? data?.courierId ?? "redex",
       };
       if (action === "validate_order") payload.askCollection = 0;
 
@@ -154,12 +170,12 @@ export function ShipmentTrackingPanel({
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) {
-        throw new Error(json?.error || "تعذر تنفيذ الإجراء لدى شركة التوصيل");
+        throw new Error((json?.error as string | undefined) ?? "تعذر تنفيذ الإجراء لدى شركة التوصيل");
       }
-      toast.add({ title: json.message || "تم تنفيذ الإجراء بنجاح", type: "success" });
+      toast.add({ title: (json.message as string | undefined) ?? "تم تنفيذ الإجراء بنجاح", type: "success" });
       await load();
-    } catch (err: any) {
-      toast.add({ title: "فشل الإجراء", description: err?.message, type: "error" });
+    } catch (err: unknown) {
+      toast.add({ title: "فشل الإجراء", description: err instanceof Error ? err.message : undefined, type: "error" });
     } finally {
       setActionBusy(null);
     }
@@ -169,28 +185,39 @@ export function ShipmentTrackingPanel({
   const remarks = data?.remarks ?? [];
 
   return (
-    <div className="rounded-lg border border-purple-500/30 p-2.5" dir="rtl">
+    <div className="rounded-xl border border-border/80 bg-muted/20 p-2.5" dir="rtl">
       <div className="flex items-center justify-between gap-2">
-        <Button type="button" size="xs" variant="outline" className="h-6 gap-1 text-[11px]" onClick={toggle}>
-          <Truck className="size-3" />
-          <span>تتبع الشحنة الحي والملاحظات</span>
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          aria-expanded={open}
+          className="h-7 gap-1.5 text-[11px] transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
+          onClick={toggle}
+        >
+          <Truck className="size-3 text-primary" />
+          <span>إجراءات الشحنة وملاحظات التوصيل (MAJ)</span>
+          <ChevronDown
+            className={`size-3 text-muted-foreground transition-transform duration-200 ease-out ${open ? "rotate-180" : ""}`}
+          />
         </Button>
-        {open && (
+        {open ? (
           <Button
             type="button"
             size="icon-xs"
             variant="ghost"
-            className="h-6 w-6"
+            className="size-6 transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
             onClick={() => void load()}
             disabled={loading}
+            aria-label="تحديث سجل الشحنة"
           >
             <RefreshCw className={`size-3 ${loading ? "animate-spin" : ""}`} />
           </Button>
-        )}
+        ) : null}
       </div>
 
-      {open && (
-        <div className="mt-2.5 space-y-3 text-xs">
+      <AnimatedDisclosure open={open}>
+        <div className="mt-2.5 space-y-3 pt-0.5 text-xs">
           {loading && !data && (
             <div className="flex items-center gap-1 text-muted-foreground">
               <Loader2 className="size-3 animate-spin" /> جارٍ جلب حالة الشحنة وسجل التواصل…
@@ -202,7 +229,7 @@ export function ShipmentTrackingPanel({
               {/* Status + Location Stage Banner */}
               <div className="rounded-lg bg-muted/40 p-2 space-y-1.5 border">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="font-bold text-purple-700 dark:text-purple-300">{data.statusAr || data.status}</span>
+                  <span className="font-bold text-purple-700 dark:text-purple-300">{data.statusAr ?? data.status}</span>
                   {data.locationStage && (
                     <Badge variant="outline" className="text-[10px]">
                       📍 {getLocationStageLabelAr(data.locationStage)}
@@ -217,15 +244,17 @@ export function ShipmentTrackingPanel({
               </div>
 
               {/* Driver & Desk Cards */}
-              {(data.driverName || data.driverPhone || data.deskInfo?.deskAddress || data.deskInfo?.deskPhone) && (
+              {Boolean(
+                data.driverName ?? data.driverPhone ?? data.deskInfo?.deskAddress ?? data.deskInfo?.deskPhone,
+              ) && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {(data.driverName || data.driverPhone) && (
+                  {Boolean(data.driverName ?? data.driverPhone) && (
                     <div className="rounded-lg border bg-emerald-500/5 border-emerald-500/20 p-2 space-y-1">
                       <div className="font-semibold text-[11px] flex items-center gap-1">
                         <User className="size-3 text-emerald-600" />
                         رجل التوصيل
                       </div>
-                      <div className="font-medium">{data.driverName || "غير محدد بعد"}</div>
+                      <div className="font-medium">{data.driverName ?? "غير محدد بعد"}</div>
                       {data.driverPhone && (
                         <a
                           href={`tel:${data.driverPhone}`}
@@ -239,7 +268,7 @@ export function ShipmentTrackingPanel({
                     </div>
                   )}
 
-                  {(data.deskInfo?.deskAddress || data.deskInfo?.deskPhone) && (
+                  {data.deskInfo && Boolean(data.deskInfo.deskAddress ?? data.deskInfo.deskPhone) && (
                     <div className="rounded-lg border bg-blue-500/5 border-blue-500/20 p-2 space-y-1">
                       <div className="font-semibold text-[11px] flex items-center gap-1">
                         <Building2 className="size-3 text-blue-600" />
@@ -414,7 +443,7 @@ export function ShipmentTrackingPanel({
             </>
           )}
         </div>
-      )}
+      </AnimatedDisclosure>
     </div>
   );
 }

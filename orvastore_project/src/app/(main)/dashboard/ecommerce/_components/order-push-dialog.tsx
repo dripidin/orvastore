@@ -19,6 +19,7 @@ import {
   User,
 } from "lucide-react";
 
+import { AnimatedDisclosure } from "@/components/orders/animated-stage-container";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -65,18 +66,40 @@ interface OrderPushDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onOrderPushed?: (updatedOrder: OrderRow, trackingCode: string, courierName: string) => void;
+  /** Smoothly closes the push modal right after dispatch so the underlying page can run its live tracker transition. */
+  closeOnPushSuccess?: boolean;
 }
 
-export function OrderPushDialog({ order, open, onOpenChange, onOrderPushed }: OrderPushDialogProps) {
+export function OrderPushDialog({
+  order,
+  open,
+  onOpenChange,
+  onOrderPushed,
+  closeOnPushSuccess = false,
+}: OrderPushDialogProps) {
   if (!order) return null;
-  return <OrderPushDialogForm order={order} open={open} onOpenChange={onOpenChange} onOrderPushed={onOrderPushed} />;
+  return (
+    <OrderPushDialogForm
+      order={order}
+      open={open}
+      onOpenChange={onOpenChange}
+      onOrderPushed={onOrderPushed}
+      closeOnPushSuccess={closeOnPushSuccess}
+    />
+  );
 }
 
 interface ActiveOrderPushDialogProps extends Omit<OrderPushDialogProps, "order"> {
   order: OrderRow;
 }
 
-function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: ActiveOrderPushDialogProps) {
+function OrderPushDialogForm({
+  order,
+  open,
+  onOpenChange,
+  onOrderPushed,
+  closeOnPushSuccess = false,
+}: ActiveOrderPushDialogProps) {
   const audience = useWorkspaceAudience();
   const [template] = React.useState<CourierPreTemplateSettings>(() => loadCourierPreTemplate());
   const [configuredCouriers, setConfiguredCouriers] = React.useState<ConfiguredCourierItem[]>([]);
@@ -102,7 +125,7 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
     order.in_redex && order.redex_tracking_code
       ? {
           trackingCode: order.redex_tracking_code,
-          courierName: order.courierName || "شركة التوصيل المعتمدة",
+          courierName: order.courierName?.trim() ? order.courierName : "شركة التوصيل المعتمدة",
           labelUrl: workspaceOrdersActionUrl(
             audience,
             "label_pdf",
@@ -116,13 +139,13 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
     setDeliveryType(
       order.deliveryType?.includes("مكتب") || order.deliveryType?.includes("Desk")
         ? "desk"
-        : template.defaultDeliveryType || "home",
+        : (template.defaultDeliveryType ?? "home"),
     );
     setPushedResult(
       order.in_redex && order.redex_tracking_code
         ? {
             trackingCode: order.redex_tracking_code,
-            courierName: order.courierName || "شركة التوصيل المعتمدة",
+            courierName: order.courierName?.trim() ? order.courierName : "شركة التوصيل المعتمدة",
             labelUrl: workspaceOrdersActionUrl(
               audience,
               "label_pdf",
@@ -132,7 +155,7 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
         : null,
     );
   }, [
-    order.id,
+    audience,
     order.in_redex,
     order.redex_tracking_code,
     order.deliveryType,
@@ -151,15 +174,15 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
       .then((data: { success?: boolean; couriers?: ConfiguredCourierItem[]; error?: string }) => {
         if (cancelled) return;
         if (!data?.success || !Array.isArray(data.couriers)) {
-          throw new Error(data?.error || "تعذر جلب شركات التوصيل المهيأة.");
+          throw new Error(data?.error ?? "تعذر جلب شركات التوصيل المهيأة.");
         }
         const ready = data.couriers.filter(
-          (c) => c.isActive && !c.isExternalExcelOnly && (c.hasApiToken || c.hasApiKey || c.hasApiSecret),
+          (c) => c.isActive && !c.isExternalExcelOnly && Boolean(c.hasApiToken || c.hasApiKey || c.hasApiSecret),
         );
         setConfiguredCouriers(ready);
         if (ready.length > 0) {
           const preferred =
-            ready.find((c) => c.id === template.defaultCourierId) || ready.find((c) => c.isDefault) || ready[0];
+            ready.find((c) => c.id === template.defaultCourierId) ?? ready.find((c) => c.isDefault) ?? ready[0];
           setSelectedCourierId(preferred.id);
         }
       })
@@ -281,7 +304,7 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
       } else if (sendToStation) {
         toast.add({
           title: "تم إنشاء الطرد (جاهز للإرسال)",
-          description: `رقم التتبع ${result.trackingCode} — تعذر التحويل التلقائي للمحطة: ${result.stationError || "حاول لاحقاً"}`,
+          description: `رقم التتبع ${result.trackingCode} — تعذر التحويل التلقائي للمحطة: ${result.stationError ?? "حاول لاحقاً"}`,
           type: "error",
         });
       } else {
@@ -294,6 +317,12 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
 
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("orva:orders-updated"));
+      }
+
+      if (closeOnPushSuccess) {
+        window.setTimeout(() => {
+          onOpenChange(false);
+        }, 260);
       }
     } catch (err) {
       toast.add({
@@ -382,63 +411,65 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
         </div>
 
         {/* 2. Dispatched Parcel Result */}
-        {pushedResult && (
-          <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs space-y-2.5">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <div>
-                  <span className="font-bold text-emerald-700 dark:text-emerald-300 block">
-                    تم تسجيل الطرد لدى شركة التوصيل
+        <AnimatedDisclosure open={Boolean(pushedResult)}>
+          {pushedResult ? (
+            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs space-y-2.5">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <div>
+                    <span className="font-bold text-emerald-700 dark:text-emerald-300 block">
+                      تم تسجيل الطرد لدى شركة التوصيل
+                    </span>
+                    <span className="text-muted-foreground text-[11px]">
+                      الناقل: <strong className="text-foreground">{pushedResult.courierName}</strong>
+                    </span>
+                  </div>
+                </div>
+                <Badge
+                  variant="secondary"
+                  className="bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px]"
+                >
+                  {order.status === "redex_station" || order.carrier_status === "vers_station"
+                    ? "في المحطة"
+                    : "جاهز للإرسال"}
+                </Badge>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 rounded border bg-background/80 px-2.5 py-1.5 font-mono text-xs">
+                <span className="text-muted-foreground text-[11px] font-sans">رقم التتبع:</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="font-bold text-primary truncate" dir="ltr">
+                    {pushedResult.trackingCode}
                   </span>
-                  <span className="text-muted-foreground text-[11px]">
-                    الناقل: <strong className="text-foreground">{pushedResult.courierName}</strong>
-                  </span>
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    onClick={() => handleCopy(pushedResult.trackingCode, "رقم التتبع")}
+                    title="نسخ رقم التتبع"
+                  >
+                    <Copy className="size-3" />
+                  </Button>
                 </div>
               </div>
-              <Badge
-                variant="secondary"
-                className="bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px]"
-              >
-                {order.status === "redex_station" || order.carrier_status === "vers_station"
-                  ? "في المحطة"
-                  : "جاهز للإرسال"}
-              </Badge>
-            </div>
 
-            <div className="flex items-center justify-between gap-2 rounded border bg-background/80 px-2.5 py-1.5 font-mono text-xs">
-              <span className="text-muted-foreground text-[11px] font-sans">رقم التتبع:</span>
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="font-bold text-primary truncate" dir="ltr">
-                  {pushedResult.trackingCode}
-                </span>
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  onClick={() => handleCopy(pushedResult.trackingCode, "رقم التتبع")}
-                  title="نسخ رقم التتبع"
-                >
-                  <Copy className="size-3" />
-                </Button>
-              </div>
+              {pushedResult.labelUrl ? (
+                <div className="flex justify-end">
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => window.open(pushedResult.labelUrl, "_blank")}
+                    className="gap-1.5 text-xs h-7"
+                  >
+                    <Printer className="size-3" />
+                    <span>طباعة البوردورو (Label)</span>
+                    <ExternalLink className="size-2.5 opacity-60" />
+                  </Button>
+                </div>
+              ) : null}
             </div>
-
-            {pushedResult.labelUrl && (
-              <div className="flex justify-end">
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={() => window.open(pushedResult.labelUrl, "_blank")}
-                  className="gap-1.5 text-xs h-7"
-                >
-                  <Printer className="size-3" />
-                  <span>طباعة البوردورو (Label)</span>
-                  <ExternalLink className="size-2.5 opacity-60" />
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
+          ) : null}
+        </AnimatedDisclosure>
 
         {/* 3. Configured Active Couriers Only */}
         <div className="space-y-3">
@@ -486,7 +517,7 @@ function OrderPushDialogForm({ order, open, onOpenChange, onOrderPushed }: Activ
                     key={c.id}
                     type="button"
                     onClick={() => setSelectedCourierId(c.id)}
-                    className={`flex min-w-0 items-center justify-between gap-2 rounded-lg border p-2.5 text-right transition-all text-xs cursor-pointer ${
+                    className={`flex min-w-0 items-center justify-between gap-2 rounded-lg border p-2.5 text-right text-xs cursor-pointer transition-[border-color,background-color,box-shadow,scale] duration-150 ease-out enabled:active:scale-[0.98] ${
                       active
                         ? "border-primary bg-primary/5 ring-1 ring-primary shadow-2xs"
                         : "border-border hover:border-muted-foreground/40 bg-card"

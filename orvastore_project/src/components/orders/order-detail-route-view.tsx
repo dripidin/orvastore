@@ -8,10 +8,8 @@ import { format, parseISO } from "date-fns";
 import {
   ArrowRight,
   Calendar,
-  Check,
   CheckCircle2,
   Compass,
-  Copy,
   History,
   Loader2,
   MapPin,
@@ -20,13 +18,14 @@ import {
   Phone,
   RefreshCw,
   RotateCcw,
+  Send,
   ShieldAlert,
   Truck,
   User,
   Warehouse,
   XCircle,
 } from "lucide-react";
-import { MotionConfig, motion } from "motion/react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 
 import { OrderPushDialog } from "@/app/(main)/dashboard/ecommerce/_components/order-push-dialog";
 import { OrderSwitchDialog } from "@/app/(main)/dashboard/ecommerce/_components/order-switch-dialog";
@@ -38,10 +37,16 @@ import {
   getAvailableTransitions,
   STATUS_LABELS_AR,
 } from "@/app/(main)/dashboard/ecommerce/_components/recent-orders-table/status-transitions";
-import { ShipmentTrackingPanel } from "@/app/(main)/dashboard/ecommerce/_components/shipment-tracking-panel";
 import { AlgeriaMap } from "@/app/(main)/dashboard/logistics/_components/algeria-map";
 import { confirmAction } from "@/components/confirm-action-host";
 import { OrderWhatsAppButton } from "@/components/conversion/order-whatsapp-button";
+import {
+  ACTION_EASE_OUT,
+  AnimatedCopyIcon,
+  AnimatedStageContainer,
+  TAB_INDICATOR_SPRING,
+} from "@/components/orders/animated-stage-container";
+import { OrderLiveParcelTracker } from "@/components/orders/order-live-parcel-tracker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -54,7 +59,11 @@ import {
   WILAYA_POINTS_MAP,
 } from "@/data/geoalgeria/geo-helper";
 import { formatAttributionSourceLabel } from "@/lib/analytics/campaign-profitability";
-import { navigateWithOrderTransition, readOrderDetailSnapshot } from "@/lib/navigation/order-detail-navigation";
+import {
+  navigateWithOrderTransition,
+  readOrderDetailSnapshot,
+  seedOrderDetailSnapshot,
+} from "@/lib/navigation/order-detail-navigation";
 import { extractEditableOrderItems, shortenLongToken } from "@/lib/order-items";
 import { mapOrvaOrderToOrderRow } from "@/lib/orders/order-row-mapper";
 import { formatDzd, normalizeOrvaOrder, orvaRequestJson } from "@/lib/orva-api";
@@ -135,6 +144,12 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
   const { orders, isLoading, refresh } = useOrvaOrders();
   const [snapshotOrder, setSnapshotOrder] = React.useState<OrderRow | null>(() => readOrderDetailSnapshot(orderId));
   const [convertedOrderFallback, setConvertedOrderFallback] = React.useState<OrderRow | null>(null);
+  const [optimisticOrderPatch, setOptimisticOrderPatch] = React.useState<OrderRow | null>(null);
+  const [justPushedMeta, setJustPushedMeta] = React.useState<{
+    orderId: string;
+    trackingCode: string;
+    pushedAtIso: string;
+  } | null>(null);
   const [statusBusy, setStatusBusy] = React.useState(false);
   const [pushDialogOpen, setPushDialogOpen] = React.useState(false);
   const [switchDialogOpen, setSwitchDialogOpen] = React.useState(false);
@@ -144,6 +159,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
   React.useEffect(() => {
     const snap = readOrderDetailSnapshot(orderId);
     if (snap) setSnapshotOrder(snap);
+    setOptimisticOrderPatch(null);
   }, [orderId]);
 
   const allMappedOrders = React.useMemo(() => orders.map((item) => mapOrvaOrderToOrderRow(item)), [orders]);
@@ -176,7 +192,22 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
     };
   }, [isLoading, liveMatchedOrder, orderId, workspace]);
 
-  const order = liveMatchedOrder ?? convertedOrderFallback ?? snapshotOrder;
+  const baseOrder = liveMatchedOrder ?? convertedOrderFallback ?? snapshotOrder;
+  const order = React.useMemo(() => {
+    if (!baseOrder) return optimisticOrderPatch;
+    if (!optimisticOrderPatch || optimisticOrderPatch.id !== baseOrder.id) return baseOrder;
+    // Merge optimistic push / status fields over baseOrder until liveMatchedOrder catches up
+    return {
+      ...baseOrder,
+      ...optimisticOrderPatch,
+      redex_tracking_code: baseOrder.redex_tracking_code || optimisticOrderPatch.redex_tracking_code,
+      in_redex: Boolean(baseOrder.in_redex || optimisticOrderPatch.in_redex),
+      courierId: baseOrder.courierId || optimisticOrderPatch.courierId,
+      courierName: baseOrder.courierName || optimisticOrderPatch.courierName,
+      carrier_status: baseOrder.carrier_status || optimisticOrderPatch.carrier_status,
+      carrier_status_ar: baseOrder.carrier_status_ar || optimisticOrderPatch.carrier_status_ar,
+    };
+  }, [baseOrder, optimisticOrderPatch]);
 
   // Smart scroll section observer
   React.useEffect(() => {
@@ -254,6 +285,11 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
       setStatusBusy(true);
       try {
         await getWorkspaceOrdersRepository(workspace).updateOrderStatus(order.id, nextStatus);
+        React.startTransition(() => {
+          const patched: OrderRow = { ...order, status: nextStatus };
+          setOptimisticOrderPatch(patched);
+          seedOrderDetailSnapshot(patched);
+        });
         toast.add({
           title: "تم تحديث الحالة",
           description: `الحالة الجديدة: ${STATUS_LABELS_AR[nextStatus] ?? nextStatus}.`,
@@ -364,13 +400,20 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                   key={sec.id}
                   type="button"
                   onClick={() => scrollToSection(sec.id)}
-                  className={`rounded-full px-2.5 py-1 text-xs transition-colors ${
+                  className={`relative rounded-full px-2.5 py-1 text-xs transition-colors duration-150 ${
                     isActive
-                      ? "bg-primary font-medium text-primary-foreground shadow-xs"
+                      ? "font-medium text-primary-foreground"
                       : "text-muted-foreground hover:bg-muted hover:text-foreground"
                   }`}
                 >
-                  {sec.label}
+                  {isActive ? (
+                    <motion.span
+                      layoutId="order-detail-active-section-pill"
+                      transition={TAB_INDICATOR_SPRING}
+                      className="absolute inset-0 rounded-full bg-primary shadow-xs"
+                    />
+                  ) : null}
+                  <span className="relative z-10">{sec.label}</span>
                 </button>
               );
             })}
@@ -393,9 +436,20 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                     <CardTitle className="text-xl sm:text-2xl font-bold tracking-tight">
                       طلبية {order.customer || "عميل"}
                     </CardTitle>
-                    <Badge variant="outline" className={statusMeta.className}>
-                      {statusMeta.label}
-                    </Badge>
+                    <AnimatePresence initial={false} mode="popLayout">
+                      <motion.span
+                        key={statusMeta.label}
+                        initial={{ opacity: 0, scale: 0.96, y: 3 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={{ opacity: 0, scale: 0.97, y: -3, transition: { duration: 0.12 } }}
+                        transition={{ duration: 0.22, ease: ACTION_EASE_OUT }}
+                        className="inline-flex"
+                      >
+                        <Badge variant="outline" className={statusMeta.className}>
+                          {statusMeta.label}
+                        </Badge>
+                      </motion.span>
+                    </AnimatePresence>
                     {order.isSwitched ? (
                       <Badge
                         variant="outline"
@@ -409,15 +463,11 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                     <button
                       type="button"
                       onClick={() => copyValue("orderId", order.id)}
-                      className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-0.5 font-mono text-foreground hover:bg-muted"
+                      className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-0.5 font-mono text-foreground transition-[background-color,scale] duration-150 ease-out hover:bg-muted enabled:active:scale-[0.96]"
                       dir="ltr"
                     >
                       <span>{order.id}</span>
-                      {copiedKey === "orderId" ? (
-                        <Check className="size-3 text-emerald-600" />
-                      ) : (
-                        <Copy className="size-3" />
-                      )}
+                      <AnimatedCopyIcon copied={copiedKey === "orderId"} className="size-3" />
                     </button>
                     <span className="inline-flex items-center gap-1">
                       <Calendar className="size-3.5" />
@@ -605,15 +655,11 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                     <button
                       type="button"
                       onClick={() => copyValue("tracking", trackingCode)}
-                      className="inline-flex items-center gap-1 font-mono text-foreground hover:text-primary"
+                      className="inline-flex items-center gap-1 font-mono text-foreground transition-[color,scale] duration-150 ease-out hover:text-primary enabled:active:scale-[0.96]"
                       dir="ltr"
                     >
                       <span>{trackingCode}</span>
-                      {copiedKey === "tracking" ? (
-                        <Check className="size-3 text-emerald-600" />
-                      ) : (
-                        <Copy className="size-3" />
-                      )}
+                      <AnimatedCopyIcon copied={copiedKey === "tracking"} className="size-3" />
                     </button>
                   </div>
                 ) : null}
@@ -641,31 +687,64 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
           transition={{ duration: 0.58, delay: 0.24, ease: EASE_OUT_CINEMATIC }}
           className="scroll-mt-20 grid grid-cols-1 gap-4 lg:grid-cols-12"
         >
-          <Card className="lg:col-span-6">
+          <Card className="lg:col-span-6 overflow-hidden">
             <CardHeader>
-              <div className="flex items-center gap-2">
-                <Truck className="size-4 text-primary" />
-                <CardTitle className="text-base">التتبع المباشر ومحطات الطرد</CardTitle>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Truck className="size-4 text-primary" />
+                  <CardTitle className="text-base">التتبع المباشر ومحطات الطرد</CardTitle>
+                </div>
+                {trackingCode ? (
+                  <Badge
+                    variant="outline"
+                    className="border-emerald-500/30 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300"
+                  >
+                    تتبع حي مفعل
+                  </Badge>
+                ) : null}
               </div>
             </CardHeader>
             <CardContent>
-              {trackingCode ? (
-                <ShipmentTrackingPanel
-                  trackingCode={trackingCode}
-                  courierId={order.courierId}
-                  onSwitchOrder={() => setSwitchDialogOpen(true)}
-                />
-              ) : (
-                <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed py-10 text-center text-muted-foreground text-xs">
-                  <Truck className="size-6 opacity-45" />
-                  <span>لم يتم دفع هذه الطلبية إلى شركة التوصيل بعد.</span>
-                  {!isTerminal ? (
-                    <Button type="button" size="sm" variant="outline" onClick={() => setPushDialogOpen(true)}>
-                      إرسال إلى التوصيل الآن
-                    </Button>
-                  ) : null}
-                </div>
-              )}
+              <AnimatedStageContainer stageKey={trackingCode ? `tracked:${trackingCode}` : "unpushed"}>
+                {trackingCode ? (
+                  <OrderLiveParcelTracker
+                    order={order}
+                    trackingCode={trackingCode}
+                    distanceKm={distanceKm}
+                    workspace={workspace}
+                    justPushed={justPushedMeta?.orderId === order.id && justPushedMeta.trackingCode === trackingCode}
+                    pushedAtIso={justPushedMeta?.orderId === order.id ? justPushedMeta.pushedAtIso : null}
+                    onSwitchOrder={() => setSwitchDialogOpen(true)}
+                  />
+                ) : (
+                  <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed bg-muted/20 px-4 py-10 text-center text-muted-foreground text-xs">
+                    <div className="flex size-11 items-center justify-center rounded-2xl border bg-background shadow-2xs">
+                      <Truck className="size-5 text-muted-foreground/75" />
+                    </div>
+                    <div className="space-y-1">
+                      <p className="font-medium text-foreground text-sm">
+                        لم يتم دفع هذه الطلبية إلى شركة التوصيل بعد.
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        بمجرد الإرسال، ستتحول البطاقة مباشرة إلى خريطة التتبع الحية ومحطات الطرد من مركز{" "}
+                        {BISKRA_ORIGIN_HUB.name_ar} إلى {order.wilaya || "وجهة العميل"}.
+                      </p>
+                    </div>
+                    {!isTerminal ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setPushDialogOpen(true)}
+                        className="mt-0.5 gap-1.5 transition-[background-color,border-color,scale] duration-150 ease-out hover:border-emerald-500/50 hover:bg-emerald-500/10 hover:text-emerald-700 enabled:active:scale-[0.96] dark:hover:text-emerald-300"
+                      >
+                        <Send className="size-3.5" />
+                        <span>إرسال إلى التوصيل الآن</span>
+                      </Button>
+                    ) : null}
+                  </div>
+                )}
+              </AnimatedStageContainer>
             </CardContent>
           </Card>
 
@@ -708,12 +787,9 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                       variant="ghost"
                       onClick={() => copyValue("phone", order.phone)}
                       aria-label="نسخ رقم الهاتف"
+                      className="transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
                     >
-                      {copiedKey === "phone" ? (
-                        <Check className="size-3 text-emerald-600" />
-                      ) : (
-                        <Copy className="size-3" />
-                      )}
+                      <AnimatedCopyIcon copied={copiedKey === "phone"} className="size-3" />
                     </Button>
                   ) : null}
                 </div>
@@ -829,7 +905,24 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
           order={order}
           open={pushDialogOpen}
           onOpenChange={setPushDialogOpen}
-          onOrderPushed={() => {
+          closeOnPushSuccess
+          onOrderPushed={(updatedOrder, newTrackingCode) => {
+            const pushedAtIso = new Date().toISOString();
+            React.startTransition(() => {
+              setOptimisticOrderPatch(updatedOrder);
+              setJustPushedMeta({
+                orderId: updatedOrder.id,
+                trackingCode: newTrackingCode,
+                pushedAtIso,
+              });
+              setActiveSection("section-tracking-customer");
+              seedOrderDetailSnapshot(updatedOrder);
+            });
+            window.setTimeout(() => {
+              document
+                .getElementById("section-tracking-customer")
+                ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }, 280);
             window.dispatchEvent(new CustomEvent("orva:orders-updated"));
             void refresh();
           }}
