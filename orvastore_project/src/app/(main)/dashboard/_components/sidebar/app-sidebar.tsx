@@ -25,6 +25,7 @@ import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 import { NavMain } from "./nav-main";
 import { NavUser } from "./nav-user";
+import { OrvaAgentContextButton } from "./orva-agent-sidebar-button";
 
 interface CachedBranding {
   brandName: string;
@@ -148,7 +149,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           <NavMain items={sidebarItems} />
         </Suspense>
       </SidebarContent>
-      <SidebarFooter>
+      <SidebarFooter className="border-t border-sidebar-border/60">
+        <OrvaAgentContextButton />
         <NavUser />
       </SidebarFooter>
     </Sidebar>

@@ -56,6 +56,10 @@ async function run() {
 
   console.log("\n── 2. Orva Agent AI Side Menu & Durable Session Persistence ──");
   const dashLayoutSrc = fs.readFileSync(path.join(root, "src/app/(main)/dashboard/layout.tsx"), "utf8");
+  const appSidebarSrc = fs.readFileSync(
+    path.join(root, "src/app/(main)/dashboard/_components/sidebar/app-sidebar.tsx"),
+    "utf8",
+  );
   const navMainSrc = fs.readFileSync(
     path.join(root, "src/app/(main)/dashboard/_components/sidebar/nav-main.tsx"),
     "utf8",
@@ -65,8 +69,10 @@ async function run() {
     "Dashboard layout mounts OrvaAgentProvider and removes FloatingAIChat floating pill",
   );
   check(
-    navMainSrc.includes("OrvaAgentContextButton"),
-    "Sidebar NavMain mounts OrvaAgentContextButton inside the side menu",
+    appSidebarSrc.includes("OrvaAgentContextButton") &&
+      appSidebarSrc.includes("SidebarFooter") &&
+      !navMainSrc.includes("OrvaAgentContextButton"),
+    "AppSidebar docks OrvaAgentContextButton cleanly in SidebarFooter without crowding Quick Create",
   );
 
   const memStorage = new Map<string, string>();

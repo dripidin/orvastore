@@ -45,7 +45,6 @@ import type {
 } from "@/navigation/sidebar/sidebar-items";
 
 import { QuickOrderDialog } from "../quick-order-dialog";
-import { OrvaAgentContextButton } from "./orva-agent-sidebar-button";
 
 interface NavMainProps {
   readonly items: readonly NavGroup[];
@@ -186,7 +185,7 @@ export function NavMain({ items }: NavMainProps) {
                   render={
                     <SidebarMenuButton
                       tooltip="إنشاء سريع"
-                      className="min-w-8 bg-primary text-primary-foreground duration-200 ease-linear hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground"
+                      className="h-9 min-w-8 rounded-lg bg-primary px-2.5 text-primary-foreground duration-200 ease-linear hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground"
                     />
                   }
                 >
@@ -229,7 +228,6 @@ export function NavMain({ items }: NavMainProps) {
                 <span className="sr-only">طلبات الزبائن ({unread} جديدة)</span>
               </Button>
             </SidebarMenuItem>
-            <OrvaAgentContextButton />
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>
