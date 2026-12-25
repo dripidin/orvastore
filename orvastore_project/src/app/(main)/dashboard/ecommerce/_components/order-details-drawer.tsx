@@ -2,8 +2,11 @@
 
 import * as React from "react";
 
+import { useRouter } from "next/navigation";
+
 import { format, parseISO } from "date-fns";
 import {
+  ArrowUpLeft,
   Calendar,
   Check,
   CheckCircle2,
@@ -33,6 +36,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import { formatAttributionSourceLabel } from "@/lib/analytics/campaign-profitability";
+import { getOrderDetailHref, navigateWithOrderTransition } from "@/lib/navigation/order-detail-navigation";
 import {
   extractEditableOrderItems,
   type OrderLineItem,
@@ -41,6 +45,7 @@ import {
 } from "@/lib/order-items";
 import { formatDzd, orvaFetch } from "@/lib/orva-api";
 import type { Product } from "@/lib/repository/product-types";
+import { useWorkspaceAudience } from "@/lib/workspace/workspace-audience";
 
 import { type OrderRow, resolveOperationalOrderBucket } from "./recent-orders-table/schema";
 import { getAvailableTransitions } from "./recent-orders-table/status-transitions";
@@ -161,6 +166,8 @@ export function OrderDetailsDrawer({
   onCustomerNameUpdated,
   onOrderItemsUpdated,
 }: OrderDetailsDrawerProps) {
+  const router = useRouter();
+  const audience = useWorkspaceAudience();
   const [copied, setCopied] = React.useState<"id" | "tracking" | "fbclid" | null>(null);
   const [showHistory, setShowHistory] = React.useState(false);
   const [discountInput, setDiscountInput] = React.useState<string | null>(null);
@@ -183,7 +190,10 @@ export function OrderDetailsDrawer({
     setIsEditingItems(false);
     setAddProductQty(1);
     setCustomerNameDraft(order?.customer && order.customer !== "—" ? order.customer : "");
-  }, [open, order?.id, order?.customer]);
+    if (open && order?.id) {
+      router.prefetch(getOrderDetailHref(order.id, audience));
+    }
+  }, [open, order?.id, order?.customer, router, audience]);
 
   React.useEffect(() => {
     if (!open || catalogLoaded) return;
@@ -1091,6 +1101,20 @@ export function OrderDetailsDrawer({
 
           <div className="flex flex-wrap items-center gap-1.5">
             <OrderWhatsAppButton orderId={order.id} mode="admin" />
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="gap-1.5 border border-primary/25 bg-primary/10 text-primary hover:bg-primary/15"
+              onClick={() => {
+                const href = getOrderDetailHref(order.id, audience);
+                onOpenChange(false);
+                navigateWithOrderTransition(router, href, order);
+              }}
+            >
+              <span>المزيد من تفاصيل الطلبية</span>
+              <ArrowUpLeft className="size-3.5" />
+            </Button>
             {!isTerminal && onOpenSwitchDialog && (
               <Button
                 size="sm"

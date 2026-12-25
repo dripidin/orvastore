@@ -20,6 +20,7 @@ import {
 } from "./ecommerce-overview-context";
 import { Inventory } from "./inventory";
 import { KpiStrip } from "./kpi-strip";
+import { NewOrdersSpiralCard } from "./new-orders-spiral-card";
 import { TopProducts } from "./top-products";
 import { TrafficSources } from "./traffic-sources";
 
@@ -177,8 +178,11 @@ function EcommerceOverviewContent() {
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         <KpiStrip />
-        <div className="min-w-0 xl:col-span-12">
+        <div className="min-w-0 xl:col-span-7">
           <TrafficSources />
+        </div>
+        <div className="min-w-0 xl:col-span-5">
+          <NewOrdersSpiralCard />
         </div>
         <div className="min-w-0 xl:col-span-6">
           <TopProducts />

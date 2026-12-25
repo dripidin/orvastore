@@ -318,3 +318,45 @@ html {
   transform: translateY(0.5rem) !important;
   opacity: 0 !important;
 }
+
+/* Stretched, zero-flash View Transition for seamless entry into hidden Order Detail + Map pages */
+@keyframes orva-order-page-out {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0px);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.985) translateY(-6px);
+    filter: blur(3px);
+  }
+}
+
+@keyframes orva-order-page-in {
+  from {
+    opacity: 0;
+    transform: scale(0.975) translateY(14px);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0px);
+  }
+}
+
+html[data-order-transition="true"]::view-transition-old(root) {
+  animation: orva-order-page-out 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html[data-order-transition="true"]::view-transition-new(root) {
+  animation: orva-order-page-in 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-order-transition="true"]::view-transition-old(root),
+  html[data-order-transition="true"]::view-transition-new(root) {
+    animation-duration: 1ms !important;
+  }
+}
