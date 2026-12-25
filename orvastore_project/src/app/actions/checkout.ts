@@ -20,7 +20,6 @@ import {
 import { resolveServerMetaParams } from "@/lib/integrations/meta/param-builder";
 import { dispatchOrderWebhooksAndSync, notifyLowStockIfNeeded } from "@/lib/integrations/outbound-webhooks";
 import {
-  type FallbackOrderRecord,
   generateOrderNumber,
   getStoredFallbackOrders,
   saveFallbackOrder,
@@ -40,8 +39,6 @@ import {
 } from "@/lib/types/checkout";
 
 import crypto from "node:crypto";
-
-export type { FallbackOrderRecord };
 
 // ── Non-Blocking Telegram Alert ─────────────────────────────────────────────
 

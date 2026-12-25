@@ -10,7 +10,6 @@ import {
   deleteVercelTokenInternal,
   getAdminSettingsInternal,
   getMediaSettingsInternal,
-  type RedexSettingsRecord,
   saveMediaSettingsInternal,
   saveSettingsInternal,
   testCourierConnectionInternal,
@@ -18,8 +17,6 @@ import {
   testTelegramNotificationInternal,
 } from "@/lib/settings/server";
 import { type MediaSettingsRecord, sanitizeSettingsForClient } from "@/lib/settings/settings-store";
-
-export type { AdminSettingsPayload, AdminSettingsRecord, RedexSettingsRecord };
 
 export async function saveSettingsAction(
   payload: AdminSettingsPayload,
