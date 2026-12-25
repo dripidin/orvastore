@@ -1,6 +1,7 @@
 "use server";
 
 import { evaluateWilayaRiskForCheckout } from "@/lib/analytics/wilaya-risk-guardrails";
+import { readAttributionFromCookie } from "@/lib/analytics/attribution-tracker";
 import { markAbandonedConverted } from "@/lib/conversion/abandoned-orders";
 import { signReceiptEmailToken } from "@/lib/conversion/receipt-email-token";
 import { signUpsellToken } from "@/lib/conversion/upsell-engine";
@@ -947,13 +948,47 @@ async function executeCodOrderSubmission(
       const deliveryLabel = validated.deliveryType === "DOMICILE" ? "توصيل للمنزل" : "توصيل للمكتب (Stop Desk)";
       const wilayaFull = `${validated.wilayaCode} - ${validated.wilayaName} — ${validated.communeName}`;
 
+      let cookieFallbackAttr: ReturnType<typeof readAttributionFromCookie> = null;
+      try {
+        const { headers } = await import("next/headers");
+        const reqHdrs = await headers();
+        cookieFallbackAttr = readAttributionFromCookie(reqHdrs.get("cookie") ?? undefined);
+      } catch {
+        // Outside HTTP request scope (e.g. unit tests)
+      }
+
+      const resolvedFbCampaignId =
+        validated.fbCampaignId?.trim() || cookieFallbackAttr?.fbCampaignId?.trim() || null;
+      const resolvedFbAdsetId = validated.fbAdsetId?.trim() || cookieFallbackAttr?.fbAdsetId?.trim() || null;
+      const resolvedFbAdId = validated.fbAdId?.trim() || cookieFallbackAttr?.fbAdId?.trim() || null;
+      const resolvedUtmCampaign =
+        validated.utmCampaign?.trim() || cookieFallbackAttr?.utmCampaign?.trim() || null;
+      const resolvedUtmSource = validated.utmSource?.trim() || cookieFallbackAttr?.utmSource?.trim() || null;
+      const resolvedUtmMedium = validated.utmMedium?.trim() || cookieFallbackAttr?.utmMedium?.trim() || null;
+      const resolvedUtmContent = validated.utmContent?.trim() || cookieFallbackAttr?.utmContent?.trim() || null;
+      const resolvedUtmTerm = validated.utmTerm?.trim() || cookieFallbackAttr?.utmTerm?.trim() || null;
+      const resolvedAdName =
+        validated.adName?.trim() || cookieFallbackAttr?.adName?.trim() || resolvedUtmContent || null;
+      const resolvedSessionId = validated.sessionId?.trim() || cookieFallbackAttr?.sessionId?.trim() || null;
+      const resolvedLandingUrl =
+        validated.landingUrl?.trim() ||
+        cookieFallbackAttr?.landingUrl?.trim() ||
+        telemetry.eventSourceUrl ||
+        null;
+      const resolvedAttributionSource =
+        (validated.attributionSource?.trim() && validated.attributionSource.trim() !== "direct"
+          ? validated.attributionSource.trim()
+          : cookieFallbackAttr?.attributionSource?.trim()) ||
+        validated.attributionSource?.trim() ||
+        "direct";
+
       const attributionPayload = {
-        fb_campaign_id: validated.fbCampaignId?.trim() || null,
-        fb_adset_id: validated.fbAdsetId?.trim() || null,
-        fb_ad_id: validated.fbAdId?.trim() || null,
-        fbclid: telemetry.fbclid ?? null,
-        utm_campaign: validated.utmCampaign?.trim() || null,
-        attribution_source: validated.attributionSource?.trim() || "direct",
+        fb_campaign_id: resolvedFbCampaignId,
+        fb_adset_id: resolvedFbAdsetId,
+        fb_ad_id: resolvedFbAdId,
+        fbclid: telemetry.fbclid ?? cookieFallbackAttr?.fbclid ?? null,
+        utm_campaign: resolvedUtmCampaign,
+        attribution_source: resolvedAttributionSource,
         redex_tracking_id: null as string | null,
       };
 
@@ -1042,6 +1077,17 @@ async function executeCodOrderSubmission(
               : {}),
             attribution: {
               ...attributionPayload,
+              ad_id: resolvedFbAdId,
+              adset_id: resolvedFbAdsetId,
+              campaign_id: resolvedFbCampaignId,
+              ...(resolvedAdName ? { ad_name: resolvedAdName } : {}),
+              ...(resolvedUtmSource ? { utm_source: resolvedUtmSource } : {}),
+              ...(resolvedUtmMedium ? { utm_medium: resolvedUtmMedium } : {}),
+              ...(resolvedUtmContent ? { utm_content: resolvedUtmContent } : {}),
+              ...(resolvedUtmTerm ? { utm_term: resolvedUtmTerm } : {}),
+              ...(resolvedSessionId ? { session_id: resolvedSessionId } : {}),
+              ...(resolvedLandingUrl ? { landing_url: resolvedLandingUrl } : {}),
+              snapshot_locked_at: new Date().toISOString(),
               ...(telemetry.fbc ? { fbc: telemetry.fbc } : {}),
               ...(telemetry.fbp ? { fbp: telemetry.fbp } : {}),
               ...(resolvedTtclid ? { ttclid: resolvedTtclid } : {}),

@@ -9,7 +9,6 @@ export const orderFilters = [
   "Returned",
   "Cancelled",
   "Switched Only",
-  "Converted",
   "Risk",
 ] as const;
 
@@ -78,9 +77,9 @@ export type OrderBucketInput = {
  * Guarantees that Delivered and Pushed to Redex orders never bleed into Shipped.
  */
 export function resolveOperationalOrderBucket(order: OrderBucketInput): PrimaryOrderBucket {
-  const s = (order.status || "").trim().toLowerCase();
-  const cs = (order.carrier_status || "").trim().toLowerCase();
-  const hasRedex = Boolean(order.in_redex || order.redex_tracking_code || order.redex_tracking_id);
+  const s = (order.status ?? "").trim().toLowerCase();
+  const cs = (order.carrier_status ?? "").trim().toLowerCase();
+  const hasRedex = Boolean(order.in_redex) || Boolean(order.redex_tracking_code) || Boolean(order.redex_tracking_id);
 
   if (s === "cancelled" || s === "canceled" || s === "deleted" || cs === "annule") {
     return "Cancelled";
@@ -130,7 +129,7 @@ export function matchesOrderFilter(
     | "riskDecision"
     | "wilayaWarning"
   >,
-  filter: OrderFilter | "Redex Station",
+  filter: OrderFilter | "Redex Station" | "Converted",
 ): boolean {
   if (filter === "Converted") {
     return Boolean(order.conversionArchived);
@@ -139,8 +138,8 @@ export function matchesOrderFilter(
 
   if (!filter || filter === "All") return true;
 
-  const s = (order.status || "").trim().toLowerCase();
-  const cs = (order.carrier_status || "").trim().toLowerCase();
+  const s = (order.status ?? "").trim().toLowerCase();
+  const cs = (order.carrier_status ?? "").trim().toLowerCase();
 
   if (filter === "Redex Station") {
     const bucket = resolveOperationalOrderBucket(order);

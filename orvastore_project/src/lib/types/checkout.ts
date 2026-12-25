@@ -34,10 +34,17 @@ export interface CodOrderSubmission {
   fbCampaignId?: string;
   fbAdsetId?: string;
   fbAdId?: string;
+  adName?: string;
   fbclid?: string;
   fbc?: string;
   utmCampaign?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmContent?: string;
+  utmTerm?: string;
   attributionSource?: string;
+  sessionId?: string;
+  landingUrl?: string;
   fbp?: string;
   visitorId?: string;
   ttclid?: string;
@@ -291,6 +298,7 @@ export const codOrderSubmissionSchema = z
     fbCampaignId: z.string().trim().max(255).optional(),
     fbAdsetId: z.string().trim().max(255).optional(),
     fbAdId: z.string().trim().max(255).optional(),
+    adName: z.string().trim().max(255).optional(),
     fbclid: z.string().trim().max(2048).optional(),
     fbc: z
       .string()
@@ -301,7 +309,13 @@ export const codOrderSubmissionSchema = z
       })
       .optional(),
     utmCampaign: z.string().trim().max(255).optional(),
+    utmSource: z.string().trim().max(255).optional(),
+    utmMedium: z.string().trim().max(255).optional(),
+    utmContent: z.string().trim().max(255).optional(),
+    utmTerm: z.string().trim().max(255).optional(),
     attributionSource: z.string().trim().max(100).optional(),
+    sessionId: z.string().trim().max(100).optional(),
+    landingUrl: z.string().trim().max(512).optional(),
     fbp: z
       .string()
       .trim()

@@ -144,6 +144,9 @@ export const MYSQL_TABLE_META: Record<string, TableMeta> = {
   }),
   public_site_settings: meta([], false),
   abandoned_orders: meta(["id"], false, { dates: ["created_at", "updated_at"] }),
+  visits: meta(["id"], true, { dates: ["created_at"] }),
+  ad_spend_daily: meta(["id"], true, { dates: ["created_at", "updated_at"] }),
+  ads: meta(["ad_id"], false, { dates: ["updated_at"] }),
 };
 
 export const ALLOWED_TABLES = new Set(Object.keys(MYSQL_TABLE_META));

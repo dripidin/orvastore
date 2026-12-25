@@ -6,15 +6,36 @@
  */
 
 export const ATTRIBUTION_STORAGE_KEY = "orva_attribution_v1";
+export const ATTRIBUTION_COOKIE_NAME = "_orva_attr";
+export const SESSION_ID_COOKIE_NAME = "_orva_sid";
+export const SESSION_STORAGE_KEY = "orva_visit_session_v1";
 export const ATTRIBUTION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+export const ATTRIBUTION_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 days
 
 export const META_ADS_URL_PARAMS_TEMPLATE =
-  "utm_source=facebook&utm_medium=paid&utm_campaign={{campaign.name}}&fb_campaign_id={{campaign.id}}&fb_adset_id={{adset.id}}&fb_ad_id={{ad.id}}";
+  "utm_source=facebook&utm_medium=cpc&utm_campaign={{campaign.name}}&utm_content={{ad.name}}&ad_id={{ad.id}}&adset_id={{adset.id}}&campaign_id={{campaign.id}}&fb_campaign_id={{campaign.id}}&fb_adset_id={{adset.id}}&fb_ad_id={{ad.id}}";
+
+export interface AttributionTouchSnapshot {
+  fbCampaignId?: string;
+  fbAdsetId?: string;
+  fbAdId?: string;
+  adName?: string;
+  fbclid?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmContent?: string;
+  utmTerm?: string;
+  attributionSource: string;
+  landingUrl?: string;
+  capturedAt: string;
+}
 
 export interface OrderAttribution {
   fbCampaignId?: string;
   fbAdsetId?: string;
   fbAdId?: string;
+  adName?: string;
   fbclid?: string;
   fbc?: string;
   fbp?: string;
@@ -23,9 +44,16 @@ export interface OrderAttribution {
   utmCampaign?: string;
   utmSource?: string;
   utmMedium?: string;
+  utmContent?: string;
+  utmTerm?: string;
   attributionSource: string;
+  sessionId?: string;
+  visitorId?: string;
+  referrer?: string;
+  device?: "mobile" | "tablet" | "desktop";
   landingPath?: string;
   landingUrl?: string;
+  firstTouch?: AttributionTouchSnapshot;
   capturedAt: string;
   expiresAt: number;
 }
@@ -90,6 +118,111 @@ export function getOrCreateVisitorId(options?: {
     document.cookie = cookieHeader;
   }
   return generated;
+}
+
+const SESSION_TTL_SECONDS = 30 * 60; // 30-minute rolling visit session
+
+/** Reads or creates a 30-minute rolling anonymous visit `session_id` (`_orva_sid`). */
+export function getOrCreateSessionId(options?: {
+  cookieString?: string;
+  protocol?: string;
+  writeCookie?: (cookieHeader: string) => void;
+}): string | undefined {
+  const source = options?.cookieString ?? (typeof document !== "undefined" ? document.cookie : "");
+  const match = source ? source.match(/(?:^|;\s*)_orva_sid=([^;]+)/) : null;
+  if (match && VISITOR_ID_REGEX.test(match[1].trim())) {
+    return match[1].trim();
+  }
+  if (typeof window !== "undefined" && window.sessionStorage) {
+    try {
+      const existing = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
+      if (existing && VISITOR_ID_REGEX.test(existing)) return existing;
+    } catch {
+      // Ignore sessionStorage errors
+    }
+  }
+
+  let generated = "";
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    generated = `s_${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`;
+  } else {
+    generated = `s_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 16)}`;
+  }
+  if (!VISITOR_ID_REGEX.test(generated)) return undefined;
+
+  if (typeof window !== "undefined" && window.sessionStorage) {
+    try {
+      window.sessionStorage.setItem(SESSION_STORAGE_KEY, generated);
+    } catch {
+      // Ignore sessionStorage errors
+    }
+  }
+  const protocol =
+    options?.protocol ?? (typeof window !== "undefined" ? window.location?.protocol : undefined) ?? "http:";
+  const secureFlag = protocol === "https:" ? "; Secure" : "";
+  const cookieHeader = `${SESSION_ID_COOKIE_NAME}=${generated}; Path=/; Max-Age=${SESSION_TTL_SECONDS}; SameSite=Lax${secureFlag}`;
+  if (options?.writeCookie) {
+    options.writeCookie(cookieHeader);
+  } else if (typeof document !== "undefined") {
+    document.cookie = cookieHeader;
+  }
+  return generated;
+}
+
+/** Classifies user-agent into mobile / tablet / desktop without external deps. */
+export function detectDeviceCategory(userAgent?: string): "mobile" | "tablet" | "desktop" {
+  const ua = (userAgent ?? (typeof navigator !== "undefined" ? navigator.userAgent : "")).toLowerCase();
+  if (!ua) return "desktop";
+  if (/ipad|tablet|playbook|silk|(android(?!.*mobile))/i.test(ua)) return "tablet";
+  if (/mobi|iphone|ipod|android|blackberry|opera mini|iemobile/i.test(ua)) return "mobile";
+  return "desktop";
+}
+
+function writeAttributionCookie(attr: OrderAttribution): void {
+  if (typeof document === "undefined") return;
+  try {
+    // Compact cookie payload (<1.5KB) so browser 4KB cookie limit is never exceeded even with long fbclid
+    const compact: OrderAttribution = {
+      fbCampaignId: attr.fbCampaignId,
+      fbAdsetId: attr.fbAdsetId,
+      fbAdId: attr.fbAdId,
+      adName: attr.adName,
+      fbclid: attr.fbclid ? attr.fbclid.slice(0, 400) : undefined,
+      utmCampaign: attr.utmCampaign,
+      utmSource: attr.utmSource,
+      utmMedium: attr.utmMedium,
+      utmContent: attr.utmContent,
+      utmTerm: attr.utmTerm,
+      attributionSource: attr.attributionSource,
+      sessionId: attr.sessionId,
+      visitorId: attr.visitorId,
+      landingPath: attr.landingPath,
+      landingUrl: attr.landingUrl,
+      capturedAt: attr.capturedAt,
+      expiresAt: attr.expiresAt,
+    };
+    const protocol = typeof window !== "undefined" ? window.location?.protocol : "http:";
+    const secureFlag = protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${ATTRIBUTION_COOKIE_NAME}=${encodeURIComponent(JSON.stringify(compact))}; Path=/; Max-Age=${ATTRIBUTION_COOKIE_MAX_AGE_SECONDS}; SameSite=Lax${secureFlag}`;
+  } catch {
+    // Ignore cookie serialization errors
+  }
+}
+
+/** Reads the 30-day `_orva_attr` first-party cookie (usable in both browser and server Route Handlers / Actions). */
+export function readAttributionFromCookie(cookieString?: string, nowMs = Date.now()): OrderAttribution | null {
+  const source = cookieString ?? (typeof document !== "undefined" ? document.cookie : "");
+  if (!source) return null;
+  const match = source.match(/(?:^|;\s*)_orva_attr=([^;]+)/);
+  if (!match) return null;
+  try {
+    const parsed = JSON.parse(decodeURIComponent(match[1])) as OrderAttribution;
+    if (!parsed || typeof parsed !== "object") return null;
+    if (parsed.expiresAt && nowMs > parsed.expiresAt) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
 }
 
 /** Validates a raw Meta `fbclid` query parameter value. */
@@ -315,6 +448,9 @@ export function parseAttributionFromUrl(
   const utmCampaign = readCleanParam(params, "utm_campaign");
   const utmSource = readCleanParam(params, "utm_source");
   const utmMedium = readCleanParam(params, "utm_medium");
+  const utmContent = readCleanParam(params, "utm_content");
+  const utmTerm = readCleanParam(params, "utm_term");
+  const adName = readCleanParam(params, "ad_name") ?? utmContent;
   const explicitSource = readCleanParam(params, "attribution_source");
 
   const hasExplicitSignals = [
@@ -326,6 +462,8 @@ export function parseAttributionFromUrl(
     gclid,
     utmCampaign,
     utmSource,
+    utmContent,
+    utmTerm,
     explicitSource,
   ].some(Boolean);
 
@@ -334,7 +472,7 @@ export function parseAttributionFromUrl(
     utmSource,
     utmMedium,
     fbclid,
-    fbCampaignId,
+    fbCampaignId: fbCampaignId ?? fbAdId ?? fbAdsetId,
     ttclid,
     gclid,
     referrer: options?.referrer,
@@ -344,10 +482,14 @@ export function parseAttributionFromUrl(
     return null;
   }
 
+  const cleanLandingUrl = buildCleanLandingUrl(options?.landingUrl);
+  const capturedAt = new Date(nowMs).toISOString();
+
   return {
     fbCampaignId,
     fbAdsetId,
     fbAdId,
+    adName,
     fbclid,
     fbc,
     fbp,
@@ -356,10 +498,28 @@ export function parseAttributionFromUrl(
     utmCampaign,
     utmSource,
     utmMedium,
+    utmContent,
+    utmTerm,
     attributionSource: inferredSource,
+    referrer: options?.referrer ? options.referrer.slice(0, 512) : undefined,
     landingPath: options?.landingPath,
-    landingUrl: buildCleanLandingUrl(options?.landingUrl),
-    capturedAt: new Date(nowMs).toISOString(),
+    landingUrl: cleanLandingUrl,
+    firstTouch: {
+      fbCampaignId,
+      fbAdsetId,
+      fbAdId,
+      adName,
+      fbclid,
+      utmSource,
+      utmMedium,
+      utmCampaign,
+      utmContent,
+      utmTerm,
+      attributionSource: inferredSource,
+      landingUrl: cleanLandingUrl,
+      capturedAt,
+    },
+    capturedAt,
     expiresAt: nowMs + ATTRIBUTION_TTL_MS,
   };
 }
@@ -368,17 +528,20 @@ export function getStoredAttribution(nowMs = Date.now()): OrderAttribution | nul
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(ATTRIBUTION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as OrderAttribution;
-    if (!parsed || typeof parsed !== "object") return null;
-    if (parsed.expiresAt && nowMs > parsed.expiresAt) {
-      window.localStorage.removeItem(ATTRIBUTION_STORAGE_KEY);
-      return null;
+    if (raw) {
+      const parsed = JSON.parse(raw) as OrderAttribution;
+      if (parsed && typeof parsed === "object") {
+        if (parsed.expiresAt && nowMs > parsed.expiresAt) {
+          window.localStorage.removeItem(ATTRIBUTION_STORAGE_KEY);
+        } else {
+          return parsed;
+        }
+      }
     }
-    return parsed;
   } catch {
-    return null;
+    // Fall back to 30-day first-party cookie
   }
+  return readAttributionFromCookie(undefined, nowMs);
 }
 
 export function captureAttributionFromUrl(
@@ -428,6 +591,9 @@ export function captureAttributionFromUrl(
           fbclid: nextFbclid,
           fbp: nextFbp,
           fbc: nextFbc,
+          sessionId: existing.sessionId ?? getOrCreateSessionId({ cookieString }),
+          visitorId: existing.visitorId ?? getOrCreateVisitorId({ cookieString }),
+          device: existing.device ?? detectDeviceCategory(),
           landingUrl: nextLandingUrl,
         };
         try {
@@ -435,6 +601,7 @@ export function captureAttributionFromUrl(
         } catch {
           // Ignore storage quota errors
         }
+        writeAttributionCookie(refreshed);
         return refreshed;
       }
       return existing;
@@ -445,6 +612,10 @@ export function captureAttributionFromUrl(
       fbclid: currentCookieFbclid,
       fbp: currentFbp,
       fbc: currentFbc,
+      sessionId: getOrCreateSessionId({ cookieString }),
+      visitorId: getOrCreateVisitorId({ cookieString }),
+      device: detectDeviceCategory(),
+      referrer: typeof document !== "undefined" && document.referrer ? document.referrer.slice(0, 512) : undefined,
       landingPath: cleanLandingPath,
       landingUrl: currentLandingUrl,
       capturedAt: new Date().toISOString(),
@@ -455,6 +626,7 @@ export function captureAttributionFromUrl(
     } catch {
       // Ignore storage quota errors
     }
+    writeAttributionCookie(direct);
     return direct;
   }
 
@@ -485,10 +657,20 @@ export function captureAttributionFromUrl(
     mergedFbc = existing?.fbc;
   }
 
+  const sessionId = getOrCreateSessionId({ cookieString });
+  const visitorId = getOrCreateVisitorId({ cookieString });
+  const device = detectDeviceCategory();
+
+  const preservedFirstTouch: AttributionTouchSnapshot | undefined =
+    existing?.firstTouch && existing.firstTouch.attributionSource !== "direct"
+      ? existing.firstTouch
+      : parsed.firstTouch;
+
   const merged: OrderAttribution = {
     fbCampaignId: parsed.fbCampaignId ?? (sameSource ? existing?.fbCampaignId : undefined),
     fbAdsetId: parsed.fbAdsetId ?? (sameSource ? existing?.fbAdsetId : undefined),
     fbAdId: parsed.fbAdId ?? (sameSource ? existing?.fbAdId : undefined),
+    adName: parsed.adName ?? (sameSource ? existing?.adName : undefined),
     fbclid: mergedFbclid,
     fbc: mergedFbc,
     fbp: reReadFbp ?? parsed.fbp ?? existing?.fbp,
@@ -497,9 +679,16 @@ export function captureAttributionFromUrl(
     utmCampaign: parsed.utmCampaign ?? (sameSource ? existing?.utmCampaign : undefined),
     utmSource: parsed.utmSource ?? (sameSource ? existing?.utmSource : undefined),
     utmMedium: parsed.utmMedium ?? (sameSource ? existing?.utmMedium : undefined),
+    utmContent: parsed.utmContent ?? (sameSource ? existing?.utmContent : undefined),
+    utmTerm: parsed.utmTerm ?? (sameSource ? existing?.utmTerm : undefined),
     attributionSource: parsed.attributionSource || (existing?.attributionSource ?? "direct"),
+    sessionId: sessionId ?? existing?.sessionId,
+    visitorId: visitorId ?? existing?.visitorId,
+    referrer: parsed.referrer ?? existing?.referrer,
+    device,
     landingPath: parsed.landingPath ?? existing?.landingPath,
     landingUrl: parsed.landingUrl ?? existing?.landingUrl ?? currentLandingUrl,
+    firstTouch: preservedFirstTouch,
     capturedAt: parsed.capturedAt,
     expiresAt: parsed.expiresAt,
   };
@@ -509,6 +698,7 @@ export function captureAttributionFromUrl(
   } catch {
     // Ignore storage quota errors
   }
+  writeAttributionCookie(merged);
 
   return merged;
 }

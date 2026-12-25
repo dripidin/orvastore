@@ -24,8 +24,15 @@ export interface OrvaOrder {
   fbCampaignId?: string | null;
   fbAdsetId?: string | null;
   fbAdId?: string | null;
+  adName?: string | null;
   fbclid?: string | null;
   utmCampaign?: string | null;
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmContent?: string | null;
+  utmTerm?: string | null;
+  sessionId?: string | null;
+  landingUrl?: string | null;
   attributionSource?: string | null;
   carrierStatus?: string | null;
   carrierStatusAr?: string | null;
@@ -273,11 +280,34 @@ export function normalizeOrvaOrder(value: unknown): OrvaOrder | null {
       readOptionalString(attrMeta, "fb_campaign_id", "fbCampaignId"),
     fbAdsetId:
       readOptionalString(raw, "fb_adset_id", "fbAdsetId") || readOptionalString(attrMeta, "fb_adset_id", "fbAdsetId"),
-    fbAdId: readOptionalString(raw, "fb_ad_id", "fbAdId") || readOptionalString(attrMeta, "fb_ad_id", "fbAdId"),
+    fbAdId:
+      readOptionalString(raw, "fb_ad_id", "fbAdId", "ad_id") ||
+      readOptionalString(attrMeta, "fb_ad_id", "fbAdId", "ad_id"),
+    adName:
+      readOptionalString(raw, "ad_name", "adName") ||
+      readOptionalString(attrMeta, "ad_name", "adName", "utm_content", "utmContent"),
     fbclid: readOptionalString(raw, "fbclid") || readOptionalString(attrMeta, "fbclid"),
     utmCampaign:
       readOptionalString(raw, "utm_campaign", "utmCampaign") ||
       readOptionalString(attrMeta, "utm_campaign", "utmCampaign"),
+    utmSource:
+      readOptionalString(raw, "utm_source", "utmSource") ||
+      readOptionalString(attrMeta, "utm_source", "utmSource"),
+    utmMedium:
+      readOptionalString(raw, "utm_medium", "utmMedium") ||
+      readOptionalString(attrMeta, "utm_medium", "utmMedium"),
+    utmContent:
+      readOptionalString(raw, "utm_content", "utmContent") ||
+      readOptionalString(attrMeta, "utm_content", "utmContent"),
+    utmTerm:
+      readOptionalString(raw, "utm_term", "utmTerm") ||
+      readOptionalString(attrMeta, "utm_term", "utmTerm"),
+    sessionId:
+      readOptionalString(raw, "session_id", "sessionId") ||
+      readOptionalString(attrMeta, "session_id", "sessionId"),
+    landingUrl:
+      readOptionalString(raw, "landing_url", "landingUrl", "event_source_url") ||
+      readOptionalString(attrMeta, "landing_url", "landingUrl"),
     attributionSource:
       readOptionalString(raw, "attribution_source", "attributionSource") ||
       readOptionalString(attrMeta, "attribution_source", "attributionSource") ||

@@ -45,6 +45,7 @@ import type {
 } from "@/navigation/sidebar/sidebar-items";
 
 import { QuickOrderDialog } from "../quick-order-dialog";
+import { OrvaAgentContextButton } from "./orva-agent-sidebar-button";
 
 interface NavMainProps {
   readonly items: readonly NavGroup[];
@@ -228,6 +229,7 @@ export function NavMain({ items }: NavMainProps) {
                 <span className="sr-only">طلبات الزبائن ({unread} جديدة)</span>
               </Button>
             </SidebarMenuItem>
+            <OrvaAgentContextButton />
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>

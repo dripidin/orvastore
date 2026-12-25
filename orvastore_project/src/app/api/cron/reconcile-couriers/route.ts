@@ -7,6 +7,7 @@ import { mapCourierStatusRich } from "@/lib/delivery/courier-status-mapper";
 import { parseWilayaCode69 } from "@/lib/geo/algeria-69";
 import { getReturnFeesByWilayaMap } from "@/lib/geo/coverage";
 import { claimAndFlushMetaCapiOutbox, type MetaOutboxFlushResult } from "@/lib/integrations/meta/capi-service";
+import { syncMetaAdSpendDaily, type SyncMetaAdSpendResult } from "@/lib/integrations/meta/ad-spend-sync";
 import type { ParsedCourierRow } from "@/lib/reconciliation/excel-parser";
 import {
   applyAuthoritativeCourierAutoHeal,
@@ -187,6 +188,13 @@ async function handleCronReconciliation() {
     metaCapiFlush = { error: safePublicErrorMessage(capiErr, "Meta CAPI outbox flush failed") };
   }
 
+  let metaAdSpendSync: SyncMetaAdSpendResult | { skipped: true } = { skipped: true };
+  try {
+    metaAdSpendSync = await syncMetaAdSpendDaily({ days: 7 });
+  } catch {
+    console.warn("[Cron /api/cron/reconcile-couriers] hourly Meta ad_spend_daily sync skipped");
+  }
+
   try {
     await runPendingTelegramReminder();
   } catch {
@@ -205,6 +213,7 @@ async function handleCronReconciliation() {
     accounting: healed.summary.accounting,
     highRiskWilayas: wilayaGuardrails.highRiskWilayas,
     metaCapiFlush,
+    metaAdSpendSync,
     result: healed.summary,
   });
 }

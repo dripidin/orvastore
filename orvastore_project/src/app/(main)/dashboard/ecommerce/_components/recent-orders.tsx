@@ -376,9 +376,7 @@ export function RecentOrders() {
         }
       }
 
-      if (activeFilter === "Converted") {
-        if (!order.conversionArchived) return false;
-      } else if (order.conversionArchived) {
+      if (order.conversionArchived) {
         return false;
       }
 
@@ -419,7 +417,6 @@ export function RecentOrders() {
       Returned: orders.filter((o) => matchesOrderFilter(o, "Returned")).length,
       Cancelled: orders.filter((o) => matchesOrderFilter(o, "Cancelled")).length,
       "Switched Only": orders.filter((o) => !o.conversionArchived && matchesOrderFilter(o, "Switched Only")).length,
-      Converted: orders.filter((o) => matchesOrderFilter(o, "Converted")).length,
       Risk: orders.filter((o) => matchesOrderFilter(o, "Risk")).length,
     };
   }, [orders]);
@@ -1188,7 +1185,9 @@ export function RecentOrders() {
                                   ? "ملغاة (Cancelled)"
                                   : filter === "Risk"
                                     ? "المخاطر (Risk)"
-                                    : "المحوّلة فقط"}
+                                    : filter === "Switched Only"
+                                      ? "المحوّلة فقط"
+                                      : filter}
                 </span>
                 <span
                   className={`text-[10px] tabular-nums px-1.5 py-0.5 rounded-full ${
