@@ -120,6 +120,7 @@ export function NewOrdersSpiralCard() {
       return {
         id: order.id,
         src,
+        href,
         alt: `${title} — ${order.customer || order.id}`,
         label: `طلبية ${order.id} — ${order.customer || "عميل"} (${order.wilaya || "—"})`,
         fallbackText: title,
@@ -145,7 +146,11 @@ export function NewOrdersSpiralCard() {
 
         <CardDescription className="pt-1">
           {activePreview ? (
-            <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 px-2.5 py-1.5 text-xs">
+            <button
+              type="button"
+              onClick={() => navigateWithOrderTransition(router, activePreview.href, activePreview.order)}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border bg-muted/40 px-2.5 py-1.5 text-right text-xs transition-[background-color,border-color,scale] duration-150 ease-out hover:border-primary/40 hover:bg-muted/70 active:scale-[0.99]"
+            >
               <div className="flex min-w-0 items-center gap-2">
                 <span className="truncate font-semibold text-foreground">{activePreview.order.customer || "عميل"}</span>
                 <span className="hidden truncate text-muted-foreground sm:inline" dir="ltr">
@@ -162,7 +167,7 @@ export function NewOrdersSpiralCard() {
                   {activePreview.statusLabel}
                 </Badge>
               </div>
-            </div>
+            </button>
           ) : (
             <span className="text-muted-foreground text-xs">مرّر المؤشر أو اسحب لعرض تفاصيل آخر الطلبيات</span>
           )}

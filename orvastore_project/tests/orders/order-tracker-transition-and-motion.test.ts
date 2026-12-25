@@ -271,6 +271,21 @@ function run() {
     "Order contact CRUD validators normalize Algerian phones (+213/05/06/07) and sanitize customer names",
   );
 
+  console.log("\n── 6. InfiniteSpiral Card Click Navigation & Deferred Pointer Capture ──");
+  const spiralSrc = fs.readFileSync(path.join(root, "src/components/reactbits/infinite-spiral.tsx"), "utf8");
+  const newOrdersSpiralSrc = fs.readFileSync(
+    path.join(root, "src/app/(main)/dashboard/ecommerce/_components/new-orders-spiral-card.tsx"),
+    "utf8",
+  );
+  const onPointerDownBlock = spiralSrc.split("onPointerDown=")[1]?.split("onPointerMove=")[0] ?? "";
+  check(
+    spiralSrc.includes("DRAG_THRESHOLD_PX") &&
+      !onPointerDownBlock.includes("setPointerCapture") &&
+      newOrdersSpiralSrc.includes("href,") &&
+      newOrdersSpiralSrc.includes("navigateWithOrderTransition(router, item.payload.href, item.payload.order)"),
+    "InfiniteSpiral defers setPointerCapture until drag threshold so clicking any front/back card navigates to order details",
+  );
+
   console.log(`\nALL ${passed} ORDER TRACKER & MOTION TRANSITION CHECKS PASSED!`);
 }
 

@@ -63,6 +63,7 @@ type SpiralRootStyle = CSSProperties & {
   "--infinite-spiral-card-radius": string;
 };
 
+const DRAG_THRESHOLD_PX = 6;
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 const modulo = (value: number, divisor: number) => ((value % divisor) + divisor) % divisor;
 const smoothstep = (min: number, max: number, value: number) => {
@@ -104,6 +105,12 @@ export function InfiniteSpiral<TPayload = unknown>({
   const hoveredRef = useRef(false);
   const hoveredIndexRef = useRef<number | null>(null);
   const visibleRef = useRef(true);
+  const pointerDownRef = useRef<{ active: boolean; pointerId: number; startX: number; startY: number }>({
+    active: false,
+    pointerId: -1,
+    startX: 0,
+    startY: 0,
+  });
   const draggingRef = useRef(false);
   const lastPointerYRef = useRef(0);
   const dragMovedRef = useRef(false);
@@ -223,7 +230,7 @@ export function InfiniteSpiral<TPayload = unknown>({
         card.style.opacity = opacity.toFixed(3);
         card.style.filter = blur > 0.01 ? `blur(${blur.toFixed(2)}px)` : "none";
         card.style.zIndex = String(Math.round(depth * 100000) + index);
-        card.style.pointerEvents = rawOpacity > 0.08 ? "auto" : "none";
+        card.style.pointerEvents = rawOpacity > 0.04 ? "auto" : "none";
       });
 
       frameId = requestAnimationFrame(render);
@@ -269,12 +276,18 @@ export function InfiniteSpiral<TPayload = unknown>({
   };
 
   const stopDragging = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!draggingRef.current) return;
+    pointerDownRef.current.active = false;
+    const wasDragging = draggingRef.current;
     draggingRef.current = false;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     event.currentTarget.style.cursor = dragEnabled ? "grab" : "default";
+    if (wasDragging) {
+      window.requestAnimationFrame(() => {
+        dragMovedRef.current = false;
+      });
+    }
   };
 
   return (
@@ -294,18 +307,33 @@ export function InfiniteSpiral<TPayload = unknown>({
       }}
       onPointerDown={(event) => {
         if (!dragEnabled || event.button !== 0) return;
-        draggingRef.current = true;
+        pointerDownRef.current = {
+          active: true,
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+        };
+        draggingRef.current = false;
         dragMovedRef.current = false;
         lastPointerYRef.current = event.clientY;
-        targetProgressRef.current = progressRef.current;
-        event.currentTarget.setPointerCapture(event.pointerId);
-        event.currentTarget.style.cursor = "grabbing";
       }}
       onPointerMove={(event) => {
-        if (!draggingRef.current) return;
+        if (!pointerDownRef.current.active || event.pointerId !== pointerDownRef.current.pointerId) return;
+        if (!draggingRef.current) {
+          const dist = Math.hypot(
+            event.clientX - pointerDownRef.current.startX,
+            event.clientY - pointerDownRef.current.startY,
+          );
+          if (dist < DRAG_THRESHOLD_PX) return;
+          draggingRef.current = true;
+          dragMovedRef.current = true;
+          targetProgressRef.current = progressRef.current;
+          lastPointerYRef.current = event.clientY;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          event.currentTarget.style.cursor = "grabbing";
+        }
         const pointerDelta = event.clientY - lastPointerYRef.current;
         lastPointerYRef.current = event.clientY;
-        if (Math.abs(pointerDelta) > 0.5) dragMovedRef.current = true;
         targetProgressRef.current -= pointerDelta / Math.max(verticalSpacing, 1);
       }}
       onPointerUp={stopDragging}
@@ -376,13 +404,14 @@ export function InfiniteSpiral<TPayload = unknown>({
                 delete event.currentTarget.dataset.hovered;
               }}
             >
-              {item.href && !onSelectItem ? (
+              {item.href ? (
                 <a
-                  className="relative block h-full w-full"
+                  className="relative block h-full w-full cursor-pointer text-inherit no-underline"
                   href={item.href}
                   target={item.target}
                   rel={item.target === "_blank" ? "noreferrer" : undefined}
                   aria-label={item.label}
+                  draggable={false}
                   onFocus={() => {
                     hoveredIndexRef.current = index;
                     onHoverItemChange?.(item);
@@ -390,6 +419,24 @@ export function InfiniteSpiral<TPayload = unknown>({
                   onBlur={() => {
                     if (hoveredIndexRef.current === index) hoveredIndexRef.current = null;
                     onHoverItemChange?.(null);
+                  }}
+                  onClick={(event) => {
+                    if (dragMovedRef.current) {
+                      event.preventDefault();
+                      return;
+                    }
+                    if (
+                      onSelectItem &&
+                      item.target !== "_blank" &&
+                      !event.metaKey &&
+                      !event.ctrlKey &&
+                      !event.shiftKey &&
+                      !event.altKey &&
+                      event.button === 0
+                    ) {
+                      event.preventDefault();
+                      onSelectItem(item, event);
+                    }
                   }}
                 >
                   {cardContent}
