@@ -75,6 +75,7 @@ export interface AlgeriaMapProps {
   activeMetricTitle?: string;
   maxMetricValue?: number;
   onSelectWilayaDemand?: (record: WilayaDemandMetricItem) => void;
+  variant?: "default" | "order-summary";
 }
 
 interface PinPopupInfo {
@@ -110,9 +111,13 @@ export function AlgeriaMap({
   activeMetricTitle,
   maxMetricValue,
   onSelectWilayaDemand,
+  variant = "default",
 }: AlgeriaMapProps) {
+  const isOrderSummary = variant === "order-summary";
   const containerRef = React.useRef<HTMLDivElement>(null);
-  const [dimensions, setDimensions] = React.useState({ width: 850, height: 600 });
+  const [dimensions, setDimensions] = React.useState(() =>
+    variant === "order-summary" ? { width: 680, height: 296 } : { width: 850, height: 600 },
+  );
   const [hoveredWilaya, setHoveredWilaya] = React.useState<number | null>(null);
   const [searchQuery, setSearchQuery] = React.useState("");
 
@@ -172,18 +177,19 @@ export function AlgeriaMap({
 
   // 3. Dynamic Projection via d3-geo adapting to live container dimensions
   const { pathGenerator, projection } = React.useMemo(() => {
-    const w = Math.max(300, dimensions.width);
-    const h = Math.max(300, dimensions.height);
+    const w = Math.max(260, dimensions.width);
+    const h = Math.max(isOrderSummary ? 220 : 300, dimensions.height);
+    const inset = isOrderSummary ? 18 : 30;
     const proj = geoMercator().fitExtent(
       [
-        [30, 30],
-        [w - 30, h - 30],
+        [inset, inset],
+        [w - inset, h - inset],
       ],
       wilayaBoundariesData as any,
     );
     const pathGen = geoPath().projection(proj);
     return { pathGenerator: pathGen, projection: proj };
-  }, [dimensions.width, dimensions.height]);
+  }, [dimensions.width, dimensions.height, isOrderSummary]);
 
   // 4. Compute order aggregation by wilaya code
   const wilayaStats = React.useMemo(() => {
@@ -358,31 +364,32 @@ export function AlgeriaMap({
 
   // 10. Auto-Fit View Effect on Selection
   React.useEffect(() => {
+    const fitPad = isOrderSummary ? 46 : 90;
     if (switchedScreenData) {
       // Collect valid screen points to frame: Hub, Previous, New
       const points: Array<[number, number]> = [switchedScreenData.hubScreen];
       if (switchedScreenData.prevScreen) points.push(switchedScreenData.prevScreen);
       if (switchedScreenData.newScreen) points.push(switchedScreenData.newScreen);
 
-      const box = computeBoundingBoxForPoints(points, dimensions.width, dimensions.height, 90);
+      const box = computeBoundingBoxForPoints(points, dimensions.width, dimensions.height, fitPad);
       setTransform(box);
     } else if (standardRoute) {
       const points: Array<[number, number]> = [biskraPoint, standardRoute.destPoint];
-      const box = computeBoundingBoxForPoints(points, dimensions.width, dimensions.height, 90);
+      const box = computeBoundingBoxForPoints(points, dimensions.width, dimensions.height, fitPad);
       setTransform(box);
     } else if (selectedWilayaCode) {
       const p = WILAYA_POINTS_MAP.get(selectedWilayaCode);
       if (p) {
         const screenPt = projection(p.coordinates);
         if (screenPt) {
-          const targetK = 2.4;
+          const targetK = isOrderSummary ? 2.1 : 2.4;
           const targetX = dimensions.width / 2 - screenPt[0] * targetK;
           const targetY = dimensions.height / 2 - screenPt[1] * targetK;
           setTransform({ x: targetX, y: targetY, k: targetK });
         }
       }
     }
-  }, [switchedScreenData, standardRoute, selectedWilayaCode, dimensions, biskraPoint, projection]);
+  }, [switchedScreenData, standardRoute, selectedWilayaCode, dimensions, biskraPoint, projection, isOrderSummary]);
 
   // 11. Pointer Drag Handlers (Pan interaction)
   const handlePointerDown = (e: React.PointerEvent) => {
@@ -435,7 +442,9 @@ export function AlgeriaMap({
   const handleResetView = () => {
     setTransform({ x: 0, y: 0, k: 1 });
     setActivePinPopup(null);
-    onSelectWilaya(null);
+    if (!isOrderSummary) {
+      onSelectWilaya(null);
+    }
   };
 
   const clearMapSelection = (event?: React.MouseEvent<SVGElement | HTMLDivElement>) => {
@@ -499,92 +508,147 @@ export function AlgeriaMap({
   };
 
   return (
-    <Card className="border-border shadow-xs overflow-hidden" dir="ltr">
-      <CardHeader className="pb-3 border-b text-right">
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
-          <div className="space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <CardTitle className="text-base font-bold flex items-center gap-2">
-                <Navigation className="size-4 text-primary" />
-                <span>Algeria Delivery &amp; Shipment Map</span>
+    <Card
+      className={
+        isOrderSummary
+          ? "overflow-hidden rounded-[8px] border border-[#1E2538] bg-[#141929] text-[#E8ECF4] shadow-[0_1px_3px_rgba(0,0,0,0.3)]"
+          : "border-border shadow-xs overflow-hidden"
+      }
+      dir="ltr"
+    >
+      <CardHeader className={isOrderSummary ? "border-b border-[#1E2538] px-6 py-4" : "pb-3 border-b text-right"}>
+        {isOrderSummary ? (
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <MapPin className="size-[18px] shrink-0 text-[#F97316]" aria-hidden="true" />
+              <CardTitle className="truncate font-medium text-[16px] text-[#E8ECF4]">
+                Algeria Delivery &amp; Shipment Map
               </CardTitle>
-              {switchedRoute && (
-                <Badge
-                  variant="outline"
-                  className="border-purple-500/50 bg-purple-500/10 text-purple-700 text-[11px] font-semibold animate-pulse flex items-center gap-1"
-                >
+              {switchedRoute ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/35 bg-[#F59E0B]/12 px-2.5 py-0.5 font-medium text-[11px] text-[#F59E0B]">
                   <ArrowLeftRight className="size-3" />
-                  <span>تتبع طلبية محوّلة</span>
-                </Badge>
-              )}
+                  <span>محوّلة</span>
+                </span>
+              ) : null}
             </div>
-            <CardDescription className="text-xs">
-              خريطة تفاعلية متجاوبة تدعم التكبير والتصغير والتحريك، مع تتبع مسارات التحويل للطلبيات المحوّلة عبر 69
-              ولاية.
-            </CardDescription>
-          </div>
-
-          {/* Quick Search & Reset */}
-          <div className="flex items-center gap-2 w-full md:w-auto">
-            <form onSubmit={handleSearchWilaya} className="relative w-full md:w-56">
-              <Search className="absolute right-2.5 top-2.5 size-3.5 text-muted-foreground" />
-              <Input
-                type="text"
-                placeholder="ابحث بالاسم أو رقم الولاية..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pr-8 h-8 text-xs bg-background"
-              />
-            </form>
-
-            <Button
-              size="sm"
-              variant="outline"
+            <button
+              type="button"
               onClick={handleResetView}
-              className="h-8 gap-1 text-xs shrink-0"
-              title="إعادة ضبط العرض الأصلي (Reset View)"
+              className="orva-dispatch-btn inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[4px] px-2.5 font-medium text-[12px] text-[#8B95A8] hover:bg-[#1B2236] hover:text-[#E8ECF4]"
+              title="Reset View"
             >
-              <RotateCcw className="size-3" />
-              <span>إعادة ضبط العرض (Reset View)</span>
-            </Button>
+              <RotateCcw className="size-3.5" aria-hidden="true" />
+              <span>Reset View</span>
+            </button>
           </div>
-        </div>
+        ) : (
+          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <CardTitle className="text-base font-bold flex items-center gap-2">
+                  <Navigation className="size-4 text-primary" />
+                  <span>Algeria Delivery &amp; Shipment Map</span>
+                </CardTitle>
+                {switchedRoute && (
+                  <Badge
+                    variant="outline"
+                    className="border-purple-500/50 bg-purple-500/10 text-purple-700 text-[11px] font-semibold animate-pulse flex items-center gap-1"
+                  >
+                    <ArrowLeftRight className="size-3" />
+                    <span>تتبع طلبية محوّلة</span>
+                  </Badge>
+                )}
+              </div>
+              <CardDescription className="text-xs">
+                خريطة تفاعلية متجاوبة تدعم التكبير والتصغير والتحريك، مع تتبع مسارات التحويل للطلبيات المحوّلة عبر 69
+                ولاية.
+              </CardDescription>
+            </div>
+
+            {/* Quick Search & Reset */}
+            <div className="flex items-center gap-2 w-full md:w-auto">
+              <form onSubmit={handleSearchWilaya} className="relative w-full md:w-56">
+                <Search className="absolute right-2.5 top-2.5 size-3.5 text-muted-foreground" />
+                <Input
+                  type="text"
+                  placeholder="ابحث بالاسم أو رقم الولاية..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pr-8 h-8 text-xs bg-background"
+                />
+              </form>
+
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleResetView}
+                className="h-8 gap-1 text-xs shrink-0"
+                title="إعادة ضبط العرض الأصلي (Reset View)"
+              >
+                <RotateCcw className="size-3" />
+                <span>إعادة ضبط العرض (Reset View)</span>
+              </Button>
+            </div>
+          </div>
+        )}
       </CardHeader>
 
-      <CardContent className="p-0 relative bg-muted/10">
+      <CardContent className={isOrderSummary ? "relative bg-[#0A0E1A] p-0" : "p-0 relative bg-muted/10"}>
         {/* Floating Interactive Zoom & Pan Controls Toolbar */}
-        <div className="absolute top-3 left-3 z-30 flex flex-col items-center bg-background/90 backdrop-blur-md border border-border/80 shadow-md rounded-lg p-1 space-y-1">
-          <Button
-            size="icon"
-            variant="ghost"
+        <div
+          className={
+            isOrderSummary
+              ? "absolute top-3 left-3 z-30 flex flex-col items-center rounded-[4px] border border-[#1E2538] bg-[#141929] p-0.5 shadow-[0_1px_3px_rgba(0,0,0,0.3)]"
+              : "absolute top-3 left-3 z-30 flex flex-col items-center bg-background/90 backdrop-blur-md border border-border/80 shadow-md rounded-lg p-1 space-y-1"
+          }
+        >
+          <button
+            type="button"
             onClick={handleZoomIn}
-            className="size-7 hover:bg-muted text-foreground"
+            className={
+              isOrderSummary
+                ? "orva-dispatch-btn grid size-6 place-items-center rounded-[3px] text-[#8B95A8] hover:bg-[#1B2236] hover:text-[#E8ECF4]"
+                : "inline-flex size-7 items-center justify-center rounded-md hover:bg-muted text-foreground"
+            }
             title="تكبير (Zoom In)"
+            aria-label="Zoom In"
           >
-            <Plus className="size-4" />
-          </Button>
-          <div className="py-0.5 font-mono text-[10px] text-muted-foreground tabular-nums">
-            {Math.round(transform.k * 100)}%
-          </div>
-          <Button
-            size="icon"
-            variant="ghost"
+            <Plus className="size-3.5" />
+          </button>
+          {!isOrderSummary ? (
+            <div className="py-0.5 font-mono text-[10px] text-muted-foreground tabular-nums">
+              {Math.round(transform.k * 100)}%
+            </div>
+          ) : (
+            <div className="my-0.5 w-full border-t border-[#1E2538]" />
+          )}
+          <button
+            type="button"
             onClick={handleZoomOut}
-            className="size-7 hover:bg-muted text-foreground"
+            className={
+              isOrderSummary
+                ? "orva-dispatch-btn grid size-6 place-items-center rounded-[3px] text-[#8B95A8] hover:bg-[#1B2236] hover:text-[#E8ECF4]"
+                : "inline-flex size-7 items-center justify-center rounded-md hover:bg-muted text-foreground"
+            }
             title="تصغير (Zoom Out)"
+            aria-label="Zoom Out"
           >
-            <Minus className="size-4" />
-          </Button>
-          <div className="w-full border-t border-border/60 my-0.5" />
-          <Button
-            size="icon"
-            variant="ghost"
-            onClick={handleResetView}
-            className="size-7 hover:bg-muted text-muted-foreground hover:text-foreground"
-            title="إعادة ضبط العرض (Reset View)"
-          >
-            <RotateCcw className="size-3.5" />
-          </Button>
+            <Minus className="size-3.5" />
+          </button>
+          {!isOrderSummary ? (
+            <>
+              <div className="w-full border-t border-border/60 my-0.5" />
+              <Button
+                size="icon"
+                variant="ghost"
+                onClick={handleResetView}
+                className="size-7 hover:bg-muted text-muted-foreground hover:text-foreground"
+                title="إعادة ضبط العرض (Reset View)"
+              >
+                <RotateCcw className="size-3.5" />
+              </Button>
+            </>
+          ) : null}
         </div>
 
         {/* Floating Route Banner for Switched Orders (3 Points Info) */}
@@ -662,41 +726,56 @@ export function AlgeriaMap({
         )}
 
         {/* Floating Route Banner for Normal Orders (2 Points Info) */}
-        {!switchedRoute && standardRoute && (
-          <div className="absolute top-3 right-3 z-20 rounded-xl border border-primary/40 bg-background/95 backdrop-blur-md p-3 shadow-md max-w-xs text-xs space-y-1.5 animate-in fade-in slide-in-from-top-2">
-            <div className="flex items-center justify-between border-b pb-1">
-              <span className="font-bold text-primary flex items-center gap-1">
-                <Truck className="size-3.5" />
-                <span>مسار الشحنة المحدد</span>
+        {!switchedRoute &&
+          standardRoute &&
+          (isOrderSummary ? (
+            <div
+              className="absolute top-3 right-3 z-20 flex items-center gap-2 rounded-[6px] border border-[#1E2538] bg-[#141929] px-3 py-1.5 text-[11px] text-[#E8ECF4] shadow-[0_1px_3px_rgba(0,0,0,0.3)]"
+              dir="rtl"
+            >
+              <span className="font-medium text-[#F97316]">Biskra Hub</span>
+              <span className="text-[#8B95A8]">←</span>
+              <span className="font-medium text-[#E8ECF4]">
+                {selectedOrder?.commune ? selectedOrder.commune : standardRoute.targetPointInfo.name_ar}
               </span>
-              <button
-                type="button"
-                onClick={() => onSelectWilaya(null)}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <X className="size-3.5" />
-              </button>
+              <span className="text-[#1E2538]">|</span>
+              <span className="font-mono text-[#8B95A8] tabular-nums">{standardRoute.distanceKm} كم</span>
             </div>
-
-            <div className="space-y-1 text-[11px]">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">نقطة الانطلاق:</span>
-                <span className="font-semibold text-amber-600 font-mono">بسكرة (07 - Biskra Hub)</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">وجهة التوصيل:</span>
-                <span className="font-semibold text-foreground font-mono">
-                  {standardRoute.targetPointInfo.name_ar} ({String(standardRoute.targetPointInfo.code).padStart(2, "0")}
-                  )
+          ) : (
+            <div className="absolute top-3 right-3 z-20 rounded-xl border border-primary/40 bg-background/95 backdrop-blur-md p-3 shadow-md max-w-xs text-xs space-y-1.5 animate-in fade-in slide-in-from-top-2">
+              <div className="flex items-center justify-between border-b pb-1">
+                <span className="font-bold text-primary flex items-center gap-1">
+                  <Truck className="size-3.5" />
+                  <span>مسار الشحنة المحدد</span>
                 </span>
+                <button
+                  type="button"
+                  onClick={() => onSelectWilaya(null)}
+                  className="text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </button>
               </div>
-              <div className="flex justify-between border-t pt-1">
-                <span className="text-muted-foreground">مسافة جغرافية تقديرية:</span>
-                <span className="font-bold text-foreground font-mono">~{standardRoute.distanceKm} كم (مباشر)</span>
+
+              <div className="space-y-1 text-[11px]">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">نقطة الانطلاق:</span>
+                  <span className="font-semibold text-amber-600 font-mono">بسكرة (07 - Biskra Hub)</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">وجهة التوصيل:</span>
+                  <span className="font-semibold text-foreground font-mono">
+                    {standardRoute.targetPointInfo.name_ar} (
+                    {String(standardRoute.targetPointInfo.code).padStart(2, "0")})
+                  </span>
+                </div>
+                <div className="flex justify-between border-t pt-1">
+                  <span className="text-muted-foreground">مسافة جغرافية تقديرية:</span>
+                  <span className="font-bold text-foreground font-mono">~{standardRoute.distanceKm} كم (مباشر)</span>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          ))}
 
         {/* Hover Tooltip Overlay for Demand Mode */}
         {hoveredInfo && demandMetrics && (
@@ -852,9 +931,9 @@ export function AlgeriaMap({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          className={`w-full h-[520px] sm:h-[620px] relative overflow-hidden select-none touch-none ${
-            isDragging ? "cursor-grabbing" : "cursor-grab"
-          }`}
+          className={`w-full ${
+            isOrderSummary ? "h-[296px] max-h-[300px]" : "h-[520px] sm:h-[620px]"
+          } relative overflow-hidden select-none touch-none ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
         >
           <svg
             viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}
@@ -902,9 +981,9 @@ export function AlgeriaMap({
             <rect
               width={dimensions.width}
               height={dimensions.height}
-              rx={12}
-              fill="#f8fafc"
-              className="dark:fill-slate-900/90 transition-colors"
+              rx={isOrderSummary ? 0 : 12}
+              fill={isOrderSummary ? "#0A0E1A" : "#f8fafc"}
+              className={isOrderSummary ? "fill-[#0A0E1A]" : "dark:fill-slate-900/90 transition-colors"}
               role="button"
               tabIndex={0}
               aria-label="Clear selected Wilaya filter"
@@ -941,7 +1020,33 @@ export function AlgeriaMap({
                     "fill-slate-100 hover:fill-sky-100/70 dark:fill-slate-800/80 dark:hover:fill-slate-700/80";
                   let strokeClass = "stroke-slate-300 dark:stroke-slate-700";
 
-                  if (demandMetrics) {
+                  if (isOrderSummary) {
+                    defaultFill = "#111726";
+                    defaultStroke = "#1E2538";
+                    strokeWidth = 0.85;
+                    fillClass = "fill-[#111726] hover:fill-[#1A2238]";
+                    strokeClass = "stroke-[#1E2538]";
+
+                    if (isBiskraHub) {
+                      defaultFill = "rgba(249, 115, 22, 0.22)";
+                      defaultStroke = "#F97316";
+                      strokeWidth = 1.8;
+                      fillClass = "fill-[#F97316]/20 hover:fill-[#F97316]/30";
+                      strokeClass = "stroke-[#F97316]";
+                    } else if (isSelected) {
+                      defaultFill = "rgba(59, 130, 246, 0.22)";
+                      defaultStroke = "#3B82F6";
+                      strokeWidth = 1.8;
+                      fillClass = "fill-[#3B82F6]/20 hover:fill-[#3B82F6]/30";
+                      strokeClass = "stroke-[#3B82F6]";
+                    } else if (isHovered) {
+                      defaultFill = "#1A2238";
+                      defaultStroke = "#3B82F6";
+                      strokeWidth = 1.3;
+                      fillClass = "fill-[#1A2238]";
+                      strokeClass = "stroke-[#3B82F6]/70";
+                    }
+                  } else if (demandMetrics) {
                     const dItem = demandMetrics.get(code);
                     const hasDemand = dItem && (dItem.totalOrders > 0 || dItem.metricValue > 0);
                     const maxVal = maxMetricValue && maxMetricValue > 0 ? maxMetricValue : 100;
@@ -1153,58 +1258,83 @@ export function AlgeriaMap({
                   <path
                     d={standardRoute.pathD}
                     fill="none"
-                    stroke="rgba(0,0,0,0.15)"
-                    strokeWidth="5"
+                    stroke={isOrderSummary ? "rgba(10, 14, 26, 0.65)" : "rgba(0,0,0,0.15)"}
+                    strokeWidth={isOrderSummary ? "6" : "5"}
                     strokeLinecap="round"
                   />
                   <path
                     d={standardRoute.pathD}
                     fill="none"
-                    stroke="url(#routeGradientNew)"
-                    strokeWidth="2.6"
-                    strokeDasharray="6 4"
+                    stroke={isOrderSummary ? "#F97316" : "url(#routeGradientNew)"}
+                    strokeWidth={isOrderSummary ? "3" : "2.6"}
+                    strokeDasharray={isOrderSummary ? "8 5" : "6 4"}
                     strokeLinecap="round"
-                    className="animate-pulse"
+                    className={isOrderSummary ? "" : "animate-pulse"}
                   />
                 </g>
               )}
 
+              {/* Origin Hub Marker (Biskra Hub 07) in Order Summary mode */}
+              {isOrderSummary && (
+                <g
+                  className="origin-hub-marker pointer-events-none"
+                  transform={`translate(${biskraPoint[0]}, ${biskraPoint[1]}) scale(${1 / transform.k})`}
+                >
+                  <circle r="13" fill="#F97316" opacity="0.22" />
+                  <circle r="7.5" fill="#F97316" stroke="#E8ECF4" strokeWidth="2" />
+                  <rect x="-42" y="-26" width="84" height="16" rx="4" fill="#141929" stroke="#1E2538" strokeWidth="1" />
+                  <text
+                    x="0"
+                    y="-15"
+                    textAnchor="middle"
+                    fontSize="9"
+                    fontWeight="600"
+                    fill="#E8ECF4"
+                    className="select-none"
+                  >
+                    Biskra Hub
+                  </text>
+                </g>
+              )}
+
               {/* Layer 3: Order Density Centroid Badges */}
-              <g className="density-badges-group pointer-events-none">
-                {Array.from(wilayaStats.entries()).map(([code, stats]) => {
-                  if (stats.total === 0) return null;
-                  const pt = WILAYA_POINTS_MAP.get(code);
-                  if (!pt) return null;
+              {!isOrderSummary && (
+                <g className="density-badges-group pointer-events-none">
+                  {Array.from(wilayaStats.entries()).map(([code, stats]) => {
+                    if (stats.total === 0) return null;
+                    const pt = WILAYA_POINTS_MAP.get(code);
+                    if (!pt) return null;
 
-                  const projected = projection(pt.coordinates);
-                  if (!projected) return null;
+                    const projected = projection(pt.coordinates);
+                    if (!projected) return null;
 
-                  const [cx, cy] = projected;
-                  const isSelected = activeWilayaCode === code;
+                    const [cx, cy] = projected;
+                    const isSelected = activeWilayaCode === code;
 
-                  return (
-                    <g key={`badge-${code}`} transform={`translate(${cx}, ${cy}) scale(${1 / transform.k})`}>
-                      <circle
-                        r={isSelected ? 10 : 8}
-                        fill={isSelected ? "#2563eb" : "#ffffff"}
-                        stroke="#2563eb"
-                        strokeWidth={1.5}
-                        className="shadow-sm dark:fill-slate-900"
-                      />
-                      <text
-                        textAnchor="middle"
-                        dy="3.5"
-                        fontSize="9"
-                        fontWeight="bold"
-                        fill={isSelected ? "#ffffff" : "#2563eb"}
-                        className="font-mono select-none"
-                      >
-                        {stats.total}
-                      </text>
-                    </g>
-                  );
-                })}
-              </g>
+                    return (
+                      <g key={`badge-${code}`} transform={`translate(${cx}, ${cy}) scale(${1 / transform.k})`}>
+                        <circle
+                          r={isSelected ? 10 : 8}
+                          fill={isSelected ? "#2563eb" : "#ffffff"}
+                          stroke="#2563eb"
+                          strokeWidth={1.5}
+                          className="shadow-sm dark:fill-slate-900"
+                        />
+                        <text
+                          textAnchor="middle"
+                          dy="3.5"
+                          fontSize="9"
+                          fontWeight="bold"
+                          fill={isSelected ? "#ffffff" : "#2563eb"}
+                          className="font-mono select-none"
+                        >
+                          {stats.total}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </g>
+              )}
 
               {/* Layer 4: Destination Pins. Biskra itself marks the hub with its amber Wilaya fill. */}
               {/* Point 2: Previous Destination Pin (for Switched Orders) */}
@@ -1356,28 +1486,42 @@ export function AlgeriaMap({
                       });
                     }}
                   >
-                    <circle r="16" fill="#3b82f6" opacity="0.25" className="animate-ping" />
-                    <circle r="7.5" fill="#3b82f6" stroke="#ffffff" strokeWidth="2" />
+                    <circle
+                      r={isOrderSummary ? "16" : "16"}
+                      fill="#3B82F6"
+                      opacity={isOrderSummary ? "0.28" : "0.25"}
+                      className={isOrderSummary ? "" : "animate-ping"}
+                    />
+                    <circle
+                      r={isOrderSummary ? "8.5" : "7.5"}
+                      fill="#3B82F6"
+                      stroke={isOrderSummary ? "#E8ECF4" : "#ffffff"}
+                      strokeWidth="2.2"
+                    />
                     <rect
-                      x="-40"
-                      y="-25"
-                      width="80"
-                      height="16"
-                      rx="8"
-                      fill="#1e3a5f"
-                      opacity="0.9"
+                      x="-46"
+                      y="-27"
+                      width="92"
+                      height="17"
+                      rx={isOrderSummary ? "4" : "8"}
+                      fill={isOrderSummary ? "#141929" : "#1e3a5f"}
+                      stroke={isOrderSummary ? "#1E2538" : "none"}
+                      strokeWidth={isOrderSummary ? "1" : "0"}
+                      opacity="0.96"
                       className="pointer-events-none"
                     />
                     <text
                       x="0"
-                      y="-13.5"
+                      y="-15"
                       textAnchor="middle"
-                      fontSize="8.5"
-                      fontWeight="bold"
-                      fill="#93c5fd"
+                      fontSize="9"
+                      fontWeight="600"
+                      fill={isOrderSummary ? "#E8ECF4" : "#93c5fd"}
                       className="pointer-events-none select-none"
                     >
-                      {standardRoute.targetPointInfo.name_ar}
+                      {isOrderSummary && selectedOrder?.commune
+                        ? selectedOrder.commune
+                        : standardRoute.targetPointInfo.name_ar}
                     </text>
                   </g>
                 </>
@@ -1387,50 +1531,86 @@ export function AlgeriaMap({
         </div>
 
         {/* Legend Footer */}
-        <div className="p-3 border-t bg-card/60 flex flex-wrap items-center justify-between gap-3 text-[11px] text-muted-foreground">
-          <div className="flex flex-wrap items-center gap-4">
-            <span className="font-bold text-foreground">دليل الخريطة:</span>
+        {isOrderSummary ? (
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 border-t border-[#1E2538] bg-[#141929] px-6 py-3 text-[12px] text-[#8B95A8]"
+            dir="rtl"
+          >
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2">
+                <span className="inline-block size-2.5 rounded-full bg-[#F97316]" />
+                <span>نقطة الانطلاق (Biskra Hub)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="inline-block size-2.5 rounded-full bg-[#3B82F6]" />
+                <span>
+                  وجهة التسليم (
+                  {selectedOrder?.commune
+                    ? selectedOrder.commune
+                    : (standardRoute?.targetPointInfo.name_ar ?? "الوجهة")}
+                  )
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="inline-block size-2.5 rounded-full bg-[#10B981]" />
+                <span>
+                  مسار الشحن (
+                  {standardRoute
+                    ? `${standardRoute.distanceKm} كم`
+                    : switchedRoute
+                      ? `${switchedRoute.distanceHubToNewKm} كم`
+                      : "مباشر"}
+                  )
+                </span>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="p-3 border-t bg-card/60 flex flex-wrap items-center justify-between gap-3 text-[11px] text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="font-bold text-foreground">دليل الخريطة:</span>
 
-            {/* Point 1 */}
-            <div className="flex items-center gap-1.5">
-              <span className="size-3 rounded-sm bg-amber-200/60 dark:bg-amber-950/70 border border-amber-600 inline-block" />
-              <span>ولاية الانطلاق (بسكرة 07 - Hub)</span>
+              {/* Point 1 */}
+              <div className="flex items-center gap-1.5">
+                <span className="size-3 rounded-sm bg-amber-200/60 dark:bg-amber-950/70 border border-amber-600 inline-block" />
+                <span>ولاية الانطلاق (بسكرة 07 - Hub)</span>
+              </div>
+
+              {/* Switched Order Legends */}
+              {switchedRoute ? (
+                <>
+                  <div className="flex items-center gap-1.5">
+                    <span className="size-3 rounded-full bg-orange-600 border border-orange-700 inline-block" />
+                    <span>الوجهة السابقة (قبل التحويل)</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="size-3 rounded-full bg-emerald-500 border border-emerald-600 inline-block" />
+                    <span>الوجهة الجديدة (المستلم الحالي)</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-4 h-0.5 border-b-2 border-dashed border-purple-600 inline-block" />
+                    <span>مسار التحويل المباشر</span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center gap-1.5">
+                    <span className="size-3 rounded-sm bg-primary/30 border border-primary inline-block" />
+                    <span>ولايات بها طلبيات نشطة</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="size-3 rounded-full bg-blue-500 inline-block" />
+                    <span>وجهة الشحنة المحددة</span>
+                  </div>
+                </>
+              )}
             </div>
 
-            {/* Switched Order Legends */}
-            {switchedRoute ? (
-              <>
-                <div className="flex items-center gap-1.5">
-                  <span className="size-3 rounded-full bg-orange-600 border border-orange-700 inline-block" />
-                  <span>الوجهة السابقة (قبل التحويل)</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="size-3 rounded-full bg-emerald-500 border border-emerald-600 inline-block" />
-                  <span>الوجهة الجديدة (المستلم الحالي)</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-4 h-0.5 border-b-2 border-dashed border-purple-600 inline-block" />
-                  <span>مسار التحويل المباشر</span>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="flex items-center gap-1.5">
-                  <span className="size-3 rounded-sm bg-primary/30 border border-primary inline-block" />
-                  <span>ولايات بها طلبيات نشطة</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="size-3 rounded-full bg-blue-500 inline-block" />
-                  <span>وجهة الشحنة المحددة</span>
-                </div>
-              </>
-            )}
+            <span className="text-[10px]">
+              استخدم أزرار التكبير (+) و(-) وعجلة الماوس والسحب للتحريك • انقر على أي نقطة لعرض تفاصيلها
+            </span>
           </div>
-
-          <span className="text-[10px]">
-            استخدم أزرار التكبير (+) و(-) وعجلة الماوس والسحب للتحريك • انقر على أي نقطة لعرض تفاصيلها
-          </span>
-        </div>
+        )}
       </CardContent>
     </Card>
   );

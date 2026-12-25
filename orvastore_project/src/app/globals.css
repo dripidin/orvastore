@@ -428,3 +428,79 @@ html[data-order-transition="true"]::view-transition-new(root) {
   border-start-end-radius: inherit;
   background: linear-gradient(90deg, transparent 8%, #ff7300 29%, #00e5ff 50%, #ff8811 71%, transparent 92%);
 }
+
+/* Scoped Logistics Dispatch Dark-Mode Design System (Order Summary Workspace) */
+.orva-dispatch-dark {
+  color-scheme: dark;
+  --dispatch-canvas: #0a0e1a;
+  --dispatch-surface: #141929;
+  --dispatch-inset: #0e1322;
+  --dispatch-elevated: #1b2236;
+  --dispatch-border: #1e2538;
+  --dispatch-border-strong: #2c3650;
+  --dispatch-ink: #e8ecf4;
+  --dispatch-muted: #8b95a8;
+  --dispatch-beacon: #f97316;
+  --dispatch-delivered: #10b981;
+  --dispatch-transit: #f59e0b;
+  --dispatch-cancelled: #ef4444;
+  --dispatch-info: #3b82f6;
+  --dispatch-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --dispatch-font: var(--font-inter), "Inter", var(--font-thmanyah), var(--font-tajawal), system-ui, sans-serif;
+
+  /* Map Shadcn semantic tokens inside the dispatch surface so inputs/selects/popovers match strictly */
+  --background: #0a0e1a;
+  --foreground: #e8ecf4;
+  --card: #141929;
+  --card-foreground: #e8ecf4;
+  --popover: #141929;
+  --popover-foreground: #e8ecf4;
+  --primary: #f97316;
+  --primary-foreground: #0a0e1a;
+  --secondary: #1b2236;
+  --secondary-foreground: #e8ecf4;
+  --muted: #0e1322;
+  --muted-foreground: #8b95a8;
+  --accent: #1b2236;
+  --accent-foreground: #e8ecf4;
+  --destructive: #ef4444;
+  --destructive-foreground: #fee2e2;
+  --border: #1e2538;
+  --input: #1e2538;
+  --ring: #f97316;
+
+  background-color: var(--dispatch-canvas);
+  color: var(--dispatch-ink);
+  font-family: var(--dispatch-font);
+}
+
+.orva-dispatch-card {
+  background-color: var(--dispatch-surface);
+  border: 1px solid var(--dispatch-border);
+  border-radius: 8px;
+  box-shadow: var(--dispatch-shadow);
+  color: var(--dispatch-ink);
+}
+
+.orva-dispatch-btn {
+  border-radius: 4px;
+  transition:
+    background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    color 140ms cubic-bezier(0.2, 0, 0, 1),
+    filter 140ms cubic-bezier(0.2, 0, 0, 1),
+    transform 100ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.orva-dispatch-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.orva-dispatch-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.orva-dispatch-btn:focus-visible {
+  outline: 2px solid var(--dispatch-beacon);
+  outline-offset: 2px;
+}

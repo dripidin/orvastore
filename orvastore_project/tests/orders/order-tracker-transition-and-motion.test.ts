@@ -286,6 +286,31 @@ function run() {
     "InfiniteSpiral defers setPointerCapture until drag threshold so clicking any front/back card navigates to order details",
   );
 
+  console.log("\n── 7. Dark-Mode Logistics Order Summary Design System & 60/40 Split ──");
+  const globalsCssSrc = fs.readFileSync(path.join(root, "src/app/globals.css"), "utf8");
+  const algeriaMapSrc = fs.readFileSync(
+    path.join(root, "src/app/(main)/dashboard/logistics/_components/algeria-map.tsx"),
+    "utf8",
+  );
+  check(
+    globalsCssSrc.includes(".orva-dispatch-dark") &&
+      globalsCssSrc.includes("#0a0e1a") &&
+      globalsCssSrc.includes("#141929") &&
+      globalsCssSrc.includes("#1e2538") &&
+      globalsCssSrc.includes("#f97316") &&
+      routeViewSrc.includes("orva-dispatch-dark") &&
+      routeViewSrc.includes("lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"),
+    "Order Summary applies strict #0A0E1A / #141929 / #1E2538 / #F97316 dark token palette and 60/40 two-column grid",
+  );
+  check(
+    algeriaMapSrc.includes('variant === "order-summary"') &&
+      algeriaMapSrc.includes("max-h-[300px]") &&
+      algeriaMapSrc.includes("#F97316") &&
+      algeriaMapSrc.includes("Reset View") &&
+      liveTrackerSrc.includes("grid-cols-5"),
+    "AlgeriaMap order-summary variant caps height at 300px with 3px #F97316 dashed route, Reset View, and 5-node horizontal timeline stepper",
+  );
+
   console.log(`\nALL ${passed} ORDER TRACKER & MOTION TRANSITION CHECKS PASSED!`);
 }
 

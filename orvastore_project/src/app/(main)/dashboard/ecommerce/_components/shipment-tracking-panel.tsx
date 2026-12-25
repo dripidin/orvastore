@@ -74,6 +74,7 @@ export function ShipmentTrackingPanel({
   externalLoading,
   onExternalRefresh,
   defaultOpen = false,
+  variant = "default",
 }: {
   trackingCode: string;
   courierId?: string | null;
@@ -82,7 +83,9 @@ export function ShipmentTrackingPanel({
   externalLoading?: boolean;
   onExternalRefresh?: () => Promise<void> | void;
   defaultOpen?: boolean;
+  variant?: "default" | "order-summary";
 }) {
+  const isOrderSummary = variant === "order-summary";
   const ordersApi = workspaceOrdersApi(useWorkspaceAudience());
   const [open, setOpen] = React.useState(defaultOpen);
   const [internalLoading, setInternalLoading] = React.useState(false);
@@ -187,60 +190,99 @@ export function ShipmentTrackingPanel({
   const remarks = data?.remarks ?? [];
 
   return (
-    <div className="rounded-xl border border-border/80 bg-muted/20 p-2.5" dir="rtl">
+    <div
+      className={
+        isOrderSummary
+          ? "rounded-[8px] border border-[#1E2538] bg-[#0A0E1A] p-3 text-[#E8ECF4]"
+          : "rounded-xl border border-border/80 bg-muted/20 p-2.5"
+      }
+      dir="rtl"
+    >
       <div className="flex items-center justify-between gap-2">
-        <Button
+        <button
           type="button"
-          size="xs"
-          variant="outline"
           aria-expanded={open}
-          className="h-7 gap-1.5 text-[11px] transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
           onClick={toggle}
+          className={
+            isOrderSummary
+              ? "orva-dispatch-btn flex min-h-9 flex-1 items-center justify-between gap-2 rounded-[4px] border border-[#1E2538] bg-[#141929] px-3.5 py-2 font-medium text-[13px] text-[#E8ECF4] hover:border-[#2C3650] hover:bg-[#1B2236]"
+              : "inline-flex h-7 items-center gap-1.5 rounded-md border bg-background px-2.5 font-medium text-[11px] text-foreground transition-[background-color,scale] duration-150 ease-out hover:bg-muted enabled:active:scale-[0.96]"
+          }
         >
-          <Truck className="size-3 text-primary" />
-          <span>إجراءات الشحنة وملاحظات التوصيل (MAJ)</span>
+          <span className="inline-flex items-center gap-2">
+            <Truck className={isOrderSummary ? "size-4 text-[#F97316]" : "size-3 text-primary"} />
+            <span>إجراءات الشحنة وملاحظات التوصيل (MAJ)</span>
+          </span>
           <ChevronDown
-            className={`size-3 text-muted-foreground transition-transform duration-200 ease-out ${open ? "rotate-180" : ""}`}
+            className={`size-4 text-[#8B95A8] transition-transform duration-200 ease-out ${open ? "rotate-180" : ""}`}
           />
-        </Button>
+        </button>
         {open ? (
           <Button
             type="button"
             size="icon-xs"
             variant="ghost"
-            className="size-6 transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
+            className={
+              isOrderSummary
+                ? "orva-dispatch-btn size-9 rounded-[4px] border border-[#1E2538] bg-[#141929] text-[#8B95A8] hover:bg-[#1B2236] hover:text-[#E8ECF4]"
+                : "size-6 transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
+            }
             onClick={() => void load()}
             disabled={loading}
             aria-label="تحديث سجل الشحنة"
           >
-            <RefreshCw className={`size-3 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`size-3.5 ${loading ? "animate-spin text-[#F97316]" : ""}`} />
           </Button>
         ) : null}
       </div>
 
       <AnimatedDisclosure open={open}>
-        <div className="mt-2.5 space-y-3 pt-0.5 text-xs">
+        <div className="mt-3 space-y-3 pt-0.5 text-[12px]">
           {loading && !data && (
-            <div className="flex items-center gap-1 text-muted-foreground">
-              <Loader2 className="size-3 animate-spin" /> جارٍ جلب حالة الشحنة وسجل التواصل…
+            <div className="flex items-center gap-1.5 text-[#8B95A8]">
+              <Loader2 className="size-3.5 animate-spin text-[#F97316]" /> جارٍ جلب حالة الشحنة وسجل التواصل…
             </div>
           )}
-          {data && !data.success && <p className="text-red-600">{data.error ?? "لا تتوفر معلومات تتبع حالياً."}</p>}
+          {data && !data.success && (
+            <p className={isOrderSummary ? "text-[#EF4444]" : "text-red-600"}>
+              {data.error ?? "لا تتوفر معلومات تتبع حالياً."}
+            </p>
+          )}
           {data?.success && (
             <>
               {/* Status + Location Stage Banner */}
-              <div className="rounded-lg bg-muted/40 p-2 space-y-1.5 border">
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="font-bold text-purple-700 dark:text-purple-300">{data.statusAr ?? data.status}</span>
+              <div
+                className={
+                  isOrderSummary
+                    ? "space-y-1.5 rounded-[6px] border border-[#1E2538] bg-[#141929] p-3"
+                    : "rounded-lg bg-muted/40 p-2 space-y-1.5 border"
+                }
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    className={
+                      isOrderSummary
+                        ? "font-semibold text-[13px] text-[#E8ECF4]"
+                        : "font-bold text-purple-700 dark:text-purple-300"
+                    }
+                  >
+                    {data.statusAr ?? data.status}
+                  </span>
                   {data.locationStage && (
-                    <Badge variant="outline" className="text-[10px]">
-                      📍 {getLocationStageLabelAr(data.locationStage)}
-                    </Badge>
+                    <span
+                      className={
+                        isOrderSummary
+                          ? "inline-flex items-center gap-1 rounded-full border border-[#3B82F6]/35 bg-[#3B82F6]/12 px-2.5 py-0.5 font-medium text-[11px] text-[#3B82F6]"
+                          : "inline-flex rounded-md border px-1.5 py-0.5 text-[10px]"
+                      }
+                    >
+                      {getLocationStageLabelAr(data.locationStage)}
+                    </span>
                   )}
                 </div>
                 {data.currentStation && (
-                  <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                    <MapPin className="size-3" /> المحطة الحالية: {data.currentStation}
+                  <div className="flex items-center gap-1.5 text-[11px] text-[#8B95A8]">
+                    <MapPin className="size-3.5 text-[#F97316]" /> المحطة الحالية: {data.currentStation}
                   </div>
                 )}
               </div>
