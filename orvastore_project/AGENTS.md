@@ -9,6 +9,7 @@ This repository uses the shadcn `base-nova` style. When the shadcn CLI reports `
 ## Hard Constraints & Architecture Invariants
 
 - See [CONSTRAINTS.md](./CONSTRAINTS.md) for non-negotiable production floors (Hostinger standalone deploy, Meta Pixel / CAPI integrity, email-free COD checkout defaults, and `@base-ui/react` rules).
+- Before building or changing UI, read [DESIGN.md](./DESIGN.md).
 
 <!-- BEGIN:nextjs-agent-rules -->
 
@@ -74,7 +75,7 @@ Keep a component inside its route until it is reused by another feature. Do not 
 ## Creating or extending a screen
 
 1. Inspect the closest current screen before writing code. Finance, Infrastructure, CRM, and Analytics are useful references. Do not use routes under `(legacy)` as references for new screens unless maintaining a legacy route.
-2. When reproducing a UI from a screenshot or image, follow its visual direction closely, including layout, hierarchy, spacing, component structure, and important details. Implement it with the project's existing components and semantic theme tokens rather than copying raw color values. If the design needs a color that is not available through the existing theme tokens, or the user explicitly requests a non-theme color, use a named color from Tailwind's default palette. Do not use arbitrary hex, RGB, HSL, or OKLCH values.
+2. When reproducing a UI from a screenshot, mockup, or design prompt, follow its layout, hierarchy, spacing, and component structure using the project's semantic theme tokens (`bg-background`, `bg-card`, `border-border`, `text-foreground`, `text-muted-foreground`, `text-primary`) — never override dashboard surfaces with page-scoped raw hex palettes, and never replace existing signature interactive components unless explicitly asked.
 3. Reuse the existing dashboard shell, local components, layout controls, and theme tokens.
 4. Break each new page into focused components inside the route's `_components/` directory. Keep `page.tsx` small and focused on composing those pieces.
 5. Never add `"use client"` to `page.tsx`. Move interactive or browser-dependent code into a dedicated Client Component.
