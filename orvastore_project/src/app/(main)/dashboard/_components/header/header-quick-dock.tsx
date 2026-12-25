@@ -31,6 +31,7 @@ import { WorkspaceWindowDrawer } from "@/components/dashboard/workspace-window-d
 import { Badge as ReuiBadge } from "@/components/reui/badge";
 import { Frame, FramePanel } from "@/components/reui/frame";
 import { Button } from "@/components/ui/button";
+import { RAINBOW_BUTTON_CLASS } from "@/components/ui/rainbow-button";
 import { gatewayHref } from "@/lib/navigation/gateways";
 import { orvaFetch } from "@/lib/orva-api";
 import type { StoreThemeTemplateId } from "@/lib/settings/storefront-theme";
@@ -129,12 +130,12 @@ export function HeaderQuickDock() {
     const deliveryReady = Boolean(
       snapshot?.redex?.isConfigured || snapshot?.couriers?.some((c) => c.isConfigured && c.enabled !== false),
     );
-    const adsReady = Boolean(
+    const _adsReady = Boolean(
       snapshot?.metaPixel?.isConfigured ||
         snapshot?.tiktokPixel?.isConfigured ||
         snapshot?.googleAnalytics?.isConfigured,
     );
-    const messagingReady = Boolean(snapshot?.telegram?.isConfigured || snapshot?.whatsappSettings?.enabled);
+    const _messagingReady = Boolean(snapshot?.telegram?.isConfigured || snapshot?.whatsappSettings?.enabled);
     const aiReady = Boolean(snapshot?.gemini?.isConfigured);
     const appsReady = Boolean(
       snapshot?.appsExtensions?.outgoingWebhookEnabled ||
@@ -272,7 +273,7 @@ export function HeaderQuickDock() {
               render={<Link href="/dashboard/gateways" />}
               size="sm"
               onClick={() => setGatewaysOpen(false)}
-              className="gap-1.5"
+              className={`${RAINBOW_BUTTON_CLASS} h-8 gap-1.5 rounded-lg px-4 text-xs`}
             >
               <Settings2 className="size-3.5" />
               <span>فتح البوبات الزمنية</span>
@@ -290,7 +291,7 @@ export function HeaderQuickDock() {
         }
       >
         {snapshotError ? (
-          <div className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+          <div className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-700 text-xs dark:text-amber-300">
             {snapshotError} — يمكنك المحاولة مجدداً بالضغط على «تحديث الحالة».
           </div>
         ) : null}
@@ -301,10 +302,10 @@ export function HeaderQuickDock() {
                 <FeatureIconTile icon={row.icon} tone={row.tone} size="sm" />
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="truncate font-semibold text-sm text-foreground">{row.title}</span>
+                    <span className="truncate font-semibold text-foreground text-sm">{row.title}</span>
                     <GatewayStatusBadge state={row.state} />
                   </div>
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground">{row.subtitle}</p>
+                  <p className="mt-0.5 truncate text-muted-foreground text-xs">{row.subtitle}</p>
                 </div>
               </div>
               <Button
@@ -371,7 +372,7 @@ export function HeaderQuickDock() {
                   {activeTemplate === "storefront_spree" ? "قالب سبري (Spree)" : "القالب الكلاسيكي"}
                 </ReuiBadge>
               </div>
-              <p className="text-xs text-muted-foreground leading-relaxed">
+              <p className="text-muted-foreground text-xs leading-relaxed">
                 يتحكّم قالب سبري بألوان المتجر، شريط الإعلانات، شبكة المنتجات، معرض الصور، وتصميم نموذج الدفع عند
                 الاستلام.
               </p>
@@ -384,7 +385,7 @@ export function HeaderQuickDock() {
                 <FeatureIconTile icon={LayoutTemplate} tone="primary" size="sm" />
                 <div className="min-w-0">
                   <div className="font-semibold text-sm">مصمم الهبوط</div>
-                  <div className="text-xs text-muted-foreground">ترتيب أقسام المنتج وتخصيص البلوكات</div>
+                  <div className="text-muted-foreground text-xs">ترتيب أقسام المنتج وتخصيص البلوكات</div>
                 </div>
               </div>
               <Button
@@ -405,7 +406,7 @@ export function HeaderQuickDock() {
                 <FeatureIconTile icon={PackagePlus} tone="success" size="sm" />
                 <div className="min-w-0">
                   <div className="font-semibold text-sm">منتج جديد</div>
-                  <div className="text-xs text-muted-foreground">إضافة منتج جديد للكتالوج وتخصيصه</div>
+                  <div className="text-muted-foreground text-xs">إضافة منتج جديد للكتالوج وتخصيصه</div>
                 </div>
               </div>
               <Button

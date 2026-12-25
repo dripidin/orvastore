@@ -94,6 +94,7 @@ export interface AiGatewayPanelProps {
   imageStudioFeedback: { type: "success" | "error"; message: string } | null;
   onSaveImageStudio: (next: ImageStudioProviderConfig) => Promise<void>;
   onClearImageStudioSecret: (field: "cloudflareApiToken" | "openaiCompatibleApiKey") => Promise<void>;
+  isDirty?: boolean;
 }
 
 export function AiGatewayPanel({
@@ -127,6 +128,7 @@ export function AiGatewayPanel({
   imageStudioFeedback,
   onSaveImageStudio,
   onClearImageStudioSecret,
+  isDirty = false,
 }: AiGatewayPanelProps) {
   const [showGeminiKey, setShowGeminiKey] = React.useState(false);
   const [advancedOpen, setAdvancedOpen] = React.useState(false);
@@ -162,7 +164,7 @@ export function AiGatewayPanel({
 
   return (
     <div className="space-y-4" dir="rtl">
-      <Card className="border-emerald-500/25 shadow-xs">
+      <Card className="border-emerald-500/25 shadow-xs" unsaved={isDirty}>
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>

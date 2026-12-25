@@ -97,10 +97,25 @@ export function AppsExtensionsHub({
   const showWebhookInputs =
     state.outgoingWebhookEnabled || Boolean(state.outgoingWebhookUrl.trim() || state.hasOutgoingWebhookSecret);
 
+  const isTrackingDirty =
+    state.ga4MeasurementId !== config.ga4MeasurementId ||
+    state.gtmContainerId !== config.gtmContainerId ||
+    state.metaDomainVerification !== config.metaDomainVerification ||
+    extraMetaInput !== config.extraMetaPixels.join(", ") ||
+    extraTikTokInput !== config.extraTikTokPixels.join(", ");
+
+  const isSyncDirty =
+    state.catalogFeedEnabled !== config.catalogFeedEnabled ||
+    state.googleSheetsSyncEnabled !== config.googleSheetsSyncEnabled ||
+    state.googleSheetsWebhookUrl !== config.googleSheetsWebhookUrl ||
+    state.outgoingWebhookEnabled !== config.outgoingWebhookEnabled ||
+    state.outgoingWebhookUrl !== config.outgoingWebhookUrl ||
+    Boolean(state.outgoingWebhookSecret?.trim());
+
   return (
     <div className="space-y-4" dir="rtl">
       {/* 1. Core Tracking & Domain Verification */}
-      <Card>
+      <Card unsaved={isTrackingDirty}>
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -197,7 +212,7 @@ export function AppsExtensionsHub({
       </Card>
 
       {/* 2. Catalog XML Feed + Google Sheets + Webhooks */}
-      <Card>
+      <Card unsaved={isSyncDirty}>
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 font-bold text-base">
             <Webhook className="size-4 text-primary" aria-hidden="true" />

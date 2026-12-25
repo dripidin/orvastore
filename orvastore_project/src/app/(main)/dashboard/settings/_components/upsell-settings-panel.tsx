@@ -26,8 +26,10 @@ export function UpsellSettingsPanel({ upsell, saving, feedback, onSave }: Upsell
     setUp(upsell);
   }, [upsell]);
 
+  const isDirty = React.useMemo(() => JSON.stringify(up) !== JSON.stringify(upsell), [up, upsell]);
+
   return (
-    <Card dir="rtl">
+    <Card dir="rtl" unsaved={isDirty}>
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

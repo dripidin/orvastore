@@ -77,6 +77,7 @@ export function StoreProtectionCard({ config, saving, feedback, onSave }: StoreP
   }, [config]);
 
   const cssCheck = React.useMemo(() => validateStorefrontCssSyntax(state.customCss), [state.customCss]);
+  const isDirty = React.useMemo(() => JSON.stringify(state) !== JSON.stringify(config), [state, config]);
 
   const appendCssPreset = (snippet: string) => {
     setState((prev) => {
@@ -118,7 +119,7 @@ export function StoreProtectionCard({ config, saving, feedback, onSave }: StoreP
   };
 
   return (
-    <Card dir="rtl">
+    <Card dir="rtl" unsaved={isDirty}>
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

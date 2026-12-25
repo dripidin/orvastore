@@ -116,6 +116,7 @@ export function WhatsAppGatewayPanel({
     wa.hasCloudAccessToken || wa.cloudPhoneNumberId.trim() || wa.wabaId?.trim() || wa.connectedVia === "meta_oauth",
   );
   const normalizedSupportPhone = normalizeAlgerianPhoneForWhatsApp(wa.businessPhoneNumber) ?? "213798282495";
+  const isDirty = React.useMemo(() => JSON.stringify(wa) !== JSON.stringify(whatsapp), [wa, whatsapp]);
 
   const handleOpenWaMeTest = () => {
     const sampleMessage = renderWhatsAppTemplate(wa.templates.confirm, {
@@ -308,7 +309,7 @@ export function WhatsAppGatewayPanel({
   };
 
   return (
-    <Card dir="rtl">
+    <Card dir="rtl" unsaved={isDirty}>
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

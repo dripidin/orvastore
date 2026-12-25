@@ -49,6 +49,7 @@ export interface TikTokGatewayPanelProps {
   onClearPixelId: () => void;
   callbackParams?: { get(name: string): string | null } | null;
   onStatusChange?: (summary: TikTokConnectionBadgeSummary) => void;
+  isDirty?: boolean;
 }
 
 function StatusBadge({ status, label }: { status: IntegrationStatus | string; label: string }) {
@@ -128,6 +129,7 @@ export function TikTokGatewayPanel({
   onClearPixelId,
   callbackParams,
   onStatusChange,
+  isDirty = false,
 }: TikTokGatewayPanelProps) {
   let badgeStatus = "not_configured";
   let badgeLabel = "غير مضبوط";
@@ -138,7 +140,7 @@ export function TikTokGatewayPanel({
 
   return (
     <div className="space-y-4">
-      <Card>
+      <Card unsaved={isDirty}>
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-1">

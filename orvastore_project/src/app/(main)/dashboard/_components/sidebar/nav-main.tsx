@@ -16,6 +16,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { RAINBOW_BUTTON_CLASS } from "@/components/ui/rainbow-button";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -44,7 +45,6 @@ import type {
 } from "@/navigation/sidebar/sidebar-items";
 
 import { QuickOrderDialog } from "../quick-order-dialog";
-import { TemporalGatewaysButtonBg } from "./temporal-gateways-button-bg";
 
 interface NavMainProps {
   readonly items: readonly NavGroup[];
@@ -303,8 +303,10 @@ function NavLinkItem({ item, isActive, showIconFallback, liveUnread = 0, spamCou
         className={cn(
           hasTrailingBadge && "pe-14",
           isTemporalGateways &&
-            "relative overflow-hidden border border-primary/25 [&>svg]:relative [&>svg]:z-10 [&>span]:relative [&>span]:z-10",
-          isTemporalGateways && isActive && "!bg-[#060e1a] !text-white shadow-sm",
+            cn(
+              RAINBOW_BUTTON_CLASS,
+              "h-9 w-full justify-start rounded-lg px-2.5 py-1.5 shadow-sm [&>span]:relative [&>span]:z-10 [&>svg]:relative [&>svg]:z-10",
+            ),
         )}
         render={
           <Link
@@ -321,7 +323,6 @@ function NavLinkItem({ item, isActive, showIconFallback, liveUnread = 0, spamCou
         tooltip={item.title}
         isActive={isActive}
       >
-        {isTemporalGateways ? <TemporalGatewaysButtonBg isActive={isActive} /> : null}
         <NavLinkIcon item={item} showFallback={showIconFallback} />
         <span className={cn(isTemporalGateways && "font-semibold")}>{item.title}</span>
       </SidebarMenuButton>
@@ -334,7 +335,7 @@ function NavLinkItem({ item, isActive, showIconFallback, liveUnread = 0, spamCou
           {spamCount > 99 ? "99+" : spamCount}
         </SidebarMenuBadge>
       ) : (
-        <NavItemBadge badge={item.badge} onTemporalBg={isTemporalGateways && isActive} />
+        <NavItemBadge badge={item.badge} onTemporalBg={isTemporalGateways} />
       )}
     </SidebarMenuItem>
   );
@@ -414,7 +415,7 @@ function NavCollapsibleItem({ item, isActive, defaultOpen, isSubItemActive }: Na
       >
         {Icon && <Icon />}
         <span>{item.title}</span>
-        <ChevronRight className="ms-auto transition-transform duration-200 rtl:rotate-180 group-data-panel-open/menu-button:rotate-90 rtl:group-data-panel-open/menu-button:rotate-90" />
+        <ChevronRight className="ms-auto transition-transform duration-200 group-data-panel-open/menu-button:rotate-90 rtl:rotate-180 rtl:group-data-panel-open/menu-button:rotate-90" />
       </CollapsibleTrigger>
       <NavItemBadge badge={item.badge} />
 
@@ -461,7 +462,7 @@ function NavItemBadge({ badge, onTemporalBg = false }: { badge?: NavBadge; onTem
         badge === "new" &&
           (onTemporalBg
             ? "border-emerald-300/40 bg-emerald-500/25 text-white"
-            : "border-success/25 bg-success/10 text-success-foreground dark:text-success peer-hover/menu-button:text-success-foreground peer-data-active/menu-button:text-success-foreground"),
+            : "border-success/25 bg-success/10 text-success-foreground peer-hover/menu-button:text-success-foreground peer-data-active/menu-button:text-success-foreground dark:text-success"),
         badge === "soon" && "border-border text-muted-foreground",
       )}
     >

@@ -98,6 +98,9 @@ export function ImageStudioProviderCard({
     statusText = "تلقائي (Gemini)";
   }
 
+  const isDirty =
+    JSON.stringify(draft) !== JSON.stringify(value) || Boolean(cfTokenInput.trim()) || Boolean(oaiKeyInput.trim());
+
   let primaryIcon = <Save className="size-3.5" aria-hidden="true" />;
   if (saving) {
     primaryIcon = <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />;
@@ -106,7 +109,7 @@ export function ImageStudioProviderCard({
   }
 
   return (
-    <Card className="border-sky-500/20" dir="rtl">
+    <Card className="border-sky-500/20" dir="rtl" unsaved={isDirty}>
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

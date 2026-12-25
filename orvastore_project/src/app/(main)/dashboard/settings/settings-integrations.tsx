@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RAINBOW_BUTTON_CLASS } from "@/components/ui/rainbow-button";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FileDropzone } from "@/components/uploads/file-dropzone";
@@ -1624,6 +1625,25 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
       onConnectAdsOAuth={handleConnectMetaAdsOAuth}
       onDisconnectAds={handleDisconnectMetaAds}
       adsOAuthBusy={adsOAuthBusy}
+      isDirty={Boolean(
+        serverSettings?.metaPixel &&
+          (metaEnabled !== Boolean(serverSettings.metaPixel.enabled) ||
+            metaCapiEnabled !== (serverSettings.metaPixel.capiEnabled !== false) ||
+            metaOrderDeliveredEnabled !== (serverSettings.metaPixel.orderDeliveredEnabled !== false) ||
+            metaPixelId !== (serverSettings.metaPixel.pixelId || "") ||
+            metaAppId !== (serverSettings.metaPixel.metaAppId ?? "") ||
+            metaAdAccountId !== (serverSettings.metaPixel.metaAdAccountId ?? "") ||
+            metaTestEventCode !== (serverSettings.metaPixel.testEventCode ?? "") ||
+            metaUsdToDzdRate !==
+              String(
+                serverSettings.metaPixel.usdToDzdRate && serverSettings.metaPixel.usdToDzdRate > 0
+                  ? serverSettings.metaPixel.usdToDzdRate
+                  : 245,
+              ) ||
+            Boolean(metaCapiToken.trim()) ||
+            Boolean(metaAppSecret.trim()) ||
+            Boolean(metaAdsToken.trim())),
+      )}
     />
   );
 
@@ -1651,6 +1671,12 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
       onClearPixelId={() => void handleClearTikTokPixelId()}
       callbackParams={searchParams}
       onStatusChange={setTiktokStatusSummary}
+      isDirty={Boolean(
+        serverSettings?.tiktokPixel &&
+          (ttPixelEnabled !== (serverSettings.tiktokPixel.enabled !== false) ||
+            ttPixelId !== (serverSettings.tiktokPixel.pixelId || "") ||
+            Boolean(ttEventsApiToken.trim())),
+      )}
     />
   );
 
@@ -1676,6 +1702,12 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
       onTest={() => void handleTestTelegram()}
       onSendTestAlert={() => void handleSendTestTelegramAlert()}
       onClear={() => void handleClearTelegram()}
+      isDirty={Boolean(
+        serverSettings?.telegram &&
+          (tgEnabled !== Boolean(serverSettings.telegram.enabled) ||
+            tgChatId !== (serverSettings.telegram.chatId || "") ||
+            Boolean(tgBotToken.trim())),
+      )}
     />
   );
 
@@ -1692,8 +1724,16 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
 
   const deliveryGatewayNode = <MultiCourierManagerCard />;
 
+  const storeGeneralDirty = Boolean(
+    serverSettings?.store &&
+      (brandName !== (serverSettings.store.brandName || "ORVA Store") ||
+        storeLanguage !== (serverSettings.store.language || "ar") ||
+        languageMode !== (serverSettings.store.languageMode || "fixed") ||
+        storeLogoUrl !== (serverSettings.store.logoUrl || "/images/orva-logo.png")),
+  );
+
   const storeGeneralNode = (
-    <Card>
+    <Card unsaved={storeGeneralDirty}>
       <CardHeader className="items-center text-center">
         <CardTitle className="flex items-center justify-center gap-2 font-bold text-base">
           <Globe className="size-4 text-primary" />
@@ -1908,6 +1948,15 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
       imageStudioFeedback={imageStudioFeedback}
       onSaveImageStudio={handleSaveImageStudioConfig}
       onClearImageStudioSecret={handleClearImageStudioSecret}
+      isDirty={Boolean(
+        serverSettings?.geminiAi &&
+          (geminiEnabled !== Boolean(serverSettings.geminiAi.enabled) ||
+            geminiName !== (serverSettings.geminiAi.name || "Orva Agent AI") ||
+            geminiProjectName !== (serverSettings.geminiAi.projectName || "projects/347934146406") ||
+            geminiProjectNumber !== (serverSettings.geminiAi.projectNumber || "347934146406") ||
+            geminiModel !== (serverSettings.geminiAi.model || "auto") ||
+            Boolean(geminiApiKey.trim())),
+      )}
     />
   );
 
@@ -2026,12 +2075,13 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
           <Button
             nativeButton={false}
             render={<Link href="/dashboard/gateways" />}
-            variant="outline"
             size="sm"
-            className="gap-1.5 text-xs"
+            className={`${RAINBOW_BUTTON_CLASS} h-8 gap-1.5 rounded-lg px-3.5 text-xs`}
           >
-            <Cable className="size-3.5" aria-hidden="true" />
-            <span>بوابات الربط ({gatewayCards.filter((g) => g.state === "connected").length}/7)</span>
+            <Cable className="relative z-10 size-3.5" aria-hidden="true" />
+            <span className="relative z-10">
+              البوبات الزمنية ({gatewayCards.filter((g) => g.state === "connected").length}/7)
+            </span>
           </Button>
         </div>
       </div>

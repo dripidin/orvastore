@@ -61,6 +61,21 @@
   --color-sidebar-ring: var(--sidebar-ring);
   --font-heading: var(--font-sans);
   --font-sans: var(--font-sans);
+  --color-color-1: hsl(var(--color-1));
+  --color-color-2: hsl(var(--color-2));
+  --color-color-3: hsl(var(--color-3));
+  --color-color-4: hsl(var(--color-4));
+  --color-color-5: hsl(var(--color-5));
+  --animate-rainbow: rainbow var(--speed, 2s) infinite linear;
+}
+
+@keyframes rainbow {
+  0% {
+    background-position: 0%;
+  }
+  100% {
+    background-position: 200%;
+  }
 }
 
 /* Default theme styles (used when no data-theme-preset is set or when 'default' is selected).
@@ -113,6 +128,11 @@ These serve as the fallback; there is no separate default.css file. */
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
+  --color-1: 0 100% 63%;
+  --color-2: 270 100% 63%;
+  --color-3: 210 100% 63%;
+  --color-4: 195 100% 63%;
+  --color-5: 90 100% 63%;
 }
 
 .dark {
@@ -359,4 +379,40 @@ html[data-order-transition="true"]::view-transition-new(root) {
   html[data-order-transition="true"]::view-transition-new(root) {
     animation-duration: 1ms !important;
   }
+}
+
+/* Modified-but-unsaved Settings / Gateways card indicator:
+ * 3-point glowing line spaced 21% apart (29% glowing orange, 50% vibrant cold cyan, 71% glowing orange) */
+:is([data-slot="card"], [data-slot="frame-panel"])[data-unsaved="true"] {
+  position: relative;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px rgba(255, 115, 0, 0.34),
+    0 0 22px -6px rgba(0, 229, 255, 0.24);
+}
+
+:is([data-slot="card"], [data-slot="frame-panel"])[data-unsaved="true"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: auto;
+  inset-inline: 0;
+  z-index: 20;
+  height: 9px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 8%, #ff7300 29%, #00e5ff 50%, #ff8811 71%, transparent 92%);
+  filter: blur(7px);
+  opacity: 0.88;
+}
+
+:is([data-slot="card"], [data-slot="frame-panel"])[data-unsaved="true"]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: auto;
+  inset-inline: 0;
+  z-index: 21;
+  height: 2.5px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 8%, #ff7300 29%, #00e5ff 50%, #ff8811 71%, transparent 92%);
 }

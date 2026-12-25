@@ -156,6 +156,7 @@ export interface MetaSettingsSectionProps {
   onConnectAdsOAuth: () => Promise<void>;
   onDisconnectAds: () => Promise<void>;
   adsOAuthBusy?: boolean;
+  isDirty?: boolean;
 }
 
 type StatusTone = "success" | "warning" | "destructive" | "muted";
@@ -192,12 +193,14 @@ function SettingsGroup({
   title,
   description,
   fullWidth = false,
+  unsaved = false,
   children,
 }: {
   id: string;
   title: string;
   description?: string;
   fullWidth?: boolean;
+  unsaved?: boolean;
   children: React.ReactNode;
 }) {
   if (fullWidth) {
@@ -210,7 +213,9 @@ function SettingsGroup({
           {description ? <p className="text-muted-foreground text-xs leading-relaxed">{description}</p> : null}
         </div>
         <Frame spacing="xs" className="w-full min-w-0">
-          <FramePanel className="p-3.5 sm:p-4">{children}</FramePanel>
+          <FramePanel className="p-3.5 sm:p-4" data-unsaved={unsaved ? "true" : undefined}>
+            {children}
+          </FramePanel>
         </Frame>
       </section>
     );
@@ -225,7 +230,9 @@ function SettingsGroup({
         {description ? <p className="text-muted-foreground text-xs leading-relaxed">{description}</p> : null}
       </div>
       <Frame spacing="xs" className="w-full min-w-0 md:col-span-3">
-        <FramePanel className="p-3.5 sm:p-4">{children}</FramePanel>
+        <FramePanel className="p-3.5 sm:p-4" data-unsaved={unsaved ? "true" : undefined}>
+          {children}
+        </FramePanel>
       </Frame>
     </section>
   );
@@ -323,6 +330,7 @@ export function MetaSettingsSection({
   onConnectAdsOAuth,
   onDisconnectAds,
   adsOAuthBusy = false,
+  isDirty = false,
 }: MetaSettingsSectionProps) {
   const [adsLoading, setAdsLoading] = React.useState<boolean>(false);
   const [adsConnected, setAdsConnected] = React.useState<boolean>(false);
@@ -453,7 +461,12 @@ export function MetaSettingsSection({
 
       <TabsContent value="setup" className="mt-0 space-y-5">
         {/* 1) Connection */}
-        <SettingsGroup id="meta-connection-heading" title="الاتصال" description="معرّف البكسل ورمز الوصول وسعر الصرف.">
+        <SettingsGroup
+          id="meta-connection-heading"
+          title="الاتصال"
+          description="معرّف البكسل ورمز الوصول وسعر الصرف."
+          unsaved={isDirty}
+        >
           <div className="space-y-5">
             <div role="status" aria-live="polite">
               {feedback && (
@@ -619,6 +632,7 @@ export function MetaSettingsSection({
           id="meta-tracking-heading"
           title="التتبع"
           description="تفعيل بكسل المتصفح وخادم الأحداث ونطاق الصفحات."
+          unsaved={isDirty}
         >
           <div className="space-y-5">
             <Field orientation="horizontal" className="items-center justify-between gap-4">
@@ -1020,6 +1034,7 @@ export function MetaSettingsSection({
           id="meta-ads-heading"
           title="بيانات الإعلانات"
           description="ربط حساب إعلانات Meta لقراءة الحملات والإنفاق وحساب العائد، مع إمكانية التخصيص لكل نسخة متجر."
+          unsaved={isDirty}
         >
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">

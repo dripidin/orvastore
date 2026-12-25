@@ -83,6 +83,11 @@ export function ThemeFormCustomizerCard({
     setActiveTab(next);
   };
 
+  const isDirty = React.useMemo(
+    () => template !== themeTemplate || JSON.stringify(spree) !== JSON.stringify(spreeTheme),
+    [template, themeTemplate, spree, spreeTheme],
+  );
+
   return (
     <div className="space-y-5" dir="rtl">
       {feedback && (
@@ -93,7 +98,7 @@ export function ThemeFormCustomizerCard({
 
       {/* المنطقة الحارة: اختيار القالب الأساسي وحفظ التغييرات */}
       <Frame spacing="default">
-        <FramePanel className="space-y-4">
+        <FramePanel className="space-y-4" data-unsaved={isDirty ? "true" : undefined}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <FeatureIconTile icon={Palette} tone="warning" size="sm" />
@@ -104,7 +109,7 @@ export function ThemeFormCustomizerCard({
                     {template === "storefront_spree" ? "قالب سبري مفعّل" : "القالب الكلاسيكي مفعّل"}
                   </ReuiBadge>
                 </div>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-muted-foreground text-xs">
                   اختر قالب المتجر وخصّص الهوية وواجهة المتجر، وعاين النتيجة فوراً قبل الحفظ.
                 </p>
               </div>
@@ -139,7 +144,7 @@ export function ThemeFormCustomizerCard({
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="font-bold text-sm text-foreground">قالب سبري (Spree)</span>
+                  <span className="font-bold text-foreground text-sm">قالب سبري (Spree)</span>
                   <ReuiBadge variant="info-light" size="xs">
                     <Sparkles className="size-3" />
                     الافتراضي العصري
@@ -152,7 +157,7 @@ export function ThemeFormCustomizerCard({
                   </ReuiBadge>
                 )}
               </div>
-              <p className="mt-1.5 text-xs text-muted-foreground leading-relaxed">
+              <p className="mt-1.5 text-muted-foreground text-xs leading-relaxed">
                 شبكة منتجات عصرية، بحث وفلاتر سريعة، معرض صور بتكبير كامل، وتخصيص متكامل للهوية ونموذج الدفع.
               </p>
             </button>
@@ -167,7 +172,7 @@ export function ThemeFormCustomizerCard({
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-sm text-foreground">القالب الكلاسيكي</span>
+                <span className="font-bold text-foreground text-sm">القالب الكلاسيكي</span>
                 {template === "orva_classic" && (
                   <ReuiBadge variant="success-light" size="xs">
                     <CheckCircle2 className="size-3" />
@@ -175,7 +180,7 @@ export function ThemeFormCustomizerCard({
                   </ReuiBadge>
                 )}
               </div>
-              <p className="mt-1.5 text-xs text-muted-foreground leading-relaxed">
+              <p className="mt-1.5 text-muted-foreground text-xs leading-relaxed">
                 أسلوب صفحات الباقات الترويجية السريعة مع شريط الإشعارات وخلفية المتجر الكلاسيكية.
               </p>
             </button>
@@ -213,7 +218,7 @@ export function ThemeFormCustomizerCard({
                             key={preset.id}
                             type="button"
                             onClick={() => updateSpree("accentPreset", preset.id)}
-                            className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors ${
+                            className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 font-semibold text-xs transition-colors ${
                               spree.accentPreset === preset.id
                                 ? "border-primary bg-primary/10 text-foreground"
                                 : "border-border bg-background text-muted-foreground hover:bg-muted/40"
@@ -370,12 +375,12 @@ export function ThemeFormCustomizerCard({
                 >
                   <div className="overflow-hidden rounded-2xl border bg-white text-slate-900 shadow-sm">
                     {spree.showNoticeBar ? (
-                      <div className="bg-slate-900 px-3 py-1.5 text-center text-[10px] font-medium text-white truncate">
+                      <div className="truncate bg-slate-900 px-3 py-1.5 text-center font-medium text-[10px] text-white">
                         {spree.noticeBarTextAr}
                       </div>
                     ) : null}
 
-                    <div className="flex items-center justify-between border-b px-3 py-2 text-xs font-bold">
+                    <div className="flex items-center justify-between border-b px-3 py-2 font-bold text-xs">
                       <span>متجر أورفا</span>
                       <div className="flex items-center gap-1.5">
                         {spree.showHeaderSearch ? (
@@ -390,13 +395,13 @@ export function ThemeFormCustomizerCard({
                     </div>
 
                     <div className="space-y-2.5 bg-slate-50 p-3.5 text-center">
-                      <div className="text-sm font-black leading-snug text-slate-950">{spree.heroHeadingAr}</div>
-                      <p className="text-[11px] text-slate-500 line-clamp-2">{spree.heroSubheadingAr}</p>
+                      <div className="font-black text-slate-950 text-sm leading-snug">{spree.heroHeadingAr}</div>
+                      <p className="line-clamp-2 text-[11px] text-slate-500">{spree.heroSubheadingAr}</p>
                       <div className="flex justify-center gap-1.5 pt-1">
-                        <span className={`rounded-lg px-3 py-1 text-[11px] font-bold ${spreeAccentBtnClass}`}>
+                        <span className={`rounded-lg px-3 py-1 font-bold text-[11px] ${spreeAccentBtnClass}`}>
                           {spree.heroPrimaryCtaAr}
                         </span>
-                        <span className="rounded-lg border bg-white px-3 py-1 text-[11px] font-semibold text-slate-700">
+                        <span className="rounded-lg border bg-white px-3 py-1 font-semibold text-[11px] text-slate-700">
                           {spree.heroSecondaryCtaAr}
                         </span>
                       </div>
@@ -420,12 +425,12 @@ export function ThemeFormCustomizerCard({
                               }`}
                             >
                               {spree.showSaleBadge ? (
-                                <span className="absolute top-1 right-1 rounded bg-red-600 px-1 text-[9px] font-bold text-white">
+                                <span className="absolute top-1 right-1 rounded bg-red-600 px-1 font-bold text-[9px] text-white">
                                   -25%
                                 </span>
                               ) : null}
                               {spree.showFreeShippingBadge ? (
-                                <span className="absolute bottom-1 left-1 rounded bg-emerald-600 px-1 text-[9px] font-bold text-white">
+                                <span className="absolute bottom-1 left-1 rounded bg-emerald-600 px-1 font-bold text-[9px] text-white">
                                   توصيل مجاني
                                 </span>
                               ) : null}

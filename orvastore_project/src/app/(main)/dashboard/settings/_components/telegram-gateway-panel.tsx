@@ -33,6 +33,7 @@ interface TelegramGatewayPanelProps {
   onTest: () => void;
   onSendTestAlert: () => void;
   onClear: () => void;
+  isDirty?: boolean;
 }
 
 export function TelegramGatewayPanel({
@@ -55,11 +56,12 @@ export function TelegramGatewayPanel({
   onTest,
   onSendTestAlert,
   onClear,
+  isDirty = false,
 }: TelegramGatewayPanelProps) {
   const [showToken, setShowToken] = React.useState(false);
 
   return (
-    <Card dir="rtl">
+    <Card dir="rtl" unsaved={isDirty}>
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="flex items-center gap-2 font-bold text-base">
