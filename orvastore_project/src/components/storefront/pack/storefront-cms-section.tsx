@@ -3,8 +3,9 @@
 import Image from "next/image";
 import Link from "next/link";
 
-import { CheckCircle2, Phone, ShieldCheck, ShoppingBag, Star, Truck } from "lucide-react";
+import { CheckCircle2, Phone, ShieldCheck, ShoppingBag, Truck } from "lucide-react";
 
+import { ReviewsSlider } from "@/components/storefront/pack/ReviewsSlider";
 import { shouldUseUnoptimizedImage } from "@/lib/media/image-utils";
 import { resolveNodeAlignment, resolveRtlFlexJustify, type SectionNode, type Settings } from "@/lib/page-builder";
 import { cn } from "@/lib/utils";
@@ -19,27 +20,6 @@ export interface StorefrontCatalogPreviewItem {
   originalPriceDzd: number | null;
   categoryId?: string | null;
 }
-
-const TESTIMONIAL_SAMPLES = [
-  {
-    id: "rev_dz_1",
-    author: "أمين ب.",
-    wilaya: "الجزائر العاصمة",
-    text: "جودة ممتازة وتوصيل سريع في الموعد، والموزع سمح لي بمعاينة الطرد قبل الدفع.",
-  },
-  {
-    id: "rev_dz_2",
-    author: "سفيان م.",
-    wilaya: "وهران",
-    text: "نفس المواصفات المذكورة تماماً، خدمة زبائن محترمة وسهولة في الطلب.",
-  },
-  {
-    id: "rev_dz_3",
-    author: "ياسين ك.",
-    wilaya: "سطيف",
-    text: "تعامل راقٍ وتغليف محكم، وصلت الطلبية في أقل من 48 ساعة.",
-  },
-] as const;
 
 const FEATURE_COLUMN_SAMPLES = [
   { id: "fc_1", title: "جودة أصلية مضمونة", desc: "فحص دقيق لكل منتج قبل الشحن لضمان أفضل أداء.", icon: "shield" },
@@ -383,49 +363,8 @@ export function StorefrontCmsSection({
     }
 
     case "testimonials": {
-      const heading = String(effective.heading ?? "تجارب عملائنا عبر الولايات");
-      const cols = typeof effective.columns === "number" ? Math.min(3, Math.max(1, effective.columns)) : 2;
-
-      return (
-        <section className="mx-auto max-w-7xl space-y-5 px-4 sm:px-6" dir="rtl">
-          <h2
-            className={cn("font-black text-xl sm:text-2xl", !align && "text-center")}
-            style={{ fontFamily: "var(--theme-font-heading, inherit)" }}
-          >
-            {heading}
-          </h2>
-          <div
-            className="grid grid-cols-1 gap-4 md:grid-cols-2"
-            style={{ gridTemplateColumns: cols === 3 ? "repeat(3, minmax(0, 1fr))" : undefined }}
-          >
-            {TESTIMONIAL_SAMPLES.slice(0, Math.max(2, cols)).map((rev) => (
-              <article
-                key={rev.id}
-                className="space-y-2 border p-5"
-                style={{
-                  backgroundColor: "var(--theme-color-surface, #ffffff)",
-                  borderColor: "var(--theme-color-border, #e2e8f0)",
-                  borderRadius: "var(--theme-radius-md, 14px)",
-                }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-sm">
-                    {rev.author} — {rev.wilaya}
-                  </span>
-                  <div className="flex items-center gap-0.5 text-amber-500">
-                    <Star className="size-3.5 fill-amber-500" />
-                    <Star className="size-3.5 fill-amber-500" />
-                    <Star className="size-3.5 fill-amber-500" />
-                    <Star className="size-3.5 fill-amber-500" />
-                    <Star className="size-3.5 fill-amber-500" />
-                  </div>
-                </div>
-                <p className="text-xs leading-relaxed opacity-85 sm:text-sm">{rev.text}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-      );
+      const heading = String(effective.heading ?? "آراء زبائننا").trim() || "آراء زبائننا";
+      return <ReviewsSlider heading={heading} />;
     }
 
     case "footer": {

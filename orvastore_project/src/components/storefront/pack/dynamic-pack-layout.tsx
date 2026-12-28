@@ -20,6 +20,7 @@ import {
 import { MediaGalleryLightbox } from "@/components/storefront/pack/media-gallery-lightbox";
 import { OfferCountdown } from "@/components/storefront/pack/offer-countdown";
 import { PackCrossSell } from "@/components/storefront/pack/pack-cross-sell";
+import { ReviewsSlider } from "@/components/storefront/pack/ReviewsSlider";
 import { StickyMobileOrderBar } from "@/components/storefront/pack/sticky-mobile-order-bar";
 import {
   type StorefrontCatalogPreviewItem,
@@ -76,6 +77,13 @@ import { cn } from "@/lib/utils";
 
 const SPLIT_START_COLUMN_TYPES = new Set(["gallery", "title", "subtitle", "description"]);
 const STAR_SLOTS = [1, 2, 3, 4, 5] as const;
+const PACK2_REVIEWS_SECTION_ID = "sec_3529838ef8b3";
+const PACK2_REVIEWS_HEADING = "آراء زبائننا";
+
+function isPack2LegacyReviewsSection(packSlug: string, section: SectionNode, effective: Settings): boolean {
+  if (packSlug !== "pack2" || section.type !== "rich_text_image") return false;
+  return section.id === PACK2_REVIEWS_SECTION_ID || String(effective.heading ?? "").trim() === PACK2_REVIEWS_HEADING;
+}
 
 export interface DynamicPackLayoutProps {
   /** Catalog id sent with the order (slug uppercased, e.g. PACK1). */
@@ -776,6 +784,9 @@ export function DynamicPackLayout({
     if (astSec.type === "orderForm" && !showOrderForm && monochrome) return null;
 
     const effective = resolveNodeWithBindings(astSec, "desktop", liveDataCtx);
+    if (isPack2LegacyReviewsSection(pack.slug, astSec, effective)) {
+      return null;
+    }
     const rule = effective["visibility.condition"];
     const cond = evaluateDisplayCondition(effective, "desktop", liveDataCtx);
     if (!cond.visible && rule !== "desktop_only" && rule !== "mobile_only") {
@@ -990,6 +1001,18 @@ export function DynamicPackLayout({
     );
   };
 
+  const hasVisibleReviewsSection = activeSchema.sections.some((s) => s.visible && s.type === "reviews");
+  const shouldInjectPack2Reviews = pack.slug === "pack2" && !hasVisibleReviewsSection;
+  const legacyPack2ReviewsNode = activeSchema.sections.find(
+    (s) => s.type === "rich_text_image" && (s.id === PACK2_REVIEWS_SECTION_ID || String(s.settings.heading ?? "").trim() === PACK2_REVIEWS_HEADING),
+  );
+  const gallerySecNode = activeSchema.sections.find((s) => s.type === "gallery");
+  const pack2ReviewsMobOrder =
+    (legacyPack2ReviewsNode ? mobileOrderIndexMap.get(legacyPack2ReviewsNode.id) : undefined) ??
+    (gallerySecNode && mobileOrderIndexMap.has(gallerySecNode.id)
+      ? (mobileOrderIndexMap.get(gallerySecNode.id) ?? 2) + 1
+      : 3);
+
   const showComparePrice = showPriceBefore && hasDiscount && activeOrigPriceDzd !== null;
   const isSplitMode = effectiveDesktopLayoutMode === "split";
   const containerMaxWidthStyle = hasCustomContainerWidth
@@ -1046,9 +1069,18 @@ export function DynamicPackLayout({
                   </div>
                 </section>
 
-                {splitBelowSections.length > 0 && (
+                {(splitBelowSections.length > 0 || shouldInjectPack2Reviews) && (
                   <div className="contents lg:block lg:space-y-12" style={sectionGapStyle}>
                     {splitBelowSections.map((sec) => renderAstSection(sec))}
+                    {shouldInjectPack2Reviews && (
+                      <div
+                        data-section-id="pack2_reviews_slider"
+                        style={{ "--mob-order": pack2ReviewsMobOrder } as React.CSSProperties}
+                        className="w-full max-lg:[order:var(--mob-order)]"
+                      >
+                        <ReviewsSlider />
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1060,6 +1092,15 @@ export function DynamicPackLayout({
               >
                 {renderBreadcrumbs()}
                 {visibleAstSections.map((sec) => renderAstSection(sec))}
+                {shouldInjectPack2Reviews && (
+                  <div
+                    data-section-id="pack2_reviews_slider"
+                    style={{ "--mob-order": pack2ReviewsMobOrder } as React.CSSProperties}
+                    className="w-full max-lg:[order:var(--mob-order)]"
+                  >
+                    <ReviewsSlider />
+                  </div>
+                )}
               </section>
             )}
 
@@ -1148,7 +1189,10 @@ export function DynamicPackLayout({
             </div>
           </section>
 
-          <div className="flex flex-col gap-12 sm:gap-16">{monoLowerSections.map((sec) => renderAstSection(sec))}</div>
+          <div className="flex flex-col gap-12 sm:gap-16">
+            {monoLowerSections.map((sec) => renderAstSection(sec))}
+            {shouldInjectPack2Reviews && <ReviewsSlider />}
+          </div>
         </div>
       </OrderFormStyleProvider>
     </ThemeProvider>

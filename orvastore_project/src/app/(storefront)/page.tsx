@@ -8,6 +8,7 @@ import { ProductGrid } from "@/components/storefront/catalog/product-card";
 import { SpreeHeroSection } from "@/components/storefront/catalog/spree-theme-primitives";
 import { CrownPartnerSection } from "@/components/storefront/home/crown-partner-section";
 import { ProductRequestForm } from "@/components/storefront/home/product-request-form";
+import { ReviewsSlider } from "@/components/storefront/pack/ReviewsSlider";
 import { listPublishedProducts } from "@/lib/catalog/server";
 import { safeJsonForScript } from "@/lib/security/html-csv-sanitize";
 import { buildStorefrontHomeJsonLd, ORVA_CANONICAL_ORIGIN } from "@/lib/seo/storefront-schema";
@@ -90,6 +91,7 @@ export default async function StorefrontHomePage() {
           <ProductGrid products={gridProducts} themeTemplate="storefront_spree" spreeTheme={spreeTheme} />
         </section>
 
+        <ReviewsSlider />
         <ProductRequestForm />
         <CrownPartnerSection />
       </div>
@@ -353,6 +355,9 @@ export default async function StorefrontHomePage() {
           </div>
         </div>
       </section>
+
+      {/* Customer reviews slider */}
+      <ReviewsSlider />
 
       {/* Customer product requests */}
       <ProductRequestForm />

@@ -38,6 +38,7 @@ import { NodeErrorBoundary } from "@/components/page-builder/node-error-boundary
 import { SectionDivider } from "@/components/page-builder/section-divider";
 import { PromoBlocksSection } from "@/components/storefront/pack/landing-rich-blocks";
 import { GalleryDotIndicators } from "@/components/storefront/pack/media-gallery-lightbox";
+import { ReviewsSlider } from "@/components/storefront/pack/ReviewsSlider";
 import { formatShippingBadgeAr } from "@/lib/delivery/shipping-policy";
 import { ALGERIA_69_WILAYAS } from "@/lib/geo/wilayas-69";
 import { shouldUseUnoptimizedImage } from "@/lib/media/image-utils";
@@ -648,28 +649,16 @@ const MemoSectionView = React.memo(function SectionView({
       case "testimonials":
         return (
           <div className="space-y-2">
-            <h3 className="font-bold text-sm">
+            <h3 className="text-center font-bold text-sm">
               <EditableText
                 nodeId={section.id}
                 fieldKey="heading"
-                value={String(effective.heading ?? "آراء عملائنا")}
+                value={String(effective.heading ?? "آراء زبائننا")}
                 onCommit={onInlineEdit}
               />
             </h3>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {["الجزائر العاصمة", "وهران"].map((wilaya) => (
-                <div
-                  key={wilaya}
-                  className="border p-2.5 text-xs"
-                  style={{ borderRadius: "var(--theme-radius-md, 12px)" }}
-                >
-                  <div className="mb-1 flex items-center gap-1 text-amber-500">
-                    <Star className="size-3 fill-current" />
-                    <span className="font-bold text-slate-900">تقييم موثق — {wilaya}</span>
-                  </div>
-                  <p className="text-[11px] opacity-80">جودة ممتازة وتوصيل سريع في الموعد.</p>
-                </div>
-              ))}
+            <div className="pointer-events-none">
+              <ReviewsSlider heading="" />
             </div>
           </div>
         );
@@ -1441,7 +1430,9 @@ const MemoSectionView = React.memo(function SectionView({
           <div className="space-y-1.5 text-xs">
             <div className="font-bold">آراء وتقييمات الزبائن ({reviews.length})</div>
             {reviews.length === 0 ? (
-              <p className="text-[11px] opacity-70">تقييمات افتراضية موثقة للمنتج — خصّصها من باني المحتوى.</p>
+              <div className="pointer-events-none">
+                <ReviewsSlider />
+              </div>
             ) : (
               <div className="space-y-1.5">
                 {reviews.slice(0, 2).map((rev) => (
