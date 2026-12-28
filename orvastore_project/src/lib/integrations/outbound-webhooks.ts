@@ -46,6 +46,7 @@ export async function dispatchSafeWebhookPost(params: {
       method: "POST",
       headers,
       body: bodyString,
+      redirect: "error",
       signal: AbortSignal.timeout(4000),
     });
     return { success: res.ok, status: res.status };
@@ -120,6 +121,7 @@ async function sendTelegramHtmlAlert(botToken: string, chatId: string, html: str
         parse_mode: "HTML",
         disable_web_page_preview: true,
       }),
+      redirect: "error",
       signal: AbortSignal.timeout(4500),
     });
     return res.ok;

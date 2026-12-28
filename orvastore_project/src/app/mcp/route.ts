@@ -23,6 +23,39 @@ const MAX_BODY_BYTES = 64 * 1024;
 const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26"] as const;
 const DEFAULT_PROTOCOL_VERSION = "2025-06-18";
 
+async function readRequestBodyWithLimit(request: NextRequest, maxBytes: number): Promise<string | null> {
+  const contentLengthHeader = request.headers.get("content-length");
+  if (contentLengthHeader) {
+    const declared = Number.parseInt(contentLengthHeader, 10);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      return null;
+    }
+  }
+  if (!request.body) {
+    const text = await request.text();
+    return Buffer.byteLength(text, "utf8") > maxBytes ? null : text;
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total).toString("utf8");
+}
+
 const SERVER_INFO = {
   name: "orva-store-admin-mcp",
   title: "ORVA Store Protected Admin MCP Server",
@@ -135,9 +168,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // 4. Reject bodies larger than 64 KB
-  const rawBody = await request.text();
-  if (Buffer.byteLength(rawBody, "utf8") > MAX_BODY_BYTES) {
+  // 4. Reject bodies larger than 64 KB before buffering full text
+  const rawBody = await readRequestBodyWithLimit(request, MAX_BODY_BYTES);
+  if (rawBody === null) {
     return NextResponse.json(
       { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request body exceeds 64 KB limit." } },
       { status: 413, headers: corsHeaders },

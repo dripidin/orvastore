@@ -28,6 +28,7 @@ import type {
 } from "@/lib/risk/contracts";
 import { updateCustomerRiskReputation } from "@/lib/risk/order-risk-engine";
 import { countActiveSpamRows, isActiveSpamRow } from "@/lib/risk/spam-queue-count";
+import { sanitizeCsvCell } from "@/lib/security/html-csv-sanitize";
 import { getAdminSettingsInternal } from "@/lib/settings/server";
 
 import crypto from "node:crypto";
@@ -937,7 +938,7 @@ export async function exportExclusionAudienceCsv(options?: { demoMode?: boolean 
 
   const lines = ["phone,phone_e164_plus,external_id,reason"];
   for (const row of entries.values()) {
-    lines.push(`${row.phoneMetaHash},${row.phoneTikTokHash},${row.externalIdHash},${row.reason}`);
+    lines.push(`${row.phoneMetaHash},${row.phoneTikTokHash},${row.externalIdHash},${sanitizeCsvCell(row.reason)}`);
   }
   return `${lines.join("\n")}\n`;
 }

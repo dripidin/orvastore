@@ -62,7 +62,7 @@ function isDevMysqlConnectionFailure(err: unknown): boolean {
   );
 }
 
-async function resolveStaffAuthoritativeItems(
+export async function resolveStaffAuthoritativeItems(
   items: NonNullable<OrderReRoutingPayload["items"]>,
   sourceOrder: { productName?: string; productPrice: number },
 ): Promise<NonNullable<OrderReRoutingPayload["items"]>> {

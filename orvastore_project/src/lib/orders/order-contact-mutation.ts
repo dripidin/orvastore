@@ -1,5 +1,5 @@
 import { getCourierProviderManager } from "@/lib/couriers";
-import { getDatabaseClient } from "@/lib/db";
+import { applyOrEquals, getDatabaseClient } from "@/lib/db";
 import { getStoredFallbackOrders, saveAllFallbackOrders } from "@/lib/orders-store";
 
 export interface UpdateOrderContactInput {
@@ -168,16 +168,25 @@ export async function updateOrderContactAndDetails(input: UpdateOrderContactInpu
 
   try {
     const db = getDatabaseClient();
-    const orExpr = UUID_RE.test(cleanOrderId)
-      ? `id.eq.${cleanOrderId},order_id.eq.${cleanOrderId},order_number.eq.${cleanOrderId}`
-      : `order_id.eq.${cleanOrderId},order_number.eq.${cleanOrderId}`;
+    const orPairs: Array<[string, string]> = UUID_RE.test(cleanOrderId)
+      ? [
+          ["id", cleanOrderId],
+          ["order_id", cleanOrderId],
+          ["order_number", cleanOrderId],
+        ]
+      : [
+          ["order_id", cleanOrderId],
+          ["order_number", cleanOrderId],
+        ];
 
-    const { data: existing } = await db
-      .from("orders")
-      .select(
-        "id, order_id, order_number, customer_id, customer_name, full_name, customer_phone, phone, customer_phone2, commune, delivery_address, delivery_type, delivery_method, tracking_code, redex_tracking_code, courier_id, courier, metadata, remarks",
-      )
-      .or(orExpr)
+    const { data: existing } = await applyOrEquals(
+      db
+        .from("orders")
+        .select(
+          "id, order_id, order_number, customer_id, customer_name, full_name, customer_phone, phone, customer_phone2, commune, delivery_address, delivery_type, delivery_method, tracking_code, redex_tracking_code, courier_id, courier, metadata, remarks",
+        ),
+      orPairs,
+    )
       .limit(1)
       .maybeSingle();
 

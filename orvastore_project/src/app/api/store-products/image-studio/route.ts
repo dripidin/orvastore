@@ -16,6 +16,42 @@ import { getAdminSettingsInternal } from "@/lib/settings/server";
 
 export const dynamic = "force-dynamic";
 
+const MAX_INLINE_IMAGE_BYTES = 4 * 1024 * 1024;
+const ALLOWED_STUDIO_IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+async function readResponseBytesWithLimit(res: Response, maxBytes: number): Promise<Buffer | null> {
+  const contentLength = res.headers.get("content-length");
+  if (contentLength) {
+    const declared = Number.parseInt(contentLength, 10);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      return null;
+    }
+  }
+  if (!res.body) {
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.length > maxBytes ? null : buf;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
+}
+
 async function resolveInlineImagePart(
   imageInput: string,
   originUrl: string,
@@ -28,21 +64,32 @@ async function resolveInlineImagePart(
     return { mimeType: dataMatch[1], data: dataMatch[2] };
   }
 
-  let fetchUrl: string;
-  if (clean.startsWith("/images/") || clean.startsWith("/")) {
-    const base = new URL(originUrl);
-    fetchUrl = new URL(clean, `${base.protocol}//${base.host}`).toString();
-  } else {
-    await assertSafeExternalHttpsUrl(clean);
-    fetchUrl = clean;
+  if (clean.startsWith("//")) {
+    return null;
   }
 
-  const res = await fetch(fetchUrl, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+  let fetchUrl: string;
+  if (clean.startsWith("/")) {
+    const base = new URL(originUrl);
+    const resolved = new URL(clean, base.origin);
+    if (resolved.origin !== base.origin) {
+      return null;
+    }
+    fetchUrl = resolved.toString();
+  } else {
+    fetchUrl = await assertSafeExternalHttpsUrl(clean);
+  }
+
+  const res = await fetch(fetchUrl, {
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!res.ok) return null;
-  const mimeType = res.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
-  if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType)) return null;
-  const bytes = Buffer.from(await res.arrayBuffer());
-  if (bytes.length > 4 * 1024 * 1024) return null;
+  const mimeType = res.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (!ALLOWED_STUDIO_IMAGE_MIMES.has(mimeType)) return null;
+  const bytes = await readResponseBytesWithLimit(res, MAX_INLINE_IMAGE_BYTES);
+  if (!bytes) return null;
   return { mimeType, data: bytes.toString("base64") };
 }
 
@@ -109,6 +156,7 @@ export async function POST(request: NextRequest) {
               generationConfig: { temperature: 0.35, maxOutputTokens: 1200, responseMimeType: "application/json" },
             }),
             cache: "no-store",
+            redirect: "error",
             signal: AbortSignal.timeout(20_000),
           },
         );
@@ -205,7 +253,8 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const mime = outcome.mimeType ?? "image/png";
+    const rawMime = (outcome.mimeType ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+    const mime = ALLOWED_STUDIO_IMAGE_MIMES.has(rawMime) ? rawMime : "image/png";
     try {
       const uploaded = await uploadProductImageBuffer(outcome.imageBuffer, `${angleId}-${Date.now()}`, mime);
       return NextResponse.json({

@@ -12,6 +12,64 @@
 import type { ImageStudioProviderConfig, ImageStudioProviderId } from "@/lib/ai/image-studio-config";
 import { assertSafeExternalHttpsUrl } from "@/lib/security/url-guard";
 
+const MAX_PROVIDER_IMAGE_BYTES = 15 * 1024 * 1024;
+const MAX_IMAGE_REDIRECT_HOPS = 2;
+
+async function readResponseBytesWithLimit(res: Response, maxBytes: number): Promise<Buffer | null> {
+  const contentLength = res.headers.get("content-length");
+  if (contentLength) {
+    const declared = Number.parseInt(contentLength, 10);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      return null;
+    }
+  }
+  if (!res.body) {
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.length > maxBytes ? null : buf;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
+}
+
+async function fetchSafeImageWithRedirects(initialUrl: string): Promise<Response | null> {
+  let currentUrl = await assertSafeExternalHttpsUrl(initialUrl);
+  for (let hop = 0; hop <= MAX_IMAGE_REDIRECT_HOPS; hop += 1) {
+    const res = await fetch(currentUrl, {
+      cache: "no-store",
+      redirect: "manual",
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get("location");
+      if (!location || hop === MAX_IMAGE_REDIRECT_HOPS) {
+        return null;
+      }
+      const nextUrl = new URL(location, currentUrl).toString();
+      currentUrl = await assertSafeExternalHttpsUrl(nextUrl);
+      continue;
+    }
+    return res;
+  }
+  return null;
+}
+
 export interface InlineImageReference {
   mimeType: string;
   data: string; // base64
@@ -98,6 +156,7 @@ export async function generateViaCloudflareWorkersAi(params: {
         },
         body: form,
         cache: "no-store",
+        redirect: "error",
         signal: AbortSignal.timeout(60_000),
       });
     } else {
@@ -112,6 +171,7 @@ export async function generateViaCloudflareWorkersAi(params: {
           num_steps: params.model.includes("schnell") ? 4 : 20,
         }),
         cache: "no-store",
+        redirect: "error",
         signal: AbortSignal.timeout(60_000),
       });
     }
@@ -131,7 +191,15 @@ export async function generateViaCloudflareWorkersAi(params: {
     }
 
     if (contentType.startsWith("image/")) {
-      const bytes = Buffer.from(await response.arrayBuffer());
+      const bytes = await readResponseBytesWithLimit(response, MAX_PROVIDER_IMAGE_BYTES);
+      if (!bytes) {
+        return {
+          ok: false,
+          providerUsed: "cloudflare",
+          modelUsed: params.model,
+          error: "تجاوزت الصورة المستلمة الحد الأقصى للحجم المسموح به.",
+        };
+      }
       return {
         ok: true,
         providerUsed: "cloudflare",
@@ -205,6 +273,7 @@ export async function generateViaOpenAiCompatible(params: {
         headers: { Authorization: `Bearer ${params.apiKey}` },
         body: form,
         cache: "no-store",
+        redirect: "error",
         signal: AbortSignal.timeout(60_000),
       });
 
@@ -223,6 +292,7 @@ export async function generateViaOpenAiCompatible(params: {
             response_format: "b64_json",
           }),
           cache: "no-store",
+          redirect: "error",
           signal: AbortSignal.timeout(60_000),
         });
       }
@@ -240,6 +310,7 @@ export async function generateViaOpenAiCompatible(params: {
           response_format: "b64_json",
         }),
         cache: "no-store",
+        redirect: "error",
         signal: AbortSignal.timeout(60_000),
       });
     }
@@ -270,14 +341,22 @@ export async function generateViaOpenAiCompatible(params: {
     }
 
     if (first?.url) {
-      await assertSafeExternalHttpsUrl(first.url);
-      const imgRes = await fetch(first.url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
-      if (imgRes.ok) {
+      const imgRes = await fetchSafeImageWithRedirects(first.url);
+      if (imgRes?.ok) {
+        const bytes = await readResponseBytesWithLimit(imgRes, MAX_PROVIDER_IMAGE_BYTES);
+        if (!bytes) {
+          return {
+            ok: false,
+            providerUsed: "openai_compatible",
+            modelUsed: params.model,
+            error: "تجاوزت الصورة المستلمة الحد الأقصى للحجم المسموح به.",
+          };
+        }
         return {
           ok: true,
           providerUsed: "openai_compatible",
           modelUsed: params.model,
-          imageBuffer: Buffer.from(await imgRes.arrayBuffer()),
+          imageBuffer: bytes,
           mimeType: imgRes.headers.get("content-type")?.split(";")[0] ?? "image/png",
         };
       }
@@ -324,6 +403,7 @@ export async function generateViaGeminiImage(params: {
           generationConfig: { responseModalities: ["IMAGE", "TEXT"] },
         }),
         cache: "no-store",
+        redirect: "error",
         signal: AbortSignal.timeout(45_000),
       },
     );

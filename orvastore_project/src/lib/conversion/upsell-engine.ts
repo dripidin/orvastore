@@ -5,7 +5,7 @@
  * and atomically appends the accepted upsell offer item + amount to the existing order.
  */
 
-import { getDatabaseClient } from "@/lib/db";
+import { getDatabaseClient, isUsingMockDatabaseClient, resolveMysqlConfig, withTransaction } from "@/lib/db";
 
 import crypto from "node:crypto";
 
@@ -114,89 +114,169 @@ export interface UpsellAcceptResult {
   statusCode?: number;
 }
 
-export async function acceptPostPurchaseUpsell(params: {
-  token: string;
-  orderNumber: string;
-}): Promise<UpsellAcceptResult> {
-  const verified = verifyUpsellToken(params.token, params.orderNumber);
-  if (!verified) {
-    return {
-      success: false,
-      orderNumber: params.orderNumber,
-      error: "رابط العرض الإضافي منتهي الصلاحية أو غير صالح.",
-      statusCode: 403,
-    };
-  }
+function getUpsellAcceptLocks(): Map<string, Promise<UpsellAcceptResult>> {
+  const g = globalThis as { __orvaUpsellAcceptLocks?: Map<string, Promise<UpsellAcceptResult>> };
+  g.__orvaUpsellAcceptLocks ??= new Map();
+  return g.__orvaUpsellAcceptLocks;
+}
 
+function parseMetaObject(raw: unknown): Record<string, unknown> {
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : {};
+    } catch {
+      return {};
+    }
+  }
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+}
+
+async function applyPostPurchaseUpsellInner(verified: UpsellTokenPayload): Promise<UpsellAcceptResult> {
   const db = getDatabaseClient();
-  const { data: orderRow, error: lookupError } = await db
-    .from("orders")
-    .select("*")
-    .eq("order_id", verified.orderNumber)
-    .maybeSingle();
+  let orderIdForSecondary = "";
+  let newTotalAmount = 0;
 
-  if (lookupError || !orderRow) {
-    return {
-      success: false,
-      orderNumber: verified.orderNumber,
-      error: "تعذر العثور على الطلبية لتطبيق العرض الإضافي.",
-      statusCode: 404,
+  if (resolveMysqlConfig() !== null && !isUsingMockDatabaseClient()) {
+    const txOutcome = await withTransaction(async (conn) => {
+      const [rows] = await conn.query(
+        "SELECT id, product_name, product_price, total_amount, metadata FROM orders WHERE order_id = ? LIMIT 1 FOR UPDATE",
+        [verified.orderNumber],
+      );
+      const orderRow = Array.isArray(rows) ? (rows[0] as Record<string, unknown> | undefined) : undefined;
+      if (!orderRow) {
+        return { kind: "not_found" as const };
+      }
+
+      const existingMeta = parseMetaObject(orderRow.metadata);
+      if (existingMeta.upsellAccepted === true) {
+        return { kind: "already" as const, total: Number(orderRow.total_amount ?? 0) };
+      }
+
+      const oldProductPrice = Number(orderRow.product_price ?? 0);
+      const oldTotal = Number(orderRow.total_amount ?? 0);
+      const newProductPrice = oldProductPrice + verified.offerPriceDzd;
+      const computedTotal = oldTotal + verified.offerPriceDzd;
+      const updatedProductName = `${String(orderRow.product_name ?? "")} + ${verified.offerProductName}`.slice(0, 220);
+      const nowIso = new Date().toISOString().slice(0, 23).replace("T", " ");
+      const nextMeta = {
+        ...existingMeta,
+        upsellAccepted: true,
+        upsellPackId: verified.offerPackId,
+        upsellProductName: verified.offerProductName,
+        upsellPriceDzd: verified.offerPriceDzd,
+        upsellAcceptedAt: new Date().toISOString(),
+      };
+
+      const [res] = await conn.execute(
+        "UPDATE orders SET product_name = ?, product_price = ?, total_amount = ?, metadata = ?, updated_at = ? WHERE id = ?",
+        [updatedProductName, newProductPrice, computedTotal, JSON.stringify(nextMeta), nowIso, String(orderRow.id)],
+      );
+      const affected = Number((res as { affectedRows?: number } | undefined)?.affectedRows ?? 0);
+      if (affected === 0) {
+        return { kind: "update_failed" as const };
+      }
+      return { kind: "updated" as const, orderId: String(orderRow.id), total: computedTotal };
+    });
+
+    if (txOutcome.kind === "not_found") {
+      return {
+        success: false,
+        orderNumber: verified.orderNumber,
+        error: "تعذر العثور على الطلبية لتطبيق العرض الإضافي.",
+        statusCode: 404,
+      };
+    }
+    if (txOutcome.kind === "already") {
+      return {
+        success: true,
+        alreadyAccepted: true,
+        orderNumber: verified.orderNumber,
+        newTotalDzd: txOutcome.total,
+        addedOfferName: verified.offerProductName,
+        addedPriceDzd: verified.offerPriceDzd,
+      };
+    }
+    if (txOutcome.kind === "update_failed") {
+      return {
+        success: false,
+        orderNumber: verified.orderNumber,
+        error: "تعذر تحديث الطلبية بالعرض الإضافي حالياً.",
+        statusCode: 500,
+      };
+    }
+    orderIdForSecondary = txOutcome.orderId;
+    newTotalAmount = txOutcome.total;
+  } else {
+    const { data: orderRow, error: lookupError } = await db
+      .from("orders")
+      .select("*")
+      .eq("order_id", verified.orderNumber)
+      .maybeSingle();
+
+    if (lookupError || !orderRow) {
+      return {
+        success: false,
+        orderNumber: verified.orderNumber,
+        error: "تعذر العثور على الطلبية لتطبيق العرض الإضافي.",
+        statusCode: 404,
+      };
+    }
+
+    const existingMeta = parseMetaObject(orderRow.metadata);
+    if (existingMeta.upsellAccepted === true) {
+      return {
+        success: true,
+        alreadyAccepted: true,
+        orderNumber: verified.orderNumber,
+        newTotalDzd: Number(orderRow.total_amount ?? 0),
+        addedOfferName: verified.offerProductName,
+        addedPriceDzd: verified.offerPriceDzd,
+      };
+    }
+
+    const oldProductPrice = Number(orderRow.product_price ?? 0);
+    const oldTotal = Number(orderRow.total_amount ?? 0);
+    const newProductPrice = oldProductPrice + verified.offerPriceDzd;
+    newTotalAmount = oldTotal + verified.offerPriceDzd;
+    const updatedProductName = `${String(orderRow.product_name ?? "")} + ${verified.offerProductName}`.slice(0, 220);
+
+    const nextMeta = {
+      ...existingMeta,
+      upsellAccepted: true,
+      upsellPackId: verified.offerPackId,
+      upsellProductName: verified.offerProductName,
+      upsellPriceDzd: verified.offerPriceDzd,
+      upsellAcceptedAt: new Date().toISOString(),
     };
-  }
 
-  const existingMeta =
-    orderRow.metadata && typeof orderRow.metadata === "object" ? (orderRow.metadata as Record<string, unknown>) : {};
+    const { error: updateErr } = await db
+      .from("orders")
+      .update({
+        product_name: updatedProductName,
+        product_price: newProductPrice,
+        total_amount: newTotalAmount,
+        metadata: nextMeta,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", String(orderRow.id));
 
-  if (existingMeta.upsellAccepted === true) {
-    const currentTotal = Number(orderRow.total_amount ?? 0);
-    return {
-      success: true,
-      alreadyAccepted: true,
-      orderNumber: verified.orderNumber,
-      newTotalDzd: currentTotal,
-      addedOfferName: verified.offerProductName,
-      addedPriceDzd: verified.offerPriceDzd,
-    };
-  }
-
-  const oldProductPrice = Number(orderRow.product_price ?? 0);
-  const oldTotal = Number(orderRow.total_amount ?? 0);
-  const newProductPrice = oldProductPrice + verified.offerPriceDzd;
-  const newTotalAmount = oldTotal + verified.offerPriceDzd;
-  const updatedProductName = `${String(orderRow.product_name ?? "")} + ${verified.offerProductName}`.slice(0, 220);
-
-  const nextMeta = {
-    ...existingMeta,
-    upsellAccepted: true,
-    upsellPackId: verified.offerPackId,
-    upsellProductName: verified.offerProductName,
-    upsellPriceDzd: verified.offerPriceDzd,
-    upsellAcceptedAt: new Date().toISOString(),
-  };
-
-  const { error: updateErr } = await db
-    .from("orders")
-    .update({
-      product_name: updatedProductName,
-      product_price: newProductPrice,
-      total_amount: newTotalAmount,
-      metadata: nextMeta,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", String(orderRow.id));
-
-  if (updateErr) {
-    return {
-      success: false,
-      orderNumber: verified.orderNumber,
-      error: "تعذر تحديث الطلبية بالعرض الإضافي حالياً.",
-      statusCode: 500,
-    };
+    if (updateErr) {
+      return {
+        success: false,
+        orderNumber: verified.orderNumber,
+        error: "تعذر تحديث الطلبية بالعرض الإضافي حالياً.",
+        statusCode: 500,
+      };
+    }
+    orderIdForSecondary = String(orderRow.id);
   }
 
   try {
     await db.from("order_items").insert({
-      order_id: String(orderRow.id),
+      order_id: orderIdForSecondary,
       pack_id: verified.offerPackId,
       product_name: verified.offerProductName,
       quantity: 1,
@@ -209,7 +289,7 @@ export async function acceptPostPurchaseUpsell(params: {
 
   try {
     await db.from("order_timeline_events").insert({
-      order_id: String(orderRow.id),
+      order_id: orderIdForSecondary,
       event_type: "UPSELL_ADDED",
       description: `تمت إضافة عرض بعد الشراء (+${verified.offerPriceDzd} د.ج): ${verified.offerProductName}`,
       metadata: {
@@ -229,4 +309,36 @@ export async function acceptPostPurchaseUpsell(params: {
     addedOfferName: verified.offerProductName,
     addedPriceDzd: verified.offerPriceDzd,
   };
+}
+
+export async function acceptPostPurchaseUpsell(params: {
+  token: string;
+  orderNumber: string;
+}): Promise<UpsellAcceptResult> {
+  const verified = verifyUpsellToken(params.token, params.orderNumber);
+  if (!verified) {
+    return {
+      success: false,
+      orderNumber: params.orderNumber,
+      error: "رابط العرض الإضافي منتهي الصلاحية أو غير صالح.",
+      statusCode: 403,
+    };
+  }
+
+  // Serialize concurrent requests for the same order inside the process as well as via MySQL FOR UPDATE above.
+  const locks = getUpsellAcceptLocks();
+  const lockKey = verified.orderNumber;
+  const previous = locks.get(lockKey);
+  if (previous) {
+    await previous.catch(() => undefined);
+  }
+  const runPromise = applyPostPurchaseUpsellInner(verified);
+  locks.set(lockKey, runPromise);
+  try {
+    return await runPromise;
+  } finally {
+    if (locks.get(lockKey) === runPromise) {
+      locks.delete(lockKey);
+    }
+  }
 }

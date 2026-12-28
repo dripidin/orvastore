@@ -278,6 +278,8 @@ export function clearOAuthStateCookie(response: NextResponse, request?: NextRequ
   }
 }
 
+const PROD_ALLOWED_APP_ORIGINS = new Set(["https://orva-store.com", "https://www.orva-store.com"]);
+
 /**
  * Resolves the safe canonical app origin for same-origin redirects and webhook URL construction.
  */
@@ -287,8 +289,15 @@ export function resolveCanonicalAppOrigin(request: NextRequest): string {
     try {
       return new URL(configured).origin;
     } catch {
-      // Fall back to request origin below
+      // Fall back to allowlisted origin check below
     }
+  }
+  if (process.env.NODE_ENV === "production") {
+    const reqOrigin = request.nextUrl.origin;
+    if (PROD_ALLOWED_APP_ORIGINS.has(reqOrigin)) {
+      return reqOrigin;
+    }
+    throw new Error("APP_URL or NEXT_PUBLIC_APP_URL must be configured for production origin resolution.");
   }
   return request.nextUrl.origin;
 }

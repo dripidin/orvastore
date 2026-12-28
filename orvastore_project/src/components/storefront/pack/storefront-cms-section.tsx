@@ -27,13 +27,35 @@ const FEATURE_COLUMN_SAMPLES = [
   { id: "fc_3", title: "توصيل سريع 69 ولاية", desc: "شحن موثوق نحو المنزل أو مكتب التوصيل.", icon: "truck" },
 ] as const;
 
+function sanitizeCmsHref(raw: string): string {
+  const clean = raw.trim();
+  if (!clean) return "#";
+  for (let i = 0; i < clean.length; i += 1) {
+    const code = clean.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return "#";
+  }
+  if (clean.startsWith("#")) return clean;
+  if (clean.startsWith("/") && !clean.startsWith("//") && !clean.startsWith("/\\")) {
+    return clean;
+  }
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return clean;
+    }
+  } catch {
+    // Reject dangerous or malformed URL schemes
+  }
+  return "#";
+}
+
 function renderLinkOrAnchor(
   href: string,
   className: string,
   style: React.CSSProperties | undefined,
   children: React.ReactNode,
 ) {
-  const cleanHref = href.trim() || "#";
+  const cleanHref = sanitizeCmsHref(href);
   if (cleanHref.startsWith("#")) {
     return (
       <a href={cleanHref} className={className} style={style}>
@@ -210,7 +232,7 @@ export function StorefrontCmsSection({
               {items.map((item) => (
                 <Link
                   key={item.id}
-                  href={item.route}
+                  href={sanitizeCmsHref(item.route)}
                   className={cn(
                     "group flex flex-col overflow-hidden border p-3.5 transition hover:shadow-md",
                     items.length > 1 && "w-[84%] shrink-0 snap-start md:w-auto",

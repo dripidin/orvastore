@@ -90,14 +90,22 @@ export function getMcpServerConfig(env: NodeJS.ProcessEnv = process.env): McpSer
   if (!issuer) missing.push("MCP_OAUTH_ISSUER");
   if (!jwksUri) missing.push("MCP_OAUTH_JWKS_URI");
 
-  if (!configError && jwksUri) {
+  const oauthEndpoints: Array<{ name: string; value: string | null }> = [
+    { name: "MCP_OAUTH_ISSUER", value: issuer },
+    { name: "MCP_OAUTH_JWKS_URI", value: jwksUri },
+    { name: "MCP_OAUTH_REVOCATION_ENDPOINT", value: revocationEndpoint },
+  ];
+  for (const endpoint of oauthEndpoints) {
+    if (configError || !endpoint.value) continue;
     try {
-      const parsedJwks = new URL(jwksUri);
-      if (parsedJwks.protocol !== "https:" && parsedJwks.protocol !== "http:") {
-        configError = "MCP_OAUTH_JWKS_URI must use http:// or https://.";
+      const parsedEndpoint = new URL(endpoint.value);
+      if (isProd && parsedEndpoint.protocol !== "https:") {
+        configError = `${endpoint.name} must use https:// in production.`;
+      } else if (parsedEndpoint.protocol !== "https:" && parsedEndpoint.protocol !== "http:") {
+        configError = `${endpoint.name} must use http:// or https://.`;
       }
     } catch {
-      configError = "MCP_OAUTH_JWKS_URI is not a valid absolute URL.";
+      configError = `${endpoint.name} is not a valid absolute URL.`;
     }
   }
 

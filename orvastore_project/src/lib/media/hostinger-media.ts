@@ -166,6 +166,47 @@ async function resolveMaxUploadBytes(explicitMaxMb?: number): Promise<{ maxMb: n
   return { maxMb: clamped, maxBytes: clamped * 1024 * 1024 };
 }
 
+async function assertContainedRealPath(folderDir: string, targetPath: string): Promise<void> {
+  const folderStat = await fsp.lstat(folderDir);
+  if (folderStat.isSymbolicLink()) {
+    throw new Error("مسار مجلد الوسائط غير آمن.");
+  }
+  const realFolder = await fsp.realpath(folderDir);
+  const realPrefix = realFolder.endsWith(path.sep) ? realFolder : `${realFolder}${path.sep}`;
+
+  let targetExists = false;
+  try {
+    const targetStat = await fsp.lstat(targetPath);
+    targetExists = true;
+    if (targetStat.isSymbolicLink()) {
+      throw new Error("غير مسموح بالوصول إلى الروابط الرمزية داخل خزنة الوسائط.");
+    }
+  } catch (err: unknown) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code !== "ENOENT") {
+      throw err;
+    }
+  }
+
+  if (targetExists) {
+    const realTarget = await fsp.realpath(targetPath);
+    if (!realTarget.startsWith(realPrefix)) {
+      throw new Error("مسار الملف خارج مجلد الوسائط المسموح به.");
+    }
+  } else {
+    const parentDir = path.dirname(targetPath);
+    const parentStat = await fsp.lstat(parentDir);
+    if (parentStat.isSymbolicLink()) {
+      throw new Error("مسار المجلد الأب غير آمن.");
+    }
+    const realParent = await fsp.realpath(parentDir);
+    const resolvedCandidate = path.join(realParent, path.basename(targetPath));
+    if (!resolvedCandidate.startsWith(realPrefix)) {
+      throw new Error("مسار الملف خارج مجلد الوسائط المسموح به.");
+    }
+  }
+}
+
 async function writeAtomicFsFile(
   rootDir: string,
   folder: MediaFolder,
@@ -176,6 +217,7 @@ async function writeAtomicFsFile(
   const folderDir = path.join(rootDir, folder);
   await fsp.mkdir(folderDir, { recursive: true });
   const targetPath = path.join(folderDir, filename);
+  await assertContainedRealPath(folderDir, targetPath);
   const stagePath = path.join(folderDir, `.tmp-${crypto.randomBytes(8).toString("hex")}-${filename}`);
 
   try {
@@ -325,6 +367,7 @@ async function listFsAssets(rootDir: string, publicBaseUrl: string): Promise<Med
       if (!SAFE_FILENAME_RE.test(entry.name)) continue;
       const fullPath = path.join(dir, entry.name);
       try {
+        await assertContainedRealPath(dir, fullPath);
         const [stat, bytes] = await Promise.all([fsp.stat(fullPath), fsp.readFile(fullPath)]);
         const inspected = inspectImageBuffer(bytes);
         items.push({
@@ -414,6 +457,8 @@ export async function renameMediaAsset(params: {
     const dir = path.join(backend.fsRootDir, folder);
     const oldPath = path.join(dir, oldFilename);
     const newPath = path.join(dir, targetFilename);
+    await assertContainedRealPath(dir, oldPath);
+    await assertContainedRealPath(dir, newPath);
     if (!fs.existsSync(oldPath)) throw new Error("الملف المطلوب إعادة تسميته غير موجود.");
     if (oldPath !== newPath && fs.existsSync(newPath)) {
       throw new Error("يوجد ملف آخر بنفس هذا الاسم بالفعل. اختر اسماً مختلفاً.");
@@ -471,6 +516,8 @@ export async function renameMediaAsset(params: {
     const dir = path.join(backend.fsRootDir, folder);
     const oldPath = path.join(dir, oldFilename);
     const newPath = path.join(dir, targetFilename);
+    await assertContainedRealPath(dir, oldPath);
+    await assertContainedRealPath(dir, newPath);
     if (!fs.existsSync(oldPath)) throw new Error("الملف المطلوب إعادة تسميته غير موجود.");
     if (oldPath !== newPath && fs.existsSync(newPath)) {
       throw new Error("يوجد ملف آخر بنفس هذا الاسم بالفعل. اختر اسماً مختلفاً.");
@@ -510,7 +557,9 @@ export async function deleteMediaAsset(params: {
   const publicUrl = buildMediaPublicUrl(backend.publicBaseUrl, folder, filename);
 
   if (backend.mode === "hostinger-fs" && backend.fsRootDir) {
-    const targetPath = path.join(backend.fsRootDir, folder, filename);
+    const dir = path.join(backend.fsRootDir, folder);
+    const targetPath = path.join(dir, filename);
+    await assertContainedRealPath(dir, targetPath);
     if (!fs.existsSync(targetPath)) throw new Error("الملف غير موجود.");
     await fsp.unlink(targetPath);
     return { deleted: true, url: publicUrl, provider: "hostinger-fs" };
@@ -536,7 +585,9 @@ export async function deleteMediaAsset(params: {
   }
 
   if (backend.mode === "local-dev" && backend.fsRootDir) {
-    const targetPath = path.join(backend.fsRootDir, folder, filename);
+    const dir = path.join(backend.fsRootDir, folder);
+    const targetPath = path.join(dir, filename);
+    await assertContainedRealPath(dir, targetPath);
     if (!fs.existsSync(targetPath)) throw new Error("الملف غير موجود.");
     await fsp.unlink(targetPath);
     return { deleted: true, url: publicUrl, provider: "local-dev" };
@@ -555,7 +606,9 @@ export async function readMediaAssetBytes(params: {
   const url = buildMediaPublicUrl(backend.publicBaseUrl, folder, filename);
 
   if ((backend.mode === "hostinger-fs" || backend.mode === "local-dev") && backend.fsRootDir) {
-    const targetPath = path.join(backend.fsRootDir, folder, filename);
+    const dir = path.join(backend.fsRootDir, folder);
+    const targetPath = path.join(dir, filename);
+    await assertContainedRealPath(dir, targetPath);
     if (!fs.existsSync(targetPath)) {
       throw new Error("الملف غير موجود.");
     }

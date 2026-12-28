@@ -80,7 +80,7 @@ function ReconciliationWorkspaceInner() {
         body: JSON.stringify({
           mode: "excel_staged",
           includeStoreOnly,
-          autoHeal: true,
+          autoHeal: !memberWorkspace,
           files: metadata,
         }),
       });
@@ -355,11 +355,13 @@ function ReconciliationWorkspaceInner() {
         </>
       )}
 
-      <AiDiscrepancySummaryPanel
-        couriers={couriers.map((c) => ({ id: c.id, name: c.nameAr || c.name }))}
-        accounting={runResult?.accounting ?? null}
-        runResult={runResult}
-      />
+      {!memberWorkspace && (
+        <AiDiscrepancySummaryPanel
+          couriers={couriers.map((c) => ({ id: c.id, name: c.nameAr || c.name }))}
+          accounting={runResult?.accounting ?? null}
+          runResult={runResult}
+        />
+      )}
     </div>
   );
 }

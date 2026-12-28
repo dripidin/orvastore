@@ -8,6 +8,41 @@ import { getAdminSettingsInternal } from "@/lib/settings/server";
 export const dynamic = "force-dynamic";
 type GeneratedCopy = { title: string; subtitle: string; description: string; highlights: string[] };
 
+const MAX_COPY_IMAGE_BYTES = 4 * 1024 * 1024;
+
+async function readResponseBytesWithLimit(res: Response, maxBytes: number): Promise<Buffer | null> {
+  const contentLength = res.headers.get("content-length");
+  if (contentLength) {
+    const declared = Number.parseInt(contentLength, 10);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      return null;
+    }
+  }
+  if (!res.body) {
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.length > maxBytes ? null : buf;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
+}
+
 export async function POST(request: NextRequest) {
   if (!(await verifyAdminSessionOrLocalDevDemo(request)))
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
@@ -83,14 +118,15 @@ export async function POST(request: NextRequest) {
       try {
         const imageUrl = new URL(image);
         if (imageUrl.protocol !== "https:" || !allowedHosts.has(imageUrl.host)) continue;
-        const imageResponse = await fetch(imageUrl, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
-        const mimeType = imageResponse.headers.get("content-type")?.split(";")[0] ?? "";
-        const bytes = Buffer.from(await imageResponse.arrayBuffer());
-        if (
-          imageResponse.ok &&
-          ["image/jpeg", "image/png", "image/webp"].includes(mimeType) &&
-          bytes.length <= 4 * 1024 * 1024
-        ) {
+        const imageResponse = await fetch(imageUrl, {
+          cache: "no-store",
+          redirect: "error",
+          signal: AbortSignal.timeout(10_000),
+        });
+        const mimeType = imageResponse.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
+        if (!imageResponse.ok || !["image/jpeg", "image/png", "image/webp"].includes(mimeType)) continue;
+        const bytes = await readResponseBytesWithLimit(imageResponse, MAX_COPY_IMAGE_BYTES);
+        if (bytes) {
           parts.push({ inlineData: { mimeType, data: bytes.toString("base64") } });
         }
       } catch {
@@ -109,6 +145,7 @@ export async function POST(request: NextRequest) {
           generationConfig: { temperature: 0.35, maxOutputTokens: 1600, responseMimeType: "application/json" },
         }),
         cache: "no-store",
+        redirect: "error",
         signal: AbortSignal.timeout(45_000),
       },
     );

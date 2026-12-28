@@ -63,8 +63,46 @@ async function authorizeWebhookRequest(request: NextRequest, courierId: string, 
   return false;
 }
 
+const MAX_WEBHOOK_BYTES = 1024 * 1024;
+
+async function readBoundedWebhookBody(
+  request: NextRequest,
+  maxBytes: number,
+): Promise<{ ok: true; text: string } | { ok: false }> {
+  const contentLength = Number(request.headers.get("content-length") || "0");
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    return { ok: false };
+  }
+  if (!request.body) {
+    return { ok: true, text: "" };
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return { ok: false };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return { ok: true, text: Buffer.concat(chunks, total).toString("utf8") };
+}
+
 export async function POST(request: NextRequest) {
-  const rawBody = await request.text();
+  const bounded = await readBoundedWebhookBody(request, MAX_WEBHOOK_BYTES);
+  if (!bounded.ok) {
+    return NextResponse.json({ success: false, error: "Webhook payload too large (max 1 MB)" }, { status: 413 });
+  }
+  const rawBody = bounded.text;
   let body: any = {};
   try {
     body = rawBody ? JSON.parse(rawBody) : {};

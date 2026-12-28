@@ -1485,7 +1485,7 @@ async function main() {
         assert.equal(delivEvents.filter((e) => e.event_name === "OrderDelivered").length, 1);
         assert.equal(delivEvents.find((e) => e.event_name === "OrderDelivered")?.status, "SENT");
 
-        // 9c. Confirm Desk Reconciliation API manual_override_status -> strips ad fields from response
+        // 9c. Confirm Desk Reconciliation API blocks staff manual_override_status (403 least-privilege)
         const ordRecon = "ORV-DESK-RECON-03";
         await pg.query(
           `INSERT INTO public.orders (order_id, order_number, customer_name, full_name, customer_phone, phone, wilaya_code, wilaya_name, commune_name, pack_id, product_name, subtotal, delivery_fee, total, total_payable, fbclid, status)
@@ -1509,7 +1509,7 @@ async function main() {
           }),
         });
         const reconRes = await confirmDeskReconActionsPOST(reconReq);
-        assert.equal(reconRes.status, 200);
+        assert.equal(reconRes.status, 403, "Staff must be denied admin-only manual_override_status");
         const reconText = await reconRes.text();
         assert.equal(
           reconText.includes("IwAR_staff_hidden_click"),

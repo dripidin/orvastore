@@ -57,8 +57,24 @@ async function handle(request: NextRequest) {
   );
 }
 
-export function GET(request: NextRequest) {
-  return handle(request);
+export async function GET(request: NextRequest) {
+  const cron = authorizeCron(request);
+  if (cron) {
+    const result = await runPendingTelegramReminder();
+    return NextResponse.json(
+      { success: true, sent: result.sent, reason: result.reason },
+      { headers: { "Cache-Control": "no-store, private" } },
+    );
+  }
+  const admin = (await verifyAdminSession(request)) || isLocalDevDemoAdminRequest(request);
+  const staff = admin ? null : await verifyActiveStaffSession(request);
+  if (!admin && !staff) {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
+  return NextResponse.json(
+    { success: false, error: "Method Not Allowed: use POST to trigger reminders." },
+    { status: 405, headers: { Allow: "POST", "Cache-Control": "no-store, private" } },
+  );
 }
 
 export function POST(request: NextRequest) {

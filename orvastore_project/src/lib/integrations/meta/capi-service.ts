@@ -466,6 +466,9 @@ export function normalizeUsdToDzdRate(raw?: unknown): number {
 }
 
 export function isServerDemoMode(): boolean {
+  if (process.env.NODE_ENV === "production") {
+    return false;
+  }
   return (
     process.env.ORVA_DEMO_MODE === "true" ||
     process.env.SPEAR_DEMO_MODE === "true" ||

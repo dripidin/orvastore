@@ -1334,8 +1334,8 @@ export async function GET(request: NextRequest) {
     }
 
     // 3. ZERO MOCK DATA IN PRODUCTION:
-    // Only inject default mock orders if database is completely empty and no fallback orders exist (e.g. brand new fresh dev clone)
-    if (combinedOrders.length === 0 && !supabaseSuccess) {
+    // Only inject default mock orders in local development when database is completely empty and no fallback orders exist
+    if (process.env.NODE_ENV === "development" && combinedOrders.length === 0 && !supabaseSuccess) {
       for (const mock of DEFAULT_MOCK_ORDERS) {
         const id = String(mock.orderId ?? mock.id);
         if (!seenIds.has(id)) {
@@ -1818,7 +1818,7 @@ export async function POST(request: NextRequest) {
         summary = normalizeOrderItemsPayload(body.items);
       } catch (valErr) {
         return NextResponse.json(
-          { success: false, error: valErr instanceof Error ? valErr.message : "بيانات المنتجات غير صالحة." },
+          { success: false, error: safePublicErrorMessage(valErr, "بيانات المنتجات غير صالحة.") },
           { status: 400 },
         );
       }
@@ -2117,7 +2117,7 @@ export async function POST(request: NextRequest) {
     if (action === "cancel_order") {
       const orderId = body.orderId || body.id || body.orderNumber || body.tracking;
       const reason = body.reason || "إلغاء الطلبية من قبل الإدارة";
-      const actor = body.actor || "Admin";
+      const actor = `admin:${String(adminSession.sid).slice(0, 8)}`;
 
       const result = await executeOrderCancellation(orderId, reason, actor);
       return NextResponse.json(result);
@@ -3765,7 +3765,8 @@ export async function POST(request: NextRequest) {
 
 // ── DELETE HANDLER ──────────────────────────────────────────────────────────
 export async function DELETE(request: NextRequest) {
-  if (!(await verifyAdminSession(request))) {
+  const adminSession = await getVerifiedAdminSession(request);
+  if (!adminSession?.sid || adminSession.role !== "admin") {
     return NextResponse.json({ success: false, error: "Unauthorized: Admin session required" }, { status: 401 });
   }
 
@@ -3791,7 +3792,8 @@ export async function DELETE(request: NextRequest) {
     }
 
     // Default DELETE is cancellation (preserves order history)
-    const result = await executeOrderCancellation(orderId, body.reason, body.actor);
+    const verifiedActor = `admin:${String(adminSession.sid).slice(0, 8)}`;
+    const result = await executeOrderCancellation(orderId, body.reason, verifiedActor);
     return NextResponse.json(result);
   } catch (err: any) {
     console.error("[API /api/delivery] DELETE error:", err);

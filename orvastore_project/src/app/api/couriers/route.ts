@@ -12,6 +12,37 @@ import { assertSafeExternalHttpsUrl, validateExternalHttpsUrlSyntax } from "@/li
 
 export const dynamic = "force-dynamic";
 
+function validateTrackingUrlTemplate(
+  raw: unknown,
+): { ok: true; value: string | null | undefined } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true, value: undefined };
+  if (raw === null) return { ok: true, value: null };
+  if (typeof raw !== "string") {
+    return { ok: false, error: "رابط التتبع غير صالح" };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, value: null };
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return { ok: false, error: "رابط التتبع يحتوي على أحرف غير مسموح بها" };
+    }
+  }
+  if (trimmed.startsWith("#")) return { ok: true, value: trimmed };
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//") && !trimmed.startsWith("/\\")) {
+    return { ok: true, value: trimmed };
+  }
+  try {
+    const parsed = new URL(trimmed.replaceAll("{tracking}", "TEST"));
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return { ok: true, value: trimmed };
+    }
+  } catch {
+    // Reject malformed URLs
+  }
+  return { ok: false, error: "رابط التتبع يجب أن يبدأ بـ https:// أو http:// أو مسار نسبي صالح" };
+}
+
 export async function GET(request: NextRequest) {
   if (!(await verifyAdminSession(request)) && !isLocalDevDemoAdminRequest(request)) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
@@ -67,6 +98,11 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const trackingCheck = validateTrackingUrlTemplate(body.trackingUrlTemplate);
+    if (!trackingCheck.ok) {
+      return NextResponse.json({ success: false, error: trackingCheck.error }, { status: 400 });
+    }
+
     const saved = await upsertCourierConfig({
       id,
       name: body.name,
@@ -79,7 +115,7 @@ export async function POST(request: NextRequest) {
       autoValidate: body.autoValidate,
       isExternalExcelOnly: body.isExternalExcelOnly,
       originHub: body.originHub,
-      trackingUrlTemplate: body.trackingUrlTemplate,
+      trackingUrlTemplate: trackingCheck.value,
       apiKey: body.apiKey,
       apiToken: body.apiToken,
       apiSecret: body.apiSecret,

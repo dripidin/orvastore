@@ -11,12 +11,73 @@ import {
 } from "@/lib/media/hostinger-media";
 import { rewriteMediaUrlReferences } from "@/lib/media/usage-scanner";
 import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
+import { assertSafeExternalHttpsUrl } from "@/lib/security/url-guard";
 
 import path from "node:path";
 
 export const dynamic = "force-dynamic";
 
-const SUPABASE_STORAGE_URL_RE = /https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/[^\s"'`<>\\)]+/gi;
+const MAX_LEGACY_IMAGE_BYTES = 15 * 1024 * 1024;
+
+function getPinnedSupabaseHost(): string | null {
+  for (const raw of [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_URL]) {
+    if (!raw?.trim()) continue;
+    try {
+      const parsed = new URL(raw.trim());
+      if (parsed.protocol === "https:" && parsed.hostname) {
+        return parsed.hostname.toLowerCase();
+      }
+    } catch {
+      // ignore invalid env URL
+    }
+  }
+  return null;
+}
+
+function escapeRegexLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function getSupabaseStorageUrlRegex(): RegExp {
+  const pinnedHost = getPinnedSupabaseHost();
+  if (pinnedHost) {
+    return new RegExp(`https://${escapeRegexLiteral(pinnedHost)}/storage/v1/object/public/[^\\s"'\`<>\\\\)]+`, "gi");
+  }
+  return /https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/[^\s"'`<>\\)]+/gi;
+}
+
+async function readResponseBytesWithLimit(res: Response, maxBytes: number): Promise<Buffer | null> {
+  const contentLength = res.headers.get("content-length");
+  if (contentLength) {
+    const declared = Number.parseInt(contentLength, 10);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      return null;
+    }
+  }
+  if (!res.body) {
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.length > maxBytes ? null : buf;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
+}
 
 interface LegacyScanProduct {
   id: string;
@@ -45,7 +106,7 @@ function unauthorized() {
 
 function collectSupabaseUrls(value: unknown, found: Set<string>): void {
   if (typeof value === "string") {
-    const matches = value.match(SUPABASE_STORAGE_URL_RE);
+    const matches = value.match(getSupabaseStorageUrlRegex());
     if (matches) {
       for (const m of matches) found.add(m);
     }
@@ -179,6 +240,7 @@ async function checkHostingerAssetExists(
       const head = await fetch(candidateUrl, {
         method: "HEAD",
         cache: "no-store",
+        redirect: "error",
         signal: AbortSignal.timeout(15_000),
       });
       const contentType = (head.headers.get("content-type") || "").toLowerCase();
@@ -271,14 +333,31 @@ export async function POST(request: NextRequest) {
         newUrl = candidateUrl;
         skippedReupload = true;
       } else {
+        const parsedOldUrl = new URL(oldUrl);
+        const pinnedHost = getPinnedSupabaseHost();
+        if (
+          parsedOldUrl.protocol !== "https:" ||
+          parsedOldUrl.username ||
+          parsedOldUrl.password ||
+          (pinnedHost
+            ? parsedOldUrl.hostname.toLowerCase() !== pinnedHost
+            : !parsedOldUrl.hostname.toLowerCase().endsWith(".supabase.co"))
+        ) {
+          throw new Error(`تم رفض رابط قديم غير مصرح به: ${oldUrl}`);
+        }
+        await assertSafeExternalHttpsUrl(parsedOldUrl.origin);
         const downloadRes = await fetch(oldUrl, {
           cache: "no-store",
+          redirect: "error",
           signal: AbortSignal.timeout(15_000),
         });
         if (!downloadRes.ok) {
           throw new Error(`تعذر تحميل الصورة القديمة (${downloadRes.status}): ${oldUrl}`);
         }
-        const bytes = Buffer.from(await downloadRes.arrayBuffer());
+        const bytes = await readResponseBytesWithLimit(downloadRes, MAX_LEGACY_IMAGE_BYTES);
+        if (!bytes) {
+          throw new Error(`حجم الصورة القديمة يتجاوز الحد الأقصى المسموح به (15 MB): ${oldUrl}`);
+        }
         const claimedMime = downloadRes.headers.get("content-type") || undefined;
         const uploaded = await uploadMediaBuffer({
           bytes,
@@ -291,6 +370,7 @@ export async function POST(request: NextRequest) {
           const verifyHead = await fetch(uploaded.url, {
             method: "HEAD",
             cache: "no-store",
+            redirect: "error",
             signal: AbortSignal.timeout(15_000),
           });
           if (!verifyHead.ok) {

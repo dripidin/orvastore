@@ -7,12 +7,14 @@ import { getCourierProviderManager } from "@/lib/couriers";
 import { getEcoTrackClient } from "@/lib/couriers/ecotrack-client";
 import { executeRerouteOrder } from "@/lib/delivery/reroute-service";
 import { updateOrderContactAndDetails } from "@/lib/orders/order-contact-mutation";
+import { safePublicErrorMessage } from "@/lib/security/html-csv-sanitize";
 import { stripAdSourceFields } from "@/lib/team/confirmation-payout";
 import {
   addStaffOrderRemark,
   applyStaffMemberDiscount,
   bulkUpdateStaffOrderStatus,
   getMemberPayoutRate,
+  hasRevealedPhone,
   listStaffCouriersPublic,
   listStaffManagementOrders,
   listStaffOrderQueue,
@@ -68,6 +70,53 @@ async function staffTrackParcel(tracking: string, courierId?: string) {
 
 const outcomeSchema = z.enum(["confirmed", "rejected", "no_answer"]);
 
+const TERMINAL_STAFF_STATUSES = new Set(["DELIVERED", "RETURNED", "CANCELLED", "RECONCILED"]);
+
+async function resolveAuthorizedStaffOrder(
+  memberId: string,
+  identifier: string,
+  options?: { requireRevealOrOutcome?: boolean },
+) {
+  const cleanId = identifier.trim();
+  const qLower = cleanId.toLowerCase();
+  const activeQueue = await listStaffOrderQueue(memberId, "active");
+  const matched = activeQueue.find(
+    (o) =>
+      o.id === cleanId ||
+      o.orderNumber === cleanId ||
+      (o.trackingCode ? o.trackingCode.toLowerCase() === qLower : false),
+  );
+  if (!matched) {
+    return {
+      ok: false as const,
+      response: jsonNoStore({ success: false, error: "الطلبية غير متاحة في قائمة التأكيد النشطة." }, 404),
+    };
+  }
+  if (TERMINAL_STAFF_STATUSES.has(String(matched.status || "").toUpperCase())) {
+    return {
+      ok: false as const,
+      response: jsonNoStore({ success: false, error: "لا يمكن تنفيذ هذا الإجراء على طلبية منتهية." }, 409),
+    };
+  }
+  if (options?.requireRevealOrOutcome) {
+    const revealed =
+      matched.phoneRevealed ||
+      Boolean(matched.myOutcome) ||
+      (await hasRevealedPhone(memberId, matched.orderNumber)) ||
+      (await hasRevealedPhone(memberId, matched.id));
+    if (!revealed) {
+      return {
+        ok: false as const,
+        response: jsonNoStore(
+          { success: false, error: "يرجى كشف رقم هاتف الطلبية أو تسجيل نتيجة التأكيد أولاً." },
+          403,
+        ),
+      };
+    }
+  }
+  return { ok: true as const, order: matched };
+}
+
 export async function GET(request: NextRequest) {
   const staff = await verifyActiveStaffSession(request);
   if (!staff) {
@@ -78,12 +127,13 @@ export async function GET(request: NextRequest) {
 
   if (action === "label_pdf") {
     const tracking = request.nextUrl.searchParams.get("tracking")?.trim() || "";
-    const explicitCourier =
-      request.nextUrl.searchParams.get("courier") || request.nextUrl.searchParams.get("courierId");
     if (!tracking) return jsonNoStore({ success: false, error: "Tracking code is required" }, 400);
+    const authOrder = await resolveAuthorizedStaffOrder(staff.sub, tracking, { requireRevealOrOutcome: true });
+    if (!authOrder.ok) return authOrder.response;
+    const resolvedCourier = authOrder.order.courierId || "redex";
     let pdfResult: { success: boolean; buffer?: ArrayBuffer; error?: string };
-    if (explicitCourier && explicitCourier !== "redex") {
-      const { provider, credentials } = await getCourierProviderManager().resolveConfiguredProvider(explicitCourier);
+    if (resolvedCourier !== "redex") {
+      const { provider, credentials } = await getCourierProviderManager().resolveConfiguredProvider(resolvedCourier);
       pdfResult = provider.getLabelPdf
         ? await provider.getLabelPdf(tracking, credentials)
         : await getEcoTrackClient().fetchLabelPdf(tracking);
@@ -91,7 +141,7 @@ export async function GET(request: NextRequest) {
       pdfResult = await getEcoTrackClient().fetchLabelPdf(tracking);
     }
     if (!pdfResult.success || !pdfResult.buffer) {
-      return jsonNoStore({ success: false, error: pdfResult.error || "Failed to retrieve PDF label" }, 502);
+      return jsonNoStore({ success: false, error: safePublicErrorMessage(new Error(pdfResult.error || ""), "Failed to retrieve PDF label") }, 502);
     }
     const safeFilenameTracking = tracking.replace(/[^A-Za-z0-9_-]/g, "") || "shipping";
     return new NextResponse(pdfResult.buffer, {
@@ -107,13 +157,14 @@ export async function GET(request: NextRequest) {
   if (action === "track" || action === "get_tracking") {
     const tracking = request.nextUrl.searchParams.get("tracking")?.trim() || "";
     if (!tracking) return jsonNoStore({ success: false, error: "Tracking code is required" }, 400);
-    const courierId =
-      request.nextUrl.searchParams.get("courier") || request.nextUrl.searchParams.get("courierId") || undefined;
+    const authOrder = await resolveAuthorizedStaffOrder(staff.sub, tracking, { requireRevealOrOutcome: true });
+    if (!authOrder.ok) return authOrder.response;
+    const courierId = authOrder.order.courierId || undefined;
     try {
       const info = await staffTrackParcel(tracking, courierId);
       return jsonNoStore({ success: true, ...((info && typeof info === "object" ? info : {}) as object) });
     } catch (err) {
-      return jsonNoStore({ success: false, error: err instanceof Error ? err.message : "تعذر تتبع الشحنة." }, 400);
+      return jsonNoStore({ success: false, error: safePublicErrorMessage(err, "تعذر تتبع الشحنة.") }, 400);
     }
   }
 
@@ -261,7 +312,11 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === "track_order") {
-      const tracked = await trackStaffOrder(String(body.orderId || body.trackingCode || ""));
+      const targetId = String(body.orderId || body.trackingCode || "").trim();
+      if (!targetId) return jsonNoStore({ success: false, error: "معرّف الطلبية أو رقم التتبع مطلوب." }, 400);
+      const authOrder = await resolveAuthorizedStaffOrder(staff.sub, targetId, { requireRevealOrOutcome: true });
+      if (!authOrder.ok) return authOrder.response;
+      const tracked = await trackStaffOrder(authOrder.order.orderNumber || authOrder.order.id);
       return jsonNoStore({ success: true, order: tracked });
     }
 
@@ -275,7 +330,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === "update_items" || action === "update_order_items") {
-      const result = await updateStaffOrderItems(String(body.orderId || ""), body.items);
+      const result = await updateStaffOrderItems(String(body.orderId || ""), body.items, staff.sub);
       return jsonNoStore({ success: true, ...result });
     }
 
@@ -284,13 +339,20 @@ export async function POST(request: NextRequest) {
         String(body.orderId || body.order_id || body.orderNumber || body.id || ""),
         body.customerName ?? body.newCustomerName ?? body.fullName,
         operatorLabel,
+        staff.sub,
       );
       return jsonNoStore({ success: true, ...result });
     }
 
     if (action === "update_order_contact") {
+      const targetOrderId = String(body.orderId ?? body.order_id ?? body.orderNumber ?? body.id ?? "").trim();
+      if (!targetOrderId) {
+        return jsonNoStore({ success: false, error: "معرّف الطلبية مطلوب." }, 400);
+      }
+      const authOrder = await resolveAuthorizedStaffOrder(staff.sub, targetOrderId);
+      if (!authOrder.ok) return authOrder.response;
       const res = await updateOrderContactAndDetails({
-        orderId: String(body.orderId ?? body.order_id ?? body.orderNumber ?? body.id ?? ""),
+        orderId: authOrder.order.orderNumber || authOrder.order.id,
         customerName: typeof body.customerName === "string" ? body.customerName : undefined,
         phone: typeof body.phone === "string" ? body.phone : undefined,
         phone2: body.phone2 === null || typeof body.phone2 === "string" ? body.phone2 : undefined,
@@ -306,13 +368,18 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === "update_status") {
-      const result = await updateStaffOrderStatus(String(body.orderId || ""), String(body.status || ""), operatorLabel);
+      const result = await updateStaffOrderStatus(
+        String(body.orderId || ""),
+        String(body.status || ""),
+        operatorLabel,
+        staff.sub,
+      );
       return jsonNoStore({ success: true, ...result });
     }
 
     if (action === "bulk_update_status") {
       const ids = Array.isArray(body.orderIds) ? body.orderIds.map((id) => String(id)) : [];
-      const result = await bulkUpdateStaffOrderStatus(ids, String(body.status || ""), operatorLabel);
+      const result = await bulkUpdateStaffOrderStatus(ids, String(body.status || ""), operatorLabel, staff.sub);
       return jsonNoStore({ success: true, ...result });
     }
 
@@ -331,7 +398,9 @@ export async function POST(request: NextRequest) {
       if (!tracking || !content) {
         return jsonNoStore({ success: false, error: "رقم التتبع ومحتوى الملاحظة مطلوبان" }, 400);
       }
-      const courierId = String(body.courierId || body.courier || "redex").trim() || "redex";
+      const authOrder = await resolveAuthorizedStaffOrder(staff.sub, tracking);
+      if (!authOrder.ok) return authOrder.response;
+      const courierId = authOrder.order.courierId || "redex";
       const { provider, credentials } = await getCourierProviderManager().resolveConfiguredProvider(courierId);
       const res = provider.addRemark
         ? await provider.addRemark(tracking, content, credentials)
@@ -342,7 +411,9 @@ export async function POST(request: NextRequest) {
     if (action === "validate_order") {
       const tracking = String(body.tracking || body.orderId || "").trim();
       if (!tracking) return jsonNoStore({ success: false, error: "رقم التتبع مطلوب." }, 400);
-      const courierId = String(body.courierId || "redex");
+      const authOrder = await resolveAuthorizedStaffOrder(staff.sub, tracking);
+      if (!authOrder.ok) return authOrder.response;
+      const courierId = authOrder.order.courierId || "redex";
       const { provider, credentials } = await getCourierProviderManager().resolveConfiguredProvider(courierId);
       if (provider.validateParcel) {
         const res = await provider.validateParcel(tracking, Number(body.askCollection ?? 0), credentials);
@@ -356,6 +427,6 @@ export async function POST(request: NextRequest) {
     if (err instanceof TeamValidationError) {
       return jsonNoStore({ success: false, error: err.message }, err.status);
     }
-    return jsonNoStore({ success: false, error: err instanceof Error ? err.message : "تعذر تنفيذ العملية." }, 400);
+    return jsonNoStore({ success: false, error: safePublicErrorMessage(err, "تعذر تنفيذ العملية.") }, 400);
   }
 }

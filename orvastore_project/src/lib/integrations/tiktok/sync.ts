@@ -50,6 +50,51 @@ import {
 const MAX_ZIP_ENTRIES = 50;
 const MAX_ZIP_UNCOMPRESSED_BYTES = 25 * 1024 * 1024; // 25 MB zip-bomb cap
 const TIKTOK_LEAD_RETENTION_MAX_DAYS = 90;
+
+async function readResponseBytesWithLimit(res: Response, maxBytes: number): Promise<Buffer> {
+  const contentLength = res.headers.get("content-length");
+  if (contentLength) {
+    const declared = Number.parseInt(contentLength, 10);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      throw new TikTokApiError({
+        category: "RESPONSE_VALIDATION_ERROR",
+        message: `TikTok lead export exceeds maximum allowed download size (${declared} > ${maxBytes}).`,
+      });
+    }
+  }
+  if (!res.body) {
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > maxBytes) {
+      throw new TikTokApiError({
+        category: "RESPONSE_VALIDATION_ERROR",
+        message: `TikTok lead export exceeds maximum allowed download size (${buf.length} > ${maxBytes}).`,
+      });
+    }
+    return buf;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new TikTokApiError({
+          category: "RESPONSE_VALIDATION_ERROR",
+          message: `TikTok lead export exceeds maximum allowed download size (> ${maxBytes} bytes).`,
+        });
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
+}
 const DEFAULT_WEBHOOK_MAX_AGE_SECONDS = 300; // 5 minutes replay tolerance
 
 const ALLOWED_DOWNLOAD_HOST_SUFFIXES = [
@@ -453,6 +498,7 @@ export async function extractLeadsFromDownloadedExport(params: {
         const fetchImpl = params.fetchImpl ?? globalThis.fetch.bind(globalThis);
         const dlRes = await fetchImpl(fileUrl, {
           method: "GET",
+          redirect: "error",
           signal: AbortSignal.timeout(15_000),
         });
         if (!dlRes.ok) {
@@ -463,7 +509,7 @@ export async function extractLeadsFromDownloadedExport(params: {
             message: `Failed to download TikTok lead file_url (HTTP ${dlRes.status}).`,
           });
         }
-        const buf = Buffer.from(await dlRes.arrayBuffer());
+        const buf = await readResponseBytesWithLimit(dlRes, MAX_ZIP_UNCOMPRESSED_BYTES);
         return extractLeadsFromDownloadedExport({
           contentType: dlRes.headers.get("content-type") || "text/csv",
           body: buf,

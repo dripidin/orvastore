@@ -15,6 +15,7 @@ import { decodeJwt } from "jose";
 import { verifyAdminSession } from "@/lib/auth/admin-auth";
 import { getMcpServerConfig } from "@/lib/mcp/config";
 import { revokeMcpTokenJti } from "@/lib/mcp/oauth-resource-server";
+import { assertSafeExternalHttpsUrl } from "@/lib/security/url-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -65,14 +66,17 @@ export async function POST(request: NextRequest) {
 
   if (config.revocationEndpoint && token) {
     try {
+      const safeRevocationUrl = await assertSafeExternalHttpsUrl(config.revocationEndpoint);
       const form = new URLSearchParams({ token });
       if (config.clientId) form.set("client_id", config.clientId);
       if (config.clientSecret) form.set("client_secret", config.clientSecret);
 
-      const res = await fetch(config.revocationEndpoint, {
+      const res = await fetch(safeRevocationUrl, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: form.toString(),
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
       });
       remoteRevoked = res.ok;
     } catch {

@@ -25,6 +25,7 @@ export default function nextConfig(phase) {
       root: __dirname,
     },
     serverExternalPackages: ["mysql2", "imapflow", "mailparser", "capi-param-builder-nodejs"],
+    poweredByHeader: false,
     ...(isDev ? {} : { output: "standalone" }),
     compress: true,
     experimental: {

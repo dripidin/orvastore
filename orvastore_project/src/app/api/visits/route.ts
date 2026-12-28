@@ -4,8 +4,45 @@ import { z } from "zod";
 
 import { recordLandingVisit } from "@/lib/analytics/ad-profitability-repository";
 import { detectDeviceCategory, readAttributionFromCookie } from "@/lib/analytics/attribution-tracker";
+import { extractTrustedClientIp } from "@/lib/security/client-ip";
 
 export const dynamic = "force-dynamic";
+
+const VISIT_MAX_BUCKETS = 2000;
+const VISIT_WINDOW_MS = 60_000;
+const VISIT_MAX_REQ_PER_WINDOW = 60;
+
+function getVisitRateMap(): Map<string, number[]> {
+  const g = globalThis as { __orvaVisitsRateMap?: Map<string, number[]> };
+  g.__orvaVisitsRateMap ??= new Map();
+  return g.__orvaVisitsRateMap;
+}
+
+function checkVisitRateLimit(ipKey: string): { limited: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const cutoff = now - VISIT_WINDOW_MS;
+  const store = getVisitRateMap();
+
+  for (const [key, timestamps] of store.entries()) {
+    const fresh = timestamps.filter((ts) => ts > cutoff);
+    if (fresh.length === 0) store.delete(key);
+    else if (fresh.length !== timestamps.length) store.set(key, fresh);
+  }
+  if (!store.has(ipKey) && store.size >= VISIT_MAX_BUCKETS) {
+    const oldest = store.keys().next().value;
+    if (oldest !== undefined) store.delete(oldest);
+  }
+
+  const recent = (store.get(ipKey) ?? []).filter((ts) => ts > cutoff);
+  if (recent.length >= VISIT_MAX_REQ_PER_WINDOW) {
+    store.set(ipKey, recent);
+    const oldest = recent[0] ?? now;
+    return { limited: true, retryAfterSec: Math.max(1, Math.ceil((oldest + VISIT_WINDOW_MS - now) / 1000)) };
+  }
+  recent.push(now);
+  store.set(ipKey, recent);
+  return { limited: false, retryAfterSec: 0 };
+}
 
 const visitPayloadSchema = z
   .object({
@@ -40,6 +77,15 @@ function isAdminOrInternalPath(pathname?: string | null): boolean {
 }
 
 export async function POST(request: NextRequest) {
+  const clientIp = extractTrustedClientIp(request);
+  const rate = checkVisitRateLimit(clientIp);
+  if (rate.limited) {
+    return NextResponse.json(
+      { success: false, error: "Too many requests" },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } },
+    );
+  }
+
   try {
     const rawBody = await request.json().catch(() => null);
     const parsed = visitPayloadSchema.safeParse(rawBody);

@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 
 import { listPublishedProducts } from "@/lib/catalog/server";
 import { getDeliveryFees } from "@/lib/delivery-fees";
+import { extractTrustedClientIp } from "@/lib/security/client-ip";
 import {
   ORVA_CANONICAL_ORIGIN,
   ORVA_CONTACT_EMAIL,
@@ -11,6 +12,73 @@ import {
 import { ALGERIA_69_WILAYAS } from "@/lib/types/checkout";
 
 export const dynamic = "force-dynamic";
+
+const MCP_MAX_BODY_BYTES = 64 * 1024;
+const MCP_MAX_BUCKETS = 2000;
+const MCP_WINDOW_MS = 60_000;
+const MCP_MAX_REQ_PER_WINDOW = 60;
+
+function getMcpRateMap(): Map<string, number[]> {
+  const g = globalThis as { __orvaMcpApiRateMap?: Map<string, number[]> };
+  g.__orvaMcpApiRateMap ??= new Map();
+  return g.__orvaMcpApiRateMap;
+}
+
+function checkMcpRateLimit(ipKey: string): { limited: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const cutoff = now - MCP_WINDOW_MS;
+  const store = getMcpRateMap();
+  for (const [key, timestamps] of store.entries()) {
+    const fresh = timestamps.filter((ts) => ts > cutoff);
+    if (fresh.length === 0) store.delete(key);
+    else if (fresh.length !== timestamps.length) store.set(key, fresh);
+  }
+  if (!store.has(ipKey) && store.size >= MCP_MAX_BUCKETS) {
+    const oldest = store.keys().next().value;
+    if (oldest !== undefined) store.delete(oldest);
+  }
+  const recent = (store.get(ipKey) ?? []).filter((ts) => ts > cutoff);
+  if (recent.length >= MCP_MAX_REQ_PER_WINDOW) {
+    store.set(ipKey, recent);
+    const oldest = recent[0] ?? now;
+    return { limited: true, retryAfterSec: Math.max(1, Math.ceil((oldest + MCP_WINDOW_MS - now) / 1000)) };
+  }
+  recent.push(now);
+  store.set(ipKey, recent);
+  return { limited: false, retryAfterSec: 0 };
+}
+
+async function readBoundedText(
+  request: NextRequest,
+  maxBytes: number,
+): Promise<{ ok: true; text: string } | { ok: false }> {
+  const contentLength = Number(request.headers.get("content-length") || "0");
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    return { ok: false };
+  }
+  if (!request.body) {
+    return { ok: true, text: "" };
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return { ok: false };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return { ok: true, text: Buffer.concat(chunks, total).toString("utf8") };
+}
 
 const MCP_SERVER_INFO = {
   name: "orva-store-mcp",
@@ -77,6 +145,23 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const clientIp = extractTrustedClientIp(request);
+  const rate = checkMcpRateLimit(clientIp);
+  if (rate.limited) {
+    return NextResponse.json(
+      { jsonrpc: "2.0", id: null, error: { code: -32000, message: "Too many requests" } },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } },
+    );
+  }
+
+  const bounded = await readBoundedText(request, MCP_MAX_BODY_BYTES);
+  if (!bounded.ok) {
+    return NextResponse.json(
+      { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Request body too large (max 64 KB)" } },
+      { status: 413 },
+    );
+  }
+
   let body: {
     jsonrpc?: string;
     id?: string | number | null;
@@ -85,7 +170,7 @@ export async function POST(request: NextRequest) {
   };
 
   try {
-    body = (await request.json()) as typeof body;
+    body = JSON.parse(bounded.text || "{}") as typeof body;
   } catch {
     return NextResponse.json(
       { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } },

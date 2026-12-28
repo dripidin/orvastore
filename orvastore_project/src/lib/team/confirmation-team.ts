@@ -4,6 +4,7 @@ import { isStaffSessionRevoked, readStaffSession, revokeAllSessionsForMember } f
 import { getCourierProviderManager, listCourierConfigsPublic } from "@/lib/couriers";
 import { applyOrEquals, getDatabaseClient, isDatabaseConfigured, isUsingMockDatabaseClient } from "@/lib/db";
 import { mapCourierStatusRich } from "@/lib/delivery/courier-status-mapper";
+import { resolveStaffAuthoritativeItems } from "@/lib/delivery/reroute-service";
 import { computeCourierStatusBridgeUpdate } from "@/lib/delivery/status-bridge";
 import { extractWilayaCode69 } from "@/lib/geo/algeria-69";
 import {
@@ -712,11 +713,57 @@ export async function setConfirmationMemberActive(
   return { id: member.id, active: true };
 }
 
+async function assertStaffOrderOwnership(
+  memberId: string | undefined,
+  order: Pick<OperationalRawOrder, "id" | "orderNumber">,
+  fallbackKey: string,
+): Promise<void> {
+  const cleanMember = String(memberId || "").trim();
+  if (!cleanMember) return;
+  const keys = canonicalOrderKeys(order, fallbackKey);
+
+  if (isDbReady()) {
+    try {
+      const db = getDatabaseClient();
+      const { data: existingRows, error: readErr } = await db
+        .from("confirmation_outcomes")
+        .select("order_id, member_id, outcome")
+        .in("order_id", keys)
+        .limit(1);
+      if (readErr) throw readErr;
+      const existing = existingRows?.[0] as
+        | { order_id: string; member_id: string; outcome: ConfirmationOutcomeValue }
+        | undefined;
+      if (
+        existing &&
+        existing.member_id !== cleanMember &&
+        (existing.outcome === "confirmed" || existing.outcome === "rejected")
+      ) {
+        throw new TeamValidationError("تم حسم نتيجة هذه الطلبية مسبقاً من طرف مؤكد آخر.", 409);
+      }
+      return;
+    } catch (err) {
+      if (err instanceof TeamValidationError) throw err;
+      if (!isDevDbConnectionFailure(err)) throw err;
+      devDbUnavailable = true;
+    }
+  }
+
+  const existing = memState.outcomes.find((o) => keys.includes(o.orderId));
+  if (
+    existing &&
+    existing.memberId !== cleanMember &&
+    (existing.outcome === "confirmed" || existing.outcome === "rejected")
+  ) {
+    throw new TeamValidationError("تم حسم نتيجة هذه الطلبية مسبقاً من طرف مؤكد آخر.", 409);
+  }
+}
+
 export async function resetConfirmationMemberPassword(id: string): Promise<{ id: string; newPassword: string }> {
   const cleanId = String(id || "").trim();
   if (!cleanId) throw new TeamValidationError("معرّف العضو مطلوب.", 400);
 
-  const newPassword = crypto.randomBytes(4).toString("hex").slice(0, 8);
+  const newPassword = crypto.randomBytes(12).toString("base64url");
   const passwordHash = hashPassword(newPassword);
   const cutoff = Date.now();
 
@@ -2002,6 +2049,7 @@ export async function applyStaffMemberDiscount(
   if (NON_EDITABLE_STAFF_STATUSES.has(activeOrder.status)) {
     throw new TeamValidationError("لا يمكن تعديل خصم طلبية مشحونة أو منتهية.", 409);
   }
+  await assertStaffOrderOwnership(cleanMember, activeOrder, cleanOrder);
 
   const policy = await resolveStaffDiscountPolicy(cleanMember, activeOrder.orderNumber || cleanOrder);
   const rawNum = Number(discountInput);
@@ -2223,6 +2271,7 @@ export async function updateStaffCustomerName(
   orderId: string,
   customerName: unknown,
   operatorLabel: string,
+  memberId?: string,
 ): Promise<{ orderId: string; customerName: string }> {
   const cleanOrder = String(orderId || "").trim();
   const cleanName = String(customerName ?? "")
@@ -2239,6 +2288,7 @@ export async function updateStaffCustomerName(
   if (NON_EDITABLE_STAFF_STATUSES.has(activeOrder.status)) {
     throw new TeamValidationError("لا يمكن تعديل اسم الزبون لطلبية مشحونة أو منتهية.", 409);
   }
+  await assertStaffOrderOwnership(memberId, activeOrder, cleanOrder);
 
   const now = new Date().toISOString();
   const note = {
@@ -2271,6 +2321,7 @@ export async function updateStaffCustomerName(
 export async function updateStaffOrderItems(
   orderId: string,
   rawItems: unknown,
+  memberId?: string,
 ): Promise<{
   orderId: string;
   productName: string;
@@ -2286,16 +2337,47 @@ export async function updateStaffOrderItems(
     throw new TeamValidationError("معرّف الطلبية مطلوب.", 400);
   }
 
-  let summary: ReturnType<typeof normalizeOrderItemsPayload>;
+  const activeOrder = await assertOrderInActiveStaffQueue(cleanOrder);
+  if (NON_EDITABLE_STAFF_STATUSES.has(activeOrder.status)) {
+    throw new TeamValidationError("لا يمكن تعديل منتجات طلبية مشحونة أو منتهية.", 409);
+  }
+  await assertStaffOrderOwnership(memberId, activeOrder, cleanOrder);
+
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+    throw new TeamValidationError("بيانات المنتجات غير صالحة.", 400);
+  }
+
+  const candidateItems = rawItems.map((entry) => {
+    const rec = entry && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
+    const productName = String(rec.productName ?? rec.name ?? "").trim();
+    const quantity = Math.floor(Number(rec.quantity ?? 0));
+    const productId = typeof rec.productId === "string" && rec.productId.trim() ? rec.productId.trim() : null;
+    if (!productName || !Number.isFinite(quantity) || quantity < 1 || quantity > 100) {
+      throw new TeamValidationError("اسم المنتج والكمية الصالحة مطلوبان.", 400);
+    }
+    return {
+      productId,
+      productName,
+      quantity,
+      unitPrice: Number(rec.unitPrice ?? 0),
+    };
+  });
+
+  let authoritativeItems: Awaited<ReturnType<typeof resolveStaffAuthoritativeItems>>;
   try {
-    summary = normalizeOrderItemsPayload(rawItems);
+    authoritativeItems = await resolveStaffAuthoritativeItems(candidateItems, {
+      productName: activeOrder.productName,
+      productPrice: activeOrder.productPrice,
+    });
   } catch (err) {
     throw new TeamValidationError(err instanceof Error ? err.message : "بيانات المنتجات غير صالحة.", 400);
   }
 
-  const activeOrder = await assertOrderInActiveStaffQueue(cleanOrder);
-  if (NON_EDITABLE_STAFF_STATUSES.has(activeOrder.status)) {
-    throw new TeamValidationError("لا يمكن تعديل منتجات طلبية مشحونة أو منتهية.", 409);
+  let summary: ReturnType<typeof normalizeOrderItemsPayload>;
+  try {
+    summary = normalizeOrderItemsPayload(authoritativeItems);
+  } catch (err) {
+    throw new TeamValidationError(err instanceof Error ? err.message : "بيانات المنتجات غير صالحة.", 400);
   }
 
   const existingMetaDiscount = Number(activeOrder.metadata?.discountDzd ?? 0);
@@ -2378,6 +2460,7 @@ export async function updateStaffOrderStatus(
   orderId: string,
   status: string,
   operatorLabel: string,
+  memberId?: string,
 ): Promise<{ orderId: string; status: string }> {
   const cleanOrder = String(orderId || "").trim();
   const nextStatus = String(status || "")
@@ -2394,6 +2477,7 @@ export async function updateStaffOrderStatus(
   if (NON_EDITABLE_STAFF_STATUSES.has(activeOrder.status) || activeOrder.trackingCode) {
     throw new TeamValidationError("لا يمكن تعديل حالة طلبية مشحونة أو منتهية.", 409);
   }
+  await assertStaffOrderOwnership(memberId, activeOrder, cleanOrder);
 
   const now = new Date().toISOString();
   const note = {
@@ -2433,6 +2517,7 @@ export async function bulkUpdateStaffOrderStatus(
   orderIds: string[],
   status: string,
   operatorLabel: string,
+  memberId?: string,
 ): Promise<{
   updatedCount: number;
   failedCount: number;
@@ -2455,7 +2540,7 @@ export async function bulkUpdateStaffOrderStatus(
 
   for (const id of cleanIds) {
     try {
-      const updated = await updateStaffOrderStatus(id, nextStatus, operatorLabel);
+      const updated = await updateStaffOrderStatus(id, nextStatus, operatorLabel, memberId);
       results.push(updated);
     } catch (err) {
       if (!firstError && err instanceof Error) firstError = err;
@@ -2694,6 +2779,7 @@ export async function pushStaffOrderToCourier(params: {
     if (NON_EDITABLE_STAFF_STATUSES.has(item.status)) {
       throw new TeamValidationError("لا يمكن إرسال هذه الطلبية للتوصيل في حالتها الحالية.", 409);
     }
+    await assertStaffOrderOwnership(params.memberId, item, cleanOrder);
 
     const rawPhone = (await lookupRawOrderPhone(item.orderNumber)) ?? "";
     if (!rawPhone) throw new TeamValidationError("تعذر استرجاع رقم هاتف الزبون لإرسال الطرد.", 400);
@@ -2714,13 +2800,25 @@ export async function pushStaffOrderToCourier(params: {
     try {
       const { provider, credentials, config } =
         await getCourierProviderManager().resolveConfiguredProvider(targetCourierId);
+      if (config && !config.isActive) {
+        throw new TeamValidationError("شركة التوصيل المحددة غير مفعّلة حالياً.", 400);
+      }
+      if (config?.isExternalExcelOnly) {
+        throw new TeamValidationError("شركة التوصيل المحددة لا تدعم الإرسال المباشر عبر API.", 400);
+      }
+      if (provider.id === "mock" && process.env.NODE_ENV === "production") {
+        throw new TeamValidationError("لا يمكن استخدام مزوّد التوصيل التجريبي في بيئة الإنتاج.", 400);
+      }
       courierName =
         (config?.nameAr?.trim() ? config.nameAr : null) ??
         (config?.name?.trim() ? config.name : null) ??
         (provider.name?.trim() ? provider.name : null) ??
         targetCourierId;
       const hasCreds = Boolean(
-        credentials.token || credentials.apiToken || credentials.apiKey || provider.id === "mock",
+        credentials.token ||
+          credentials.apiToken ||
+          credentials.apiKey ||
+          (provider.id === "mock" && process.env.NODE_ENV !== "production"),
       );
       if (hasCreds) {
         const created = await provider.createParcel(

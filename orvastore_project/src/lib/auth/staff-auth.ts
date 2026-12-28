@@ -104,12 +104,20 @@ export function readStaffSession(request: Pick<NextRequest, "cookies">): StaffPa
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
 
     const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Partial<StaffPayload>;
+    const now = Date.now();
     if (
       payload.role !== "confirmer" ||
       typeof payload.sub !== "string" ||
       !payload.sub.trim() ||
+      typeof payload.sid !== "string" ||
+      !payload.sid.trim() ||
+      payload.sid === "legacy" ||
+      typeof payload.iat !== "number" ||
+      !Number.isFinite(payload.iat) ||
+      payload.iat <= 0 ||
+      payload.iat > now + 60_000 ||
       typeof payload.exp !== "number" ||
-      payload.exp < Date.now()
+      payload.exp < now
     ) {
       return null;
     }
@@ -117,8 +125,8 @@ export function readStaffSession(request: Pick<NextRequest, "cookies">): StaffPa
     return {
       sub: payload.sub,
       role: "confirmer",
-      sid: typeof payload.sid === "string" ? payload.sid : "legacy",
-      iat: typeof payload.iat === "number" ? payload.iat : 0,
+      sid: payload.sid,
+      iat: payload.iat,
       exp: payload.exp,
     };
   } catch {
@@ -137,7 +145,7 @@ function pruneRevocationMaps() {
 }
 
 function isDevDbUnavailable(err: unknown): boolean {
-  if (process.env.NODE_ENV === "production") return false;
+  if (process.env.NODE_ENV !== "development") return false;
   const errMsg =
     typeof err === "object" && err !== null && "message" in err ? (err as { message?: unknown }).message : undefined;
   const msg = String(errMsg ?? err ?? "");
@@ -167,7 +175,7 @@ export async function revokeStaffSession(sid: string, exp?: number): Promise<voi
       new Date(expiresMs).toISOString(),
     ]);
   } catch (err) {
-    if (process.env.NODE_ENV === "production") {
+    if (process.env.NODE_ENV !== "development") {
       throw err instanceof Error ? err : new Error("Staff session revocation persistence failed");
     }
     if (!isDevDbUnavailable(err)) {

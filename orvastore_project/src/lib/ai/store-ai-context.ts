@@ -275,7 +275,10 @@ export async function loadLiveOrdersForAi(): Promise<NormalizedAiOrder[]> {
     return stored.map((item) => mapRawOrder(item as unknown as Record<string, unknown>));
   }
 
-  return DEFAULT_MOCK_ORDERS.map((item) => mapRawOrder(item as unknown as Record<string, unknown>));
+  if (process.env.NODE_ENV === "development") {
+    return DEFAULT_MOCK_ORDERS.map((item) => mapRawOrder(item as unknown as Record<string, unknown>));
+  }
+  return [];
 }
 
 export async function buildStoreReportSnapshot(): Promise<{

@@ -462,7 +462,7 @@ function OrderPushDialogForm({
                   <Button
                     size="xs"
                     variant="outline"
-                    onClick={() => window.open(pushedResult.labelUrl, "_blank")}
+                    onClick={() => window.open(pushedResult.labelUrl, "_blank", "noopener,noreferrer")}
                     className="gap-1.5 text-xs h-7"
                   >
                     <Printer className="size-3" />

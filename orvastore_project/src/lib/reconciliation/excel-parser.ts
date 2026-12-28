@@ -284,6 +284,18 @@ export function computeSha256Hex(buffer: Buffer | Uint8Array): string {
   return crypto.createHash("sha256").update(buffer).digest("hex");
 }
 
+const ALLOWED_EXCEL_EXTENSIONS = new Set([".xlsx", ".xls", ".csv"]);
+const DANGEROUS_PROTO_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function sanitizeParsedRow(row: Record<string, unknown>): Record<string, unknown> {
+  const safe: Record<string, unknown> = Object.create(null);
+  for (const key of Object.keys(row)) {
+    if (DANGEROUS_PROTO_KEYS.has(key)) continue;
+    safe[key] = row[key];
+  }
+  return safe;
+}
+
 export function parseCourierExcelBuffer(options: {
   buffer: Buffer;
   fileName: string;
@@ -294,11 +306,24 @@ export function parseCourierExcelBuffer(options: {
   if (options.buffer.byteLength > MAX_RECONCILIATION_FILE_BYTES) {
     throw new Error(`حجم الملف ${options.fileName} يتجاوز الحد الأقصى المسموح (10 MB).`);
   }
+  const lowerName = String(options.fileName || "").trim().toLowerCase();
+  const dotIdx = lowerName.lastIndexOf(".");
+  const ext = dotIdx >= 0 ? lowerName.slice(dotIdx) : "";
+  if (!ALLOWED_EXCEL_EXTENSIONS.has(ext)) {
+    throw new Error("نوع الملف غير مدعوم. يُسمح فقط بملفات Excel أو CSV (.xlsx, .xls, .csv).");
+  }
 
   const fileHash = computeSha256Hex(options.buffer);
   const workbook = XLSX.read(options.buffer, {
     type: "buffer",
     cellDates: true,
+    cellFormula: false,
+    cellHTML: false,
+    cellStyles: false,
+    cellNF: false,
+    bookVBA: false,
+    bookProps: false,
+    sheetRows: MAX_RECONCILIATION_ROWS + 2,
     raw: false,
   });
 
@@ -308,10 +333,12 @@ export function parseCourierExcelBuffer(options: {
   }
 
   const sheet = workbook.Sheets[firstSheetName];
-  const rawJson = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
-    defval: "",
-    raw: false,
-  });
+  const rawJson = XLSX.utils
+    .sheet_to_json<Record<string, unknown>>(sheet, {
+      defval: "",
+      raw: false,
+    })
+    .map(sanitizeParsedRow);
 
   if (rawJson.length > MAX_RECONCILIATION_ROWS) {
     throw new Error(`عدد الصفوف (${rawJson.length}) يتجاوز الحد الأقصى (${MAX_RECONCILIATION_ROWS} صف لكل ملف).`);

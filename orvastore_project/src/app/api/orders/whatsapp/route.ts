@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { isLocalDevDemoAdminRequest, verifyAdminSession } from "@/lib/auth/admin-auth";
+import { verifyStaffCsrfOrigin } from "@/lib/auth/staff-auth";
 import { getAbandonedOrderById } from "@/lib/conversion/abandoned-orders";
 import {
   buildWhatsAppMeUrl,
@@ -11,9 +12,12 @@ import {
 import { getDatabaseClient, sanitizeOrIdentifier } from "@/lib/db";
 import { normalizeOrvaOrder } from "@/lib/orva-api";
 import { getAdminSettingsInternal } from "@/lib/settings/server";
-import { verifyActiveStaffSession } from "@/lib/team/confirmation-team";
+import { listStaffOrderQueue, verifyActiveStaffSession } from "@/lib/team/confirmation-team";
 
 export const dynamic = "force-dynamic";
+
+const TERMINAL_ORDER_STATUSES = new Set(["DELIVERED", "RETURNED", "CANCELLED", "RECONCILED"]);
+const STAFF_APPROVED_TEMPLATES = new Set<WhatsAppTemplateKey>(["confirm", "followup", "tracking"]);
 
 export async function POST(request: NextRequest) {
   const isAdmin = (await verifyAdminSession(request)) || isLocalDevDemoAdminRequest(request);
@@ -21,6 +25,9 @@ export async function POST(request: NextRequest) {
 
   if (!isAdmin && !staff) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
+  if (!isAdmin && !verifyStaffCsrfOrigin(request)) {
+    return NextResponse.json({ success: false, error: "Invalid request origin" }, { status: 403 });
   }
 
   try {
@@ -64,6 +71,35 @@ export async function POST(request: NextRequest) {
 
     const abandonedId = typeof body.abandonedId === "string" ? body.abandonedId.trim() : "";
     const orderId = typeof body.orderId === "string" ? body.orderId.trim() : "";
+
+    if (!isAdmin) {
+      if (abandonedId) {
+        return NextResponse.json(
+          { success: false, error: "غير مصرح لفريق التأكيد بمراسلة الطلبات المتروكة من هذا المسار." },
+          { status: 403 },
+        );
+      }
+      if (typeof body.customMessage === "string" && body.customMessage.trim()) {
+        return NextResponse.json(
+          { success: false, error: "غير مصرح بإرسال رسائل مخصصة؛ يرجى استخدام القوالب المعتمدة فقط." },
+          { status: 403 },
+        );
+      }
+      if (!STAFF_APPROVED_TEMPLATES.has(templateKey)) {
+        return NextResponse.json({ success: false, error: "القالب المطلوب غير مصرح به لفريق التأكيد." }, { status: 403 });
+      }
+      if (!orderId) {
+        return NextResponse.json({ success: false, error: "يرجى تحديد رقم الطلبية." }, { status: 400 });
+      }
+      const activeQueue = await listStaffOrderQueue(staff!.sub, "active");
+      const matchedActive = activeQueue.find((o) => o.id === orderId || o.orderNumber === orderId);
+      if (!matchedActive) {
+        return NextResponse.json({ success: false, error: "الطلبية غير متاحة في قائمة التأكيد النشطة." }, { status: 404 });
+      }
+      if (TERMINAL_ORDER_STATUSES.has(String(matchedActive.status || "").toUpperCase())) {
+        return NextResponse.json({ success: false, error: "لا يمكن إرسال رسالة واتساب لطلبية منتهية." }, { status: 409 });
+      }
+    }
 
     if (body.test === true && isAdmin) {
       phone =

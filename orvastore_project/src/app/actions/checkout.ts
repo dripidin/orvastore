@@ -520,13 +520,80 @@ async function verifyCatalogPricingAndShipping(data: CodOrderSubmission): Promis
   };
 }
 
-// ── In-Flight Concurrency Mutex ─────────────────────────────────────────────
+// ── In-Flight Concurrency Mutex & Per-IP Order Rate Limiter ─────────────────
 const inFlightSubmissions = new Map<string, { payloadHash: string; promise: Promise<CodOrderResult> }>();
+const CHECKOUT_RATE_WINDOW_MS = 10 * 60 * 1000;
+const CHECKOUT_RATE_MAX_ORDERS = 10;
+const CHECKOUT_RATE_MAX_BUCKETS = 2000;
+
+function getCheckoutRateMap(): Map<string, number[]> {
+  const g = globalThis as { __orvaCheckoutRateMap?: Map<string, number[]> };
+  g.__orvaCheckoutRateMap ??= new Map();
+  return g.__orvaCheckoutRateMap;
+}
+
+function isCheckoutIpRateLimited(ipKey: string): boolean {
+  const now = Date.now();
+  const cutoff = now - CHECKOUT_RATE_WINDOW_MS;
+  const store = getCheckoutRateMap();
+
+  for (const [key, timestamps] of store.entries()) {
+    const fresh = timestamps.filter((ts) => ts > cutoff);
+    if (fresh.length === 0) store.delete(key);
+    else if (fresh.length !== timestamps.length) store.set(key, fresh);
+  }
+  if (!store.has(ipKey) && store.size >= CHECKOUT_RATE_MAX_BUCKETS) {
+    const oldest = store.keys().next().value;
+    if (oldest !== undefined) store.delete(oldest);
+  }
+
+  const recent = (store.get(ipKey) ?? []).filter((ts) => ts > cutoff);
+  if (recent.length >= CHECKOUT_RATE_MAX_ORDERS) {
+    store.set(ipKey, recent);
+    return true;
+  }
+  recent.push(now);
+  store.set(ipKey, recent);
+  return false;
+}
+
+async function resolveCheckoutRateLimitIp(): Promise<string | null> {
+  try {
+    const { headers } = await import("next/headers");
+    const hdrs = await headers();
+    const publicIp = resolvePreferredPublicIp(hdrs);
+    if (publicIp) return publicIp;
+    const cfIp = (hdrs.get("cf-connecting-ip") || "").split(",")[0]?.trim();
+    if (cfIp) return cfIp.slice(0, 64);
+    const realIp = (hdrs.get("x-real-ip") || "").split(",")[0]?.trim();
+    if (realIp) return realIp.slice(0, 64);
+    const xff = (hdrs.get("x-forwarded-for") || "").trim();
+    if (xff) {
+      const hops = xff
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (hops.length > 0) return hops[hops.length - 1].slice(0, 64);
+    }
+    return null;
+  } catch {
+    // Outside Next.js request scope (e.g., unit tests)
+    return null;
+  }
+}
 
 // ── Master Server Action: submitCodOrderAction ──────────────────────────────
 
 export async function submitCodOrderAction(submission: CodOrderSubmission): Promise<CodOrderResult> {
   try {
+    const rateIp = await resolveCheckoutRateLimitIp();
+    if (rateIp && isCheckoutIpRateLimited(rateIp)) {
+      return {
+        success: false,
+        error: "تم تجاوز الحد المسموح للطلبيات مؤقتاً. يرجى المحاولة بعد قليل.",
+      };
+    }
+
     // 1. Server-Side Zod Validation
     try {
       const { getDeliveryFees } = await import("@/lib/delivery-fees");

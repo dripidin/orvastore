@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { isLocalDevDemoAdminRequest, verifyAdminSession } from "@/lib/auth/admin-auth";
+import { verifyStaffCsrfOrigin } from "@/lib/auth/staff-auth";
 import {
   type AbandonedOrderStatus,
   listAbandonedOrders,
@@ -52,6 +53,9 @@ export async function PATCH(request: NextRequest) {
   const actor = await resolveActor(request);
   if (!actor.ok) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
+  if (!actor.isAdmin && !verifyStaffCsrfOrigin(request)) {
+    return NextResponse.json({ success: false, error: "Invalid request origin" }, { status: 403 });
   }
 
   try {

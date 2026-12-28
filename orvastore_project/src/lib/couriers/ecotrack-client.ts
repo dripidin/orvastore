@@ -1474,8 +1474,11 @@ export class EcoTrackClient {
           continue;
         }
         const json = await res.json().catch(() => null);
-        if (json?.data && typeof json.data === "object") {
-          Object.assign(merged, json.data);
+        if (json?.data && typeof json.data === "object" && !Array.isArray(json.data)) {
+          for (const [key, value] of Object.entries(json.data)) {
+            if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
+            merged[key] = value;
+          }
         }
       } catch (err: any) {
         if (Object.keys(merged).length === 0) {

@@ -27,8 +27,46 @@ export interface UploadSessionMeta {
 }
 
 const UPLOAD_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UPLOAD_SESSION_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+const CLEANUP_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes
+let lastCleanupAtMs = 0;
 
 const locks = new Map<string, Promise<unknown>>();
+
+export async function sweepExpiredUploadSessions(maxAgeMs = UPLOAD_SESSION_TTL_MS): Promise<void> {
+  const base = rootDir();
+  let entries: fs.Dirent[];
+  try {
+    entries = await fsp.readdir(base, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  const cutoff = Date.now() - maxAgeMs;
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !UPLOAD_ID_RE.test(entry.name)) continue;
+    const id = entry.name.toLowerCase();
+    const dir = path.join(base, id);
+    try {
+      const mtimeMs = await fsp
+        .stat(path.join(dir, "meta.json"))
+        .then((s) => s.mtimeMs)
+        .catch(() => fsp.stat(dir).then((s) => s.mtimeMs));
+      if (mtimeMs < cutoff) {
+        await fsp.rm(dir, { recursive: true, force: true });
+        locks.delete(id);
+      }
+    } catch {
+      // Ignore vanished or inaccessible session directories
+    }
+  }
+}
+
+function maybeTriggerCleanup(): void {
+  const now = Date.now();
+  if (now - lastCleanupAtMs < CLEANUP_INTERVAL_MS) return;
+  lastCleanupAtMs = now;
+  void sweepExpiredUploadSessions().catch(() => undefined);
+}
 
 export type ChunkConflictReason = "gap" | "overflow" | "empty" | "size" | "mismatch" | "type";
 
@@ -172,6 +210,7 @@ export interface AcceptChunkInput {
 }
 
 export async function acceptChunk(input: AcceptChunkInput): Promise<UploadSessionMeta> {
+  maybeTriggerCleanup();
   const uploadId = assertUploadId(input.uploadId);
   return withUploadLock(uploadId, async () => {
     if (!Number.isFinite(input.totalBytes) || input.totalBytes <= 0 || input.totalBytes > input.maxBytes) {

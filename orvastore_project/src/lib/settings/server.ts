@@ -226,6 +226,7 @@ export async function saveSettingsInternal(
   let encryptedMetaTokenEnvelope: string | null = null;
   let newRawMetaToken = "";
   let validatedRedexBaseUrl: string | undefined;
+  let validatedOaiBaseUrl: string | undefined;
 
   if (payload.redex?.baseUrl !== undefined) {
     try {
@@ -248,6 +249,58 @@ export async function saveSettingsInternal(
         message: msg,
         settings: sanitizeSettingsForClient(fallbackSettingsStore),
       };
+    }
+  }
+
+  if (payload.imageStudio?.openaiCompatible?.baseUrl !== undefined) {
+    const rawOaiBaseUrl = String(payload.imageStudio.openaiCompatible.baseUrl ?? "").trim();
+    if (rawOaiBaseUrl === "") {
+      validatedOaiBaseUrl = "";
+    } else {
+      try {
+        const syntaxChecked = validateExternalHttpsUrlSyntax(rawOaiBaseUrl);
+        let existingOaiBaseUrl = fallbackSettingsStore.imageStudio.openaiCompatible.baseUrl || "";
+        let existingOaiHasKey = Boolean(fallbackSettingsStore.imageStudio.openaiCompatible.apiKey?.trim());
+        try {
+          const supabase = getDatabaseClient() as any;
+          if (supabase) {
+            const { data: existingRow } = await supabase
+              .from("site_settings")
+              .select("integrations")
+              .eq("id", 1)
+              .maybeSingle();
+            const existingOai = existingRow?.integrations?.image_studio?.openai_compatible;
+            if (existingOai && typeof existingOai === "object") {
+              if (typeof existingOai.base_url === "string") {
+                existingOaiBaseUrl = existingOai.base_url;
+              }
+              if (typeof existingOai.api_key === "string") {
+                existingOaiHasKey = Boolean(decryptSecret(existingOai.api_key));
+              }
+            }
+          }
+        } catch {
+          // Fall back to in-memory snapshot when DB is unavailable
+        }
+        const existingOrigin = safeUrlOrigin(existingOaiBaseUrl);
+        const incomingOrigin = new URL(syntaxChecked).origin;
+        const originChanged = existingOrigin ? incomingOrigin !== existingOrigin : existingOaiHasKey;
+        if (originChanged && !hasIncomingSecret(payload.imageStudio.openaiCompatible.apiKey)) {
+          return {
+            success: false,
+            message: "تغيير عنوان خادم مزوّد الصور (baseUrl) يتطلب إعادة إدخال مفتاح API جديد.",
+            settings: sanitizeSettingsForClient(fallbackSettingsStore),
+          };
+        }
+        validatedOaiBaseUrl = await assertSafeExternalHttpsUrl(syntaxChecked);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "عنوان خادم مزوّد الصور غير صالح.";
+        return {
+          success: false,
+          message: msg,
+          settings: sanitizeSettingsForClient(fallbackSettingsStore),
+        };
+      }
     }
   }
 
@@ -551,6 +604,7 @@ export async function saveSettingsInternal(
         openaiCompatible: {
           ...fallbackSettingsStore.imageStudio.openaiCompatible,
           ...(payload.imageStudio.openaiCompatible ?? {}),
+          ...(validatedOaiBaseUrl !== undefined ? { baseUrl: validatedOaiBaseUrl } : {}),
           apiKey: incomingOaiKey,
         },
       },
