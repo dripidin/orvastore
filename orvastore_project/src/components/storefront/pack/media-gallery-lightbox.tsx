@@ -7,6 +7,7 @@ import Image from "next/image";
 import { ChevronLeft, ChevronRight, Expand } from "lucide-react";
 
 import { useOrderFormStyle } from "@/components/storefront/checkout/order-form-style";
+import { PeekGalleryStage } from "@/components/storefront/pack/peek-gallery-stage";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { shouldUseUnoptimizedImage } from "@/lib/media/image-utils";
@@ -167,9 +168,6 @@ export function MediaGalleryLightbox({
     return items;
   }, [allProductsImage, extraImages, heroImage, packName]);
 
-  const scrollerRef = React.useRef<HTMLDivElement>(null);
-  const slideRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
-  const dragRef = React.useRef<{ pointerId: number; startX: number; startScroll: number; moved: boolean } | null>(null);
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [lightboxOpen, setLightboxOpen] = React.useState(false);
 
@@ -181,10 +179,6 @@ export function MediaGalleryLightbox({
     (index: number) => {
       if (slides.length === 0) return;
       const next = ((index % slides.length) + slides.length) % slides.length;
-      const target = slideRefs.current[next];
-      if (target) {
-        target.scrollIntoView({ behavior: "smooth", inline: "start", block: "nearest" });
-      }
       setActiveIndex(next);
     },
     [slides.length],
@@ -202,84 +196,6 @@ export function MediaGalleryLightbox({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleNext, handlePrev, hasMultiple, lightboxOpen]);
-
-  // Observe visible slide in RTL/LTR peek container reliably across 360px/390px/430px+ widths
-  React.useEffect(() => {
-    const scroller = scrollerRef.current;
-    if (!scroller || !hasMultiple) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        let bestIndex = -1;
-        let bestRatio = 0;
-        for (const entry of entries) {
-          if (entry.isIntersecting && entry.intersectionRatio > bestRatio) {
-            const idxAttr = (entry.target as HTMLElement).dataset.slideIndex;
-            const parsed = idxAttr ? Number(idxAttr) : -1;
-            if (parsed >= 0) {
-              bestRatio = entry.intersectionRatio;
-              bestIndex = parsed;
-            }
-          }
-        }
-        if (bestIndex >= 0) {
-          setActiveIndex((prev) => (prev === bestIndex ? prev : bestIndex));
-        }
-      },
-      { root: scroller, threshold: [0.55, 0.75] },
-    );
-
-    slideRefs.current.forEach((el) => {
-      if (el) observer.observe(el);
-    });
-
-    return () => observer.disconnect();
-  }, [hasMultiple]);
-
-  React.useEffect(() => {
-    const scroller = scrollerRef.current;
-    if (!scroller || !hasMultiple) return;
-
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.pointerType === "touch" || event.button !== 0) return;
-      dragRef.current = {
-        pointerId: event.pointerId,
-        startX: event.clientX,
-        startScroll: scroller.scrollLeft,
-        moved: false,
-      };
-      scroller.setPointerCapture(event.pointerId);
-    };
-    const onPointerMove = (event: PointerEvent) => {
-      const drag = dragRef.current;
-      if (!drag || drag.pointerId !== event.pointerId) return;
-      const dx = event.clientX - drag.startX;
-      if (Math.abs(dx) > 4) drag.moved = true;
-      scroller.scrollLeft = drag.startScroll - dx;
-    };
-    const onPointerUp = (event: PointerEvent) => {
-      const drag = dragRef.current;
-      if (!drag || drag.pointerId !== event.pointerId) return;
-      if (scroller.hasPointerCapture(event.pointerId)) {
-        scroller.releasePointerCapture(event.pointerId);
-      }
-      dragRef.current = null;
-    };
-    const onDragStart = (event: Event) => event.preventDefault();
-
-    scroller.addEventListener("pointerdown", onPointerDown);
-    scroller.addEventListener("pointermove", onPointerMove);
-    scroller.addEventListener("pointerup", onPointerUp);
-    scroller.addEventListener("pointercancel", onPointerUp);
-    scroller.addEventListener("dragstart", onDragStart);
-    return () => {
-      scroller.removeEventListener("pointerdown", onPointerDown);
-      scroller.removeEventListener("pointermove", onPointerMove);
-      scroller.removeEventListener("pointerup", onPointerUp);
-      scroller.removeEventListener("pointercancel", onPointerUp);
-      scroller.removeEventListener("dragstart", onDragStart);
-    };
-  }, [hasMultiple]);
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     if (!hasMultiple) return;
@@ -302,62 +218,62 @@ export function MediaGalleryLightbox({
         aria-label={packName}
         onKeyDown={onKeyDown}
       >
-        {/* DRIP Peek Carousel Stage (RTL: next slide peeks cleanly on the left) */}
-        <div
-          ref={scrollerRef}
-          dir="rtl"
-          className={cn(
-            "flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-            hasMultiple ? "gap-3 px-4 sm:px-0" : "px-0",
-          )}
-          style={{ WebkitOverflowScrolling: "touch" }}
-        >
-          {slides.map((slide, index) => (
-            <button
-              key={`${slide.src}-${index}`}
-              type="button"
-              ref={(el) => {
-                slideRefs.current[index] = el;
-              }}
-              data-slide-index={index}
-              aria-label={
-                enableLightbox
-                  ? `معاينة ${packName} (${index + 1}/${slides.length})`
-                  : `${packName} (${index + 1}/${slides.length})`
-              }
-              onClick={() => {
-                if (!enableLightbox || dragRef.current?.moved) return;
-                setActiveIndex(index);
-                setLightboxOpen(true);
-              }}
-              className={cn(
-                "relative block shrink-0 snap-start overflow-hidden border bg-white p-0 shadow-xs outline -outline-offset-1 outline-black/10 transition-shadow focus-visible:outline-2 focus-visible:outline-amber-500",
-                stageAspectClass,
-                hasMultiple ? "flex-[0_0_86%] sm:flex-[0_0_88%]" : "flex-[0_0_100%]",
-                monochrome
-                  ? "rounded-[20px] border-neutral-200"
-                  : pureWhite
-                    ? "rounded-[20px] border-slate-200/90 sm:rounded-3xl"
-                    : "rounded-[20px] border-slate-200 sm:rounded-3xl",
-                enableLightbox && "cursor-zoom-in",
-              )}
-            >
-              <Image
-                src={slide.src}
-                alt={index === safeIndex ? packName : `${packName} - ${index + 1}`}
-                fill
-                priority={index === 0}
-                fetchPriority={index === 0 ? "high" : undefined}
-                loading={index > 1 ? "lazy" : undefined}
-                quality={82}
-                sizes="(max-width: 768px) 86vw, 520px"
-                unoptimized={shouldUseUnoptimizedImage(slide.src)}
-                draggable={false}
-                className="object-cover"
-              />
-            </button>
-          ))}
-        </div>
+        {/* Flat 4:5 DRIP Peek Stage with smooth drag, flick inertia, looping & touch-action: pan-y */}
+        <PeekGalleryStage
+          count={slides.length}
+          activeIndex={safeIndex}
+          onActiveIndexChange={setActiveIndex}
+          aspectClass={stageAspectClass}
+          cardWidthClass={hasMultiple ? "w-[82%] sm:w-[88%]" : "w-full"}
+          rightInsetClass={hasMultiple ? "right-4 sm:right-0" : "right-0"}
+          renderSlide={({ realIndex, isClone, wasDrag }) => {
+            const slide = slides[realIndex];
+            if (!slide) return null;
+            return (
+              <button
+                type="button"
+                aria-hidden={isClone || undefined}
+                tabIndex={isClone ? -1 : undefined}
+                aria-label={
+                  isClone
+                    ? undefined
+                    : enableLightbox
+                      ? `معاينة ${packName} (${realIndex + 1}/${slides.length})`
+                      : `${packName} (${realIndex + 1}/${slides.length})`
+                }
+                onClick={() => {
+                  if (!enableLightbox || wasDrag()) return;
+                  setActiveIndex(realIndex);
+                  setLightboxOpen(true);
+                }}
+                className={cn(
+                  "relative block h-full w-full overflow-hidden border bg-white p-0 shadow-xs outline -outline-offset-1 outline-black/10 transition-shadow focus-visible:outline-2 focus-visible:outline-amber-500",
+                  !hasMultiple && stageAspectClass,
+                  monochrome
+                    ? "rounded-[20px] border-neutral-200"
+                    : pureWhite
+                      ? "rounded-[20px] border-slate-200/90 sm:rounded-3xl"
+                      : "rounded-[20px] border-slate-200 sm:rounded-3xl",
+                  enableLightbox && "cursor-zoom-in",
+                )}
+              >
+                <Image
+                  src={slide.src}
+                  alt={isClone ? "" : realIndex === safeIndex ? packName : `${packName} - ${realIndex + 1}`}
+                  fill
+                  priority={!isClone && realIndex === 0}
+                  fetchPriority={!isClone && realIndex === 0 ? "high" : undefined}
+                  loading={realIndex > 1 ? "lazy" : undefined}
+                  quality={82}
+                  sizes="(max-width: 768px) 86vw, 520px"
+                  unoptimized={shouldUseUnoptimizedImage(slide.src)}
+                  draggable={false}
+                  className="object-cover"
+                />
+              </button>
+            );
+          }}
+        />
 
         {/* Minimal counter badge (top-right RTL, avoids covering the left peek edge) */}
         {hasMultiple && (

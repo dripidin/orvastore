@@ -38,6 +38,7 @@ import { NodeErrorBoundary } from "@/components/page-builder/node-error-boundary
 import { SectionDivider } from "@/components/page-builder/section-divider";
 import { PromoBlocksSection } from "@/components/storefront/pack/landing-rich-blocks";
 import { GalleryDotIndicators } from "@/components/storefront/pack/media-gallery-lightbox";
+import { PeekGalleryStage } from "@/components/storefront/pack/peek-gallery-stage";
 import { ReviewsSlider } from "@/components/storefront/pack/ReviewsSlider";
 import { formatShippingBadgeAr } from "@/lib/delivery/shipping-policy";
 import { ALGERIA_69_WILAYAS } from "@/lib/geo/wilayas-69";
@@ -708,27 +709,29 @@ const MemoSectionView = React.memo(function SectionView({
         return (
           <div className="space-y-2.5">
             <div className="relative">
-              <div
-                dir="rtl"
-                className={cn(
-                  "flex touch-pan-x snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-                  hasMultiple ? "gap-3 px-2" : "px-0",
-                )}
-                style={{ WebkitOverflowScrolling: "touch" }}
-              >
-                {slides.map((slide, idx) => {
-                  const isCurrent = idx === safeGalleryIndex;
+              <PeekGalleryStage
+                count={slides.length}
+                activeIndex={safeGalleryIndex}
+                onActiveIndexChange={setGalleryIndex}
+                aspectClass="aspect-4/5"
+                cardWidthClass={hasMultiple ? "w-[84%]" : "w-full"}
+                rightInsetClass={hasMultiple ? "right-2" : "right-0"}
+                renderSlide={({ realIndex, isClone, isCurrent, wasDrag }) => {
+                  const slide = slides[realIndex];
+                  if (!slide) return null;
                   return (
                     <button
-                      key={slide.id}
                       type="button"
+                      aria-hidden={isClone || undefined}
+                      tabIndex={isClone ? -1 : undefined}
                       onClick={(e) => {
                         e.stopPropagation();
-                        setGalleryIndex(idx);
+                        if (wasDrag()) return;
+                        setGalleryIndex(realIndex);
                       }}
                       className={cn(
-                        "relative flex aspect-4/5 shrink-0 snap-start items-center justify-center overflow-hidden rounded-[20px] border bg-white p-0 outline -outline-offset-1 outline-black/10 transition-shadow",
-                        hasMultiple ? "flex-[0_0_86%]" : "flex-[0_0_100%]",
+                        "relative flex h-full w-full items-center justify-center overflow-hidden rounded-[20px] border bg-white p-0 outline -outline-offset-1 outline-black/10 transition-shadow",
+                        !hasMultiple && "aspect-4/5",
                         pureWhite ? "border-slate-200/90" : "border-slate-200/80",
                         isCurrent && hasMultiple && "border-amber-500/70",
                       )}
@@ -736,10 +739,11 @@ const MemoSectionView = React.memo(function SectionView({
                       {slide.src ? (
                         <Image
                           src={slide.src}
-                          alt={String(dataCtx.product?.title ?? product?.title ?? "معاينة المعرض")}
+                          alt={isClone ? "" : String(dataCtx.product?.title ?? product?.title ?? "معاينة المعرض")}
                           fill
                           sizes="(max-width: 768px) 86vw, 440px"
                           unoptimized={shouldUseUnoptimizedImage(slide.src)}
+                          draggable={false}
                           className="object-cover"
                         />
                       ) : (
@@ -750,8 +754,8 @@ const MemoSectionView = React.memo(function SectionView({
                       )}
                     </button>
                   );
-                })}
-              </div>
+                }}
+              />
 
               {hasMultiple && (
                 <span className="pointer-events-none absolute top-2.5 right-4 rounded-full bg-slate-950/75 px-2 py-0.5 font-mono text-[10px] text-white tabular-nums">
