@@ -169,18 +169,28 @@ export async function GET(request: NextRequest) {
           maxDiscountPercent: 5,
         },
       ];
+      const devKpi = devMembers.map((m, i) => {
+        const confirmed = [18, 14, 10, 0][i] ?? 0;
+        const rejected = [2, 3, 4, 0][i] ?? 0;
+        const noAnswer = [4, 5, 6, 0][i] ?? 0;
+        const decided = confirmed + rejected + noAnswer;
+        const revealed = decided + (m.active ? 2 : 0);
+        return {
+          memberId: m.id,
+          name: m.name,
+          active: m.active,
+          revealed,
+          confirmed,
+          rejected,
+          noAnswer,
+          confirmationRate: decided > 0 ? Math.round((confirmed / decided) * 100) : 0,
+        };
+      });
       return jsonNoStore({
         success: true,
         role: "admin",
         members: devMembers,
-        kpi: {
-          totalMembers: 4,
-          activeMembers: 3,
-          confirmedToday: 18,
-          noAnswerToday: 6,
-          rejectedToday: 2,
-          confirmationRatePct: 69,
-        },
+        kpi: devKpi,
         messages: [
           {
             id: "msg-dev-1",
@@ -198,16 +208,28 @@ export async function GET(request: NextRequest) {
           },
         ],
         audit: [],
-        reports: devMembers.slice(0, 3).map((m, i) => ({
-          memberId: m.id,
-          name: m.name,
-          username: m.username,
-          confirmedCount: 18 - i * 4,
-          rejectedCount: 2 + i,
-          noAnswerCount: 4 + i,
-          payoutDzd: (18 - i * 4) * (m.payoutRateDzd ?? 100),
-          confirmationRatePct: 76 - i * 7,
-        })),
+        reports: devMembers.map((m, i) => {
+          const k = devKpi[i];
+          const deliveredCount = m.active ? Math.max(0, k.confirmed - 3 - i) : 0;
+          const openCount = m.active ? Math.max(0, k.confirmed - deliveredCount) : 0;
+          const rateDzd = m.payoutRateDzd ?? 100;
+          return {
+            memberId: m.id,
+            name: m.name,
+            username: m.username,
+            active: m.active,
+            revealed: k.revealed,
+            confirmed: k.confirmed,
+            rejected: k.rejected,
+            noAnswer: k.noAnswer,
+            confirmationRate: k.confirmationRate,
+            deliveredCount,
+            openCount,
+            payoutDzd: deliveredCount * rateDzd,
+            payoutRateDzd: rateDzd,
+            maxDiscountPercent: m.maxDiscountPercent ?? 5,
+          };
+        }),
         payoutRateDzd: 100,
       });
     }

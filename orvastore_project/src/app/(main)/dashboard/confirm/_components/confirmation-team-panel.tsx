@@ -112,12 +112,12 @@ export function ConfirmationTeamPanel() {
         if (!silent) setError(data.error || "تعذر تحميل بيانات فريق التأكيد");
         return;
       }
-      const nextMembers: Member[] = data.members || [];
+      const nextMembers: Member[] = Array.isArray(data.members) ? data.members : [];
       setMembers(nextMembers);
-      setKpi(data.kpi || []);
-      setMessages(data.messages || []);
-      setAudit(data.audit || []);
-      setReports(data.reports || []);
+      setKpi(Array.isArray(data.kpi) ? data.kpi : []);
+      setMessages(Array.isArray(data.messages) ? data.messages : []);
+      setAudit(Array.isArray(data.audit) ? data.audit : []);
+      setReports(Array.isArray(data.reports) ? data.reports : []);
       if (!silent) {
         const nextDrafts: Record<string, string> = {};
         for (const member of nextMembers) {
