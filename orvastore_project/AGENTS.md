@@ -2,13 +2,15 @@
 
 ## Project overview
 
-Studio Admin is a responsive admin dashboard built with Next.js 16, React 19, TypeScript, Tailwind CSS v4, and shadcn/ui.
+**ORVA Store (`orva-store.com`)** is an Arabic RTL Algerian Cash-on-Delivery (COD) storefront, admin dashboard, and confirmation-team workspace built with **Next.js 15.5 (`App Router`, standalone build)**, React 19, TypeScript, Tailwind CSS v4, and shadcn/ui (`base-nova` / Base UI).
 
-This repository uses the shadcn `base-nova` style. When the shadcn CLI reports `base: "base"`, it refers to Base UI. Always inspect the local components in `src/components/ui/` because individual wrappers may use different primitives.
+> **Production Host:** Deployed on **Hostinger only** — **NOT Vercel**. See the canonical deployment stamp in [CONSTRAINTS.md](./CONSTRAINTS.md#deployment-stamp-single-source-of-truth).
+
+Always inspect the local components in `src/components/ui/` because individual wrappers may use different primitives.
 
 ## Hard Constraints & Architecture Invariants
 
-- See [CONSTRAINTS.md](./CONSTRAINTS.md) for non-negotiable production floors (Hostinger standalone deploy, Meta Pixel / CAPI integrity, email-free COD checkout defaults, and `@base-ui/react` rules).
+- See [CONSTRAINTS.md](./CONSTRAINTS.md) for non-negotiable production floors (Hostinger-only standalone deploy, Meta Pixel / CAPI integrity, email-free COD checkout defaults, and `@base-ui/react` rules).
 - Before building or changing UI, read [DESIGN.md](./DESIGN.md).
 
 <!-- BEGIN:nextjs-agent-rules -->

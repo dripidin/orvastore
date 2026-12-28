@@ -1,9 +1,14 @@
 # CONSTRAINTS.md
 
-Last reviewed: 2026-12-24 by ORVA Store Engineering
+Last reviewed: 2026-12-28 by ORVA Store Engineering
 
-This file is the written quality contract for `orva-store.com` (hosted on Hostinger Node.js + MySQL/Dual DB).
+This file is the written quality contract for **ORVA Store** (`orva-store.com`).
 Do not weaken thresholds, silence checkers, or skip tests to make a change pass.
+
+## Deployment Stamp (Single Source of Truth)
+
+- **Hosting & Runtime:** **Hostinger Node.js (standalone `output: "standalone"`) + MySQL / Dual DB** (media served from `media.orva-store.com` via Hostinger FS / Bridge).
+- **NOT Vercel:** Do **NOT** recommend Vercel deployments, Vercel CLI, Vercel dashboard checks, or Vercel Cron/Edge assumptions for ORVA Store.
 
 ## Floor (always enforced)
 
