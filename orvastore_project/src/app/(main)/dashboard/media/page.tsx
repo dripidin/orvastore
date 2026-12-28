@@ -14,6 +14,7 @@ import {
   HardDrive,
   Image as ImageIcon,
   Loader2,
+  Minimize2,
   Pencil,
   RefreshCw,
   Save,
@@ -23,12 +24,21 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -88,6 +98,21 @@ function getAuthHeaders(extra: Record<string, string> = {}): Record<string, stri
   return { ...extra };
 }
 
+function previewUrlWithVersion(url: string, updatedAt: string): string {
+  if (!updatedAt) return url;
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}v=${encodeURIComponent(updatedAt)}`;
+}
+
+interface CompressBatchSummary {
+  total: number;
+  compressed: number;
+  skipped: number;
+  failed: number;
+  savedBytes: number;
+  originalBytes: number;
+}
+
 export default function MediaLibraryPage() {
   const [items, setItems] = React.useState<MediaAssetRecord[]>([]);
   const [provider, setProvider] = React.useState<string>("hostinger-fs");
@@ -122,6 +147,22 @@ export default function MediaLibraryPage() {
   const [legacyStatus, setLegacyStatus] = React.useState<LegacyMigrationStatus | null>(null);
   const [migratingLegacy, setMigratingLegacy] = React.useState<boolean>(false);
   const [cleaningLegacyBucket, setCleaningLegacyBucket] = React.useState<boolean>(false);
+
+  // Compression state (single + Compress All)
+  const [compressDialogOpen, setCompressDialogOpen] = React.useState<boolean>(false);
+  const [compressMax1600, setCompressMax1600] = React.useState<boolean>(true);
+  const [compressQuality, setCompressQuality] = React.useState<number>(80);
+  const [compressingAll, setCompressingAll] = React.useState<boolean>(false);
+  const [compressProgress, setCompressProgress] = React.useState<{
+    done: number;
+    total: number;
+    currentName: string;
+    savedBytes: number;
+  } | null>(null);
+  const [compressSummary, setCompressSummary] = React.useState<CompressBatchSummary | null>(null);
+  const [compressingOne, setCompressingOne] = React.useState<boolean>(false);
+  const [singleCompressNote, setSingleCompressNote] = React.useState<string | null>(null);
+  const cancelCompressRef = React.useRef<boolean>(false);
 
   const loadMedia = React.useCallback(async () => {
     setLoading(true);
@@ -265,6 +306,128 @@ export default function MediaLibraryPage() {
     setRenameStem(item.filename.replace(/\.[a-z0-9]+$/i, ""));
     setDeleteConflictUsages(null);
     setCopiedUrl(false);
+    setSingleCompressNote(null);
+  };
+
+  const requestCompressAsset = async (item: MediaAssetRecord, quality: number, maxDimension: number | null) => {
+    const res = await fetch("/api/media/compress", {
+      method: "POST",
+      headers: getAuthHeaders({ "Content-Type": "application/json" }),
+      credentials: "same-origin",
+      body: JSON.stringify({
+        folder: item.folder,
+        filename: item.filename,
+        quality,
+        maxDimension,
+      }),
+    });
+    const json = (await res.json().catch(() => null)) as {
+      success?: boolean;
+      error?: string;
+      status?: "compressed" | "skipped";
+      originalBytes?: number;
+      finalBytes?: number;
+      savedBytes?: number;
+      savedPercent?: number;
+      isAnimated?: boolean;
+      item?: MediaAssetRecord;
+    } | null;
+    if (!res.ok || !json?.success) {
+      throw new Error(json?.error ?? `تعذر ضغط ${item.filename}`);
+    }
+    return json;
+  };
+
+  const handleCompressAll = async () => {
+    if (items.length === 0 || compressingAll) return;
+    setCompressDialogOpen(false);
+    setCompressingAll(true);
+    setCompressSummary(null);
+    cancelCompressRef.current = false;
+
+    const queue = [...items];
+    const maxDimension = compressMax1600 ? 1600 : null;
+    let compressed = 0;
+    let skipped = 0;
+    let failed = 0;
+    let savedBytes = 0;
+    let originalBytes = 0;
+
+    try {
+      for (let i = 0; i < queue.length; i += 1) {
+        if (cancelCompressRef.current) break;
+        const target = queue[i];
+        setCompressProgress({
+          done: i,
+          total: queue.length,
+          currentName: target.filename,
+          savedBytes,
+        });
+        try {
+          const result = await requestCompressAsset(target, compressQuality, maxDimension);
+          originalBytes += Number(result.originalBytes) || 0;
+          if (result.status === "compressed") {
+            compressed += 1;
+            savedBytes += Number(result.savedBytes) || 0;
+          } else {
+            skipped += 1;
+          }
+        } catch {
+          failed += 1;
+        }
+      }
+
+      const summary: CompressBatchSummary = {
+        total: queue.length,
+        compressed,
+        skipped,
+        failed,
+        savedBytes,
+        originalBytes,
+      };
+      setCompressSummary(summary);
+      toast.add({
+        title: cancelCompressRef.current ? "تم إيقاف الضغط" : "اكتمل ضغط الوسائط",
+        description: `تم ضغط ${compressed} ملف، وتخطي ${skipped}${failed > 0 ? `، وفشل ${failed}` : ""} — التوفير: ${formatBytes(savedBytes)}.`,
+        type: failed > 0 && compressed === 0 ? "error" : "success",
+      });
+      await loadMedia();
+    } finally {
+      setCompressingAll(false);
+      setCompressProgress(null);
+      cancelCompressRef.current = false;
+    }
+  };
+
+  const handleCompressSingle = async () => {
+    if (!selected || compressingOne || compressingAll) return;
+    setCompressingOne(true);
+    setSingleCompressNote(null);
+    try {
+      const maxDimension = compressMax1600 ? 1600 : null;
+      const result = await requestCompressAsset(selected, compressQuality, maxDimension);
+      if (result.status === "compressed") {
+        const msg = `${formatBytes(result.originalBytes ?? 0)} ← ${formatBytes(result.finalBytes ?? 0)} (-${result.savedPercent ?? 0}%)${result.isAnimated ? " · WebP متحركة" : ""}`;
+        setSingleCompressNote(msg);
+        toast.add({ title: "تم ضغط الملف بنجاح", description: msg, type: "success" });
+        await loadMedia();
+        if (result.item) {
+          setSelected(result.item);
+          setRenameStem(result.item.filename.replace(/\.[a-z0-9]+$/i, ""));
+        }
+      } else {
+        setSingleCompressNote("الملف محسّن بالفعل ولا يحتاج لضغط إضافي.");
+        toast.add({ title: "محسّن بالفعل", description: `${selected.filename} بأصغر حجم مناسب.`, type: "info" });
+      }
+    } catch (err) {
+      toast.add({
+        title: "فشل ضغط الملف",
+        description: err instanceof Error ? err.message : "حاول مجدداً.",
+        type: "error",
+      });
+    } finally {
+      setCompressingOne(false);
+    }
   };
 
   const handleSaveSettings = async () => {
@@ -428,11 +591,13 @@ export default function MediaLibraryPage() {
   const stats = React.useMemo(() => {
     const totalBytes = items.reduce((acc, i) => acc + (i.sizeBytes || 0), 0);
     const usedCount = items.filter((i) => i.usageCount > 0).length;
+    const gifCount = items.filter((i) => i.mimeType === "image/gif" || /\.gif$/i.test(i.filename)).length;
     return {
       totalCount: items.length,
       totalBytes,
       usedCount,
       unusedCount: items.length - usedCount,
+      gifCount,
     };
   }, [items]);
 
@@ -485,10 +650,25 @@ export default function MediaLibraryPage() {
           </Badge>
           <Button
             type="button"
+            size="sm"
+            onClick={() => {
+              setCompressQuality(Math.min(92, Math.max(60, Math.round(webpQuality * 100) || 80)));
+              setCompressDialogOpen(true);
+            }}
+            disabled={loading || compressingAll || items.length === 0}
+            className="gap-1.5"
+          >
+            {compressingAll ? <Loader2 className="size-3.5 animate-spin" /> : <Minimize2 className="size-3.5" />}
+            {compressingAll && compressProgress
+              ? `ضغط ${compressProgress.done + 1}/${compressProgress.total}`
+              : "ضغط الكل"}
+          </Button>
+          <Button
+            type="button"
             variant="outline"
             size="sm"
             onClick={() => void loadMedia()}
-            disabled={loading}
+            disabled={loading || compressingAll}
             className="gap-1.5"
           >
             <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
@@ -496,6 +676,60 @@ export default function MediaLibraryPage() {
           </Button>
         </div>
       </header>
+
+      {/* Live Batch Compression Progress / Summary */}
+      {compressingAll && compressProgress && (
+        <Alert className="border-primary/40 bg-primary/5">
+          <Loader2 className="size-4 animate-spin text-primary" />
+          <AlertTitle className="flex flex-wrap items-center justify-between gap-2 text-sm font-bold">
+            <span>
+              جارٍ ضغط الوسائط ({compressProgress.done + 1} / {compressProgress.total}) — وفّرت{" "}
+              {formatBytes(compressProgress.savedBytes)}
+            </span>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                cancelCompressRef.current = true;
+              }}
+              className="gap-1"
+            >
+              <X className="size-3" />
+              إيقاف
+            </Button>
+          </AlertTitle>
+          <AlertDescription className="mt-2 space-y-2 text-xs">
+            <div className="truncate font-mono text-muted-foreground" dir="ltr">
+              {compressProgress.currentName}
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full bg-primary transition-[width] duration-300"
+                style={{ width: `${Math.round(((compressProgress.done + 1) / compressProgress.total) * 100)}%` }}
+              />
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
+      {!compressingAll && compressSummary && (
+        <Alert className="border-emerald-500/40 bg-emerald-500/10 text-emerald-950 dark:text-emerald-100">
+          <Check className="size-4 text-emerald-600" />
+          <AlertTitle className="flex flex-wrap items-center justify-between gap-2 text-sm font-bold">
+            <span>
+              اكتمل الضغط: تم ضغط {compressSummary.compressed} ملف · تخطي {compressSummary.skipped}
+              {compressSummary.failed > 0 ? ` · فشل ${compressSummary.failed}` : ""} — التوفير الإجمالي:{" "}
+              {formatBytes(compressSummary.savedBytes)}
+              {compressSummary.originalBytes > 0 && compressSummary.savedBytes > 0
+                ? ` (-${((compressSummary.savedBytes / compressSummary.originalBytes) * 100).toFixed(1)}%)`
+                : ""}
+            </span>
+            <Button type="button" size="xs" variant="ghost" onClick={() => setCompressSummary(null)}>
+              إخفاء
+            </Button>
+          </AlertTitle>
+        </Alert>
+      )}
 
       {/* Legacy Supabase Storage Migration Warning / Status Banner */}
       {legacyStatus && legacyStatus.legacyUrlCount > 0 ? (
@@ -844,7 +1078,7 @@ export default function MediaLibraryPage() {
                     <div className="relative aspect-square w-full overflow-hidden bg-muted/40">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src={item.url}
+                        src={previewUrlWithVersion(item.url, item.updatedAt)}
                         alt={item.filename}
                         className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                       />
@@ -906,7 +1140,7 @@ export default function MediaLibraryPage() {
                   <div className="relative flex max-h-64 items-center justify-center p-2">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={selected.url}
+                      src={previewUrlWithVersion(selected.url, selected.updatedAt)}
                       alt={selected.filename}
                       className="max-h-60 w-auto rounded object-contain"
                     />
@@ -966,6 +1200,48 @@ export default function MediaLibraryPage() {
                       </strong>
                     </div>
                   </div>
+                </section>
+
+                {/* Compress Single File */}
+                <section className="space-y-2.5 rounded-xl border p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-bold text-foreground">
+                      <Minimize2 className="size-3.5 text-primary" />
+                      <span>ضغط وتحسين الملف</span>
+                    </div>
+                    <Badge variant="outline" className="font-mono text-[10px]">
+                      WebP
+                    </Badge>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <Label htmlFor="compress-single-max-dim" className="cursor-pointer text-[11px] font-normal text-muted-foreground">
+                      تحديد الحد الأقصى للأبعاد (1600px)
+                    </Label>
+                    <Switch
+                      id="compress-single-max-dim"
+                      checked={compressMax1600}
+                      onCheckedChange={(v) => setCompressMax1600(Boolean(v))}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void handleCompressSingle()}
+                    disabled={compressingOne || compressingAll}
+                    className="w-full gap-1.5"
+                  >
+                    {compressingOne ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Minimize2 className="size-3.5" />
+                    )}
+                    {compressingOne ? "جارٍ الضغط..." : "ضغط هذا الملف الآن"}
+                  </Button>
+                  {singleCompressNote && (
+                    <p className="rounded-lg bg-muted/40 px-2.5 py-1.5 text-[11px] font-medium text-foreground">
+                      {singleCompressNote}
+                    </p>
+                  )}
                 </section>
 
                 {/* Rename Section */}
@@ -1093,6 +1369,71 @@ export default function MediaLibraryPage() {
           )}
         </SheetContent>
       </Sheet>
+      {/* Compress All Confirmation Dialog */}
+      <Dialog open={compressDialogOpen} onOpenChange={setCompressDialogOpen}>
+        <DialogContent size="sm" dir="rtl">
+          <DialogHeader className="text-start">
+            <DialogTitle className="flex items-center gap-2 text-base font-bold">
+              <Minimize2 className="size-4 text-primary" />
+              ضغط جميع الوسائط ({stats.totalCount} ملف)
+            </DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed">
+              الحجم الحالي: {formatBytes(stats.totalBytes)}
+              {stats.gifCount > 0 ? ` · يتضمن ${stats.gifCount} ملف GIF متحرك` : ""}. يحوّل JPG/PNG وGIF المتحركة إلى
+              WebP ويحدّث روابط المنتجات والشعار تلقائياً قبل حذف الملف القديم.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-1 text-xs">
+            <div className="flex items-center justify-between gap-3 rounded-xl border p-3">
+              <div className="space-y-0.5">
+                <Label htmlFor="compress-max-dim" className="cursor-pointer text-xs font-bold">
+                  تصغير الصور الضخمة (حد أقصى 1600px)
+                </Label>
+                <p className="text-[11px] text-muted-foreground">
+                  موصى به لتسريع الهاتف (مثال: 952 KB ← ~119 KB دون فقدان وضوح العرض).
+                </p>
+              </div>
+              <Switch
+                id="compress-max-dim"
+                checked={compressMax1600}
+                onCheckedChange={(v) => setCompressMax1600(Boolean(v))}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label className="text-xs font-bold">جودة الضغط</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { label: "اقتصادي (75%)", val: 75 },
+                  { label: "متوازن (80%)", val: 80 },
+                  { label: "عالي (88%)", val: 88 },
+                ].map((q) => (
+                  <Button
+                    key={q.val}
+                    type="button"
+                    size="xs"
+                    variant={compressQuality === q.val ? "default" : "outline"}
+                    onClick={() => setCompressQuality(q.val)}
+                  >
+                    {q.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 sm:justify-start">
+            <Button type="button" onClick={() => void handleCompressAll()} className="gap-1.5">
+              <Minimize2 className="size-3.5" />
+              بدء الضغط
+            </Button>
+            <Button type="button" variant="outline" onClick={() => setCompressDialogOpen(false)}>
+              إلغاء
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
