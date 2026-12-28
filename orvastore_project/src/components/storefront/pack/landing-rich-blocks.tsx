@@ -19,6 +19,7 @@ import {
 
 import { useOrderFormStyle } from "@/components/storefront/checkout/order-form-style";
 import { PackFaq } from "@/components/storefront/pack/pack-faq";
+import { ReviewsSlider } from "@/components/storefront/pack/ReviewsSlider";
 import { shouldUseUnoptimizedImage } from "@/lib/media/image-utils";
 import type { LandingRichBlock, ProductFaqItem, ProductReviewItem } from "@/lib/repository/layout-types";
 import { type LiquidLiteContext, renderLiquidLite } from "@/lib/templates/liquid-lite";
@@ -349,7 +350,7 @@ export function PromoBlocksSection({
 
 export function ProductReviewsSection({ reviews }: { reviews?: ProductReviewItem[] }) {
   const mono = useOrderFormStyle() === "monochrome";
-  if (!reviews || reviews.length === 0) return null;
+  if (!reviews || reviews.length === 0) return <ReviewsSlider />;
 
   return (
     <section aria-labelledby="product-reviews-heading" className="mx-auto max-w-7xl px-4 sm:px-6" dir="rtl">

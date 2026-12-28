@@ -544,3 +544,102 @@ export async function deleteMediaAsset(params: {
 
   throw new Error("تعذر تنفيذ الحذف.");
 }
+
+export async function readMediaAssetBytes(params: {
+  folder: MediaFolder;
+  filename: string;
+}): Promise<{ bytes: Buffer; url: string; backend: ResolvedMediaBackend }> {
+  const folder = sanitizeMediaFolder(params.folder);
+  const filename = assertSafeFilename(params.filename);
+  const backend = await resolveMediaBackend();
+  const url = buildMediaPublicUrl(backend.publicBaseUrl, folder, filename);
+
+  if ((backend.mode === "hostinger-fs" || backend.mode === "local-dev") && backend.fsRootDir) {
+    const targetPath = path.join(backend.fsRootDir, folder, filename);
+    if (!fs.existsSync(targetPath)) {
+      throw new Error("الملف غير موجود.");
+    }
+    const bytes = await fsp.readFile(targetPath);
+    return { bytes, url, backend };
+  }
+
+  if (backend.mode === "hostinger-bridge") {
+    const res = await fetch(url, { method: "GET", cache: "no-store" });
+    if (!res.ok) {
+      throw new Error(`تعذر قراءة الملف من الخادم (HTTP ${res.status}).`);
+    }
+    const bytes = Buffer.from(await res.arrayBuffer());
+    return { bytes, url, backend };
+  }
+
+  throw new Error("تعذر قراءة بيانات الملف.");
+}
+
+function buildWebpFilename(oldFilename: string, suffix = ""): string {
+  const stem = oldFilename.replace(/\.[a-z0-9]+$/i, "").slice(0, Math.max(1, 108 - suffix.length));
+  return assertSafeFilename(`${stem}${suffix}.webp`);
+}
+
+async function resolveBridgeUploadMaxBytes(): Promise<number> {
+  const { maxBytes } = await resolveMaxUploadBytes();
+  return maxBytes;
+}
+
+/**
+ * Writes compressed WebP bytes safely:
+ * - Same `.webp` filename: atomic overwrite on FS, or upload->delete->rename on bridge.
+ * - Different extension (`.jpg`/`.png`/`.gif`/`.avif` -> `.webp`): writes the new `.webp`
+ *   file first WITHOUT deleting `oldFilename`, so the caller can rewrite DB references
+ *   before removing the old file (zero 404 window).
+ */
+export async function writeCompressedMediaAsset(params: {
+  folder: MediaFolder;
+  oldFilename: string;
+  bytes: Buffer;
+  mimeType: string;
+}): Promise<{ oldUrl: string; newUrl: string; item: MediaAssetItem; provider: MediaProviderMode }> {
+  const folder = sanitizeMediaFolder(params.folder);
+  const oldFilename = assertSafeFilename(params.oldFilename);
+  const oldExt = path.extname(oldFilename).replace(/^\./, "").toLowerCase();
+  const isSameWebp = oldExt === "webp";
+  const backend = await resolveMediaBackend();
+  const oldUrl = buildMediaPublicUrl(backend.publicBaseUrl, folder, oldFilename);
+
+  if ((backend.mode === "hostinger-fs" || backend.mode === "local-dev") && backend.fsRootDir) {
+    const dir = path.join(backend.fsRootDir, folder);
+    let targetFilename = isSameWebp ? oldFilename : buildWebpFilename(oldFilename);
+    if (!isSameWebp && fs.existsSync(path.join(dir, targetFilename))) {
+      targetFilename = buildWebpFilename(oldFilename, `-opt-${crypto.randomBytes(2).toString("hex")}`);
+    }
+    const item = await writeAtomicFsFile(backend.fsRootDir, folder, targetFilename, params.bytes, backend.publicBaseUrl);
+    return { oldUrl, newUrl: item.url, item, provider: backend.mode };
+  }
+
+  if (backend.mode === "hostinger-bridge") {
+    const maxBytes = Math.max(await resolveBridgeUploadMaxBytes(), params.bytes.length);
+    const stem = slugifyMediaStem(oldFilename);
+    const tempName = assertSafeFilename(`opt-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}-${stem}.webp`);
+    const uploaded = await uploadViaBridge(backend, folder, tempName, params.bytes, params.mimeType, maxBytes);
+
+    // If extension changed, keep the uploaded .webp file as the new URL so caller rewrites DB refs first.
+    if (!isSameWebp) {
+      return { oldUrl, newUrl: uploaded.url, item: uploaded, provider: "hostinger-bridge" };
+    }
+
+    // Same `.webp` filename: try restoring the exact original filename after deleting old copy.
+    try {
+      await deleteMediaAsset({ folder, filename: oldFilename });
+      const renamed = await renameMediaAsset({
+        folder,
+        filename: uploaded.filename,
+        newName: oldFilename.replace(/\.webp$/i, ""),
+      });
+      return { oldUrl, newUrl: renamed.newUrl, item: renamed.item, provider: "hostinger-bridge" };
+    } catch {
+      // Fall back to the safely uploaded temp URL so the caller rewrites references with zero data loss.
+      return { oldUrl, newUrl: uploaded.url, item: uploaded, provider: "hostinger-bridge" };
+    }
+  }
+
+  throw new Error("لا توجد قناة صالحة لحفظ الملف المضغوط.");
+}
