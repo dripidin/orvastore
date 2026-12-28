@@ -267,7 +267,7 @@ export function MediaGalleryLightbox({
           onActiveIndexChange={setActiveIndex}
           aspectClass={stageAspectClass}
           cardWidthClass={hasMultiple ? "w-[82%] sm:w-[88%]" : "w-full"}
-          rightInsetClass={hasMultiple ? "right-4 sm:right-0" : "right-0"}
+          rightInsetClass={hasMultiple ? "right-3 sm:right-0" : "right-0"}
           renderSlide={({ realIndex, isClone, isCurrent, isDragging, wasDrag }) => {
             const slide = slides[realIndex];
             if (!slide) return null;
@@ -325,7 +325,7 @@ export function MediaGalleryLightbox({
 
         {/* Minimal counter badge (top-right RTL, avoids covering the left peek edge) */}
         {hasMultiple && (
-          <Badge className="pointer-events-none absolute top-3 right-6 z-10 border-white/20 bg-neutral-950/75 font-mono text-[11px] text-white tabular-nums sm:right-3">
+          <Badge className="pointer-events-none absolute top-3 right-5 z-10 border-white/20 bg-neutral-950/75 font-mono text-[11px] text-white tabular-nums sm:right-3">
             {safeIndex + 1}/{slides.length}
           </Badge>
         )}
@@ -357,7 +357,7 @@ export function MediaGalleryLightbox({
             type="button"
             onClick={() => setLightboxOpen(true)}
             aria-label="تكبير الصورة"
-            className="absolute right-6 bottom-3 z-10 inline-flex min-h-9 cursor-zoom-in items-center gap-1.5 rounded-full border border-slate-200/90 bg-white/95 px-3.5 py-1.5 font-bold text-slate-900 text-xs shadow-sm backdrop-blur-xs transition hover:bg-white active:scale-[0.98] sm:right-3"
+            className="absolute right-5 bottom-3 z-10 inline-flex min-h-9 cursor-zoom-in items-center gap-1.5 rounded-full border border-slate-200/90 bg-white/95 px-3.5 py-1.5 font-bold text-slate-900 text-xs shadow-sm backdrop-blur-xs transition hover:bg-white active:scale-[0.98] sm:right-3"
           >
             <ZoomIn className={cn("size-3.5", monochrome ? "text-slate-900" : "text-amber-600")} aria-hidden="true" />
             <span>تكبير</span>
@@ -379,7 +379,7 @@ export function MediaGalleryLightbox({
 
       {hasMultiple && showThumbnails ? (
         <div
-          className="flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:px-0 [&::-webkit-scrollbar]:hidden"
+          className="flex snap-x scroll-px-3 gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none] sm:px-0 [&::-webkit-scrollbar]:hidden"
           role="tablist"
           aria-label={packName}
           dir="rtl"
@@ -427,7 +427,7 @@ export function MediaGalleryLightbox({
             bottomStickOnMobile={false}
             className="gap-3 overflow-hidden bg-slate-950/95 p-4 text-white ring-white/15 sm:p-5"
           >
-            <DialogHeader className="flex flex-row items-center justify-between gap-2 border-white/10 border-b pe-10 pb-3 text-right">
+            <DialogHeader className="flex flex-row items-center justify-between gap-3 border-white/10 border-b pe-12 pb-3 text-right">
               <DialogTitle className="truncate font-bold text-sm text-white sm:text-base">
                 {packName} ({safeIndex + 1}/{slides.length})
               </DialogTitle>
@@ -435,14 +435,14 @@ export function MediaGalleryLightbox({
                 type="button"
                 onClick={() => (zoomed ? resetZoom() : setZoomed(true))}
                 aria-label={zoomed ? "إرجاع الحجم الطبيعي" : "تكبير 2x لفحص التفاصيل"}
-                className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 font-bold text-white text-xs transition hover:bg-white/20"
+                className="me-1 inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 font-bold text-white text-xs transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white/70 focus-visible:outline-offset-2"
               >
                 {zoomed ? (
                   <ZoomOut className="size-3.5" aria-hidden="true" />
                 ) : (
                   <ZoomIn className="size-3.5" aria-hidden="true" />
                 )}
-                <span>{zoomed ? "تصغير" : "2×"}</span>
+                <span dir="ltr">{zoomed ? "تصغير" : "2×"}</span>
               </button>
             </DialogHeader>
 
@@ -465,7 +465,11 @@ export function MediaGalleryLightbox({
                     origY: pan.y,
                   };
                   setIsPanning(true);
-                  e.currentTarget.setPointerCapture(e.pointerId);
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // Pointer may already be inactive on rapid synthetic/touch events.
+                  }
                 }}
                 onPointerMove={(e) => {
                   if (!zoomed || !panRef.current.active) return;
