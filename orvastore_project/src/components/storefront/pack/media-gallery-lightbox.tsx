@@ -4,7 +4,7 @@ import React, { useMemo } from "react";
 
 import Image from "next/image";
 
-import { ChevronLeft, ChevronRight, Expand } from "lucide-react";
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from "lucide-react";
 
 import { useOrderFormStyle } from "@/components/storefront/checkout/order-form-style";
 import { PeekGalleryStage } from "@/components/storefront/pack/peek-gallery-stage";
@@ -170,32 +170,74 @@ export function MediaGalleryLightbox({
 
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [lightboxOpen, setLightboxOpen] = React.useState(false);
+  const [zoomed, setZoomed] = React.useState(false);
+  const [pan, setPan] = React.useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = React.useState(false);
+  const panRef = React.useRef<{
+    active: boolean;
+    moved: boolean;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  }>({
+    active: false,
+    moved: false,
+    startX: 0,
+    startY: 0,
+    origX: 0,
+    origY: 0,
+  });
+  const thumbRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
 
   const hasMultiple = slides.length > 1;
   const safeIndex = Math.min(activeIndex, Math.max(0, slides.length - 1));
   const currentSlide = slides[safeIndex] ?? slides[0];
+
+  const resetZoom = React.useCallback(() => {
+    setZoomed(false);
+    setIsPanning(false);
+    setPan({ x: 0, y: 0 });
+  }, []);
 
   const scrollToIndex = React.useCallback(
     (index: number) => {
       if (slides.length === 0) return;
       const next = ((index % slides.length) + slides.length) % slides.length;
       setActiveIndex(next);
+      resetZoom();
     },
-    [slides.length],
+    [resetZoom, slides.length],
   );
 
   const handleNext = React.useCallback(() => scrollToIndex(safeIndex + 1), [safeIndex, scrollToIndex]);
   const handlePrev = React.useCallback(() => scrollToIndex(safeIndex - 1), [safeIndex, scrollToIndex]);
 
+  // Keep active thumbnail visible in horizontal strip (prevents clipping on 7+ photo kits).
   React.useEffect(() => {
-    if (!lightboxOpen || !hasMultiple) return;
+    const thumb = thumbRefs.current[safeIndex];
+    thumb?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+  }, [safeIndex]);
+
+  React.useEffect(() => {
+    if (!lightboxOpen) {
+      resetZoom();
+      return;
+    }
+    if (!hasMultiple) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "ArrowLeft") handleNext();
       else if (event.key === "ArrowRight") handlePrev();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleNext, handlePrev, hasMultiple, lightboxOpen]);
+  }, [handleNext, handlePrev, hasMultiple, lightboxOpen, resetZoom]);
+
+  const isNearActive = (index: number) => {
+    if (slides.length <= 3) return true;
+    const diff = Math.abs(index - safeIndex);
+    return Math.min(diff, slides.length - diff) <= 1;
+  };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     if (!hasMultiple) return;
@@ -218,7 +260,7 @@ export function MediaGalleryLightbox({
         aria-label={packName}
         onKeyDown={onKeyDown}
       >
-        {/* Flat 4:5 DRIP Peek Stage with smooth drag, flick inertia, looping & touch-action: pan-y */}
+        {/* Isolated flat 4:5 DRIP Peek Stage: drag/swipe, trackpad wheel, inertia, looping & touch-action: pan-y */}
         <PeekGalleryStage
           count={slides.length}
           activeIndex={safeIndex}
@@ -226,7 +268,7 @@ export function MediaGalleryLightbox({
           aspectClass={stageAspectClass}
           cardWidthClass={hasMultiple ? "w-[82%] sm:w-[88%]" : "w-full"}
           rightInsetClass={hasMultiple ? "right-4 sm:right-0" : "right-0"}
-          renderSlide={({ realIndex, isClone, wasDrag }) => {
+          renderSlide={({ realIndex, isClone, isCurrent, isDragging, wasDrag }) => {
             const slide = slides[realIndex];
             if (!slide) return null;
             return (
@@ -237,14 +279,20 @@ export function MediaGalleryLightbox({
                 aria-label={
                   isClone
                     ? undefined
-                    : enableLightbox
-                      ? `معاينة ${packName} (${realIndex + 1}/${slides.length})`
-                      : `${packName} (${realIndex + 1}/${slides.length})`
+                    : isCurrent && enableLightbox
+                      ? `تكبير ${packName} (${realIndex + 1}/${slides.length})`
+                      : `عرض ${packName} (${realIndex + 1}/${slides.length})`
                 }
                 onClick={() => {
-                  if (!enableLightbox || wasDrag()) return;
-                  setActiveIndex(realIndex);
-                  setLightboxOpen(true);
+                  if (wasDrag()) return;
+                  if (!isCurrent) {
+                    // Clicking a peeking side slide centers it smoothly instead of popping the modal unexpectedly.
+                    scrollToIndex(realIndex);
+                    return;
+                  }
+                  if (enableLightbox) {
+                    setLightboxOpen(true);
+                  }
                 }}
                 className={cn(
                   "relative block h-full w-full overflow-hidden border bg-white p-0 shadow-xs outline -outline-offset-1 outline-black/10 transition-shadow focus-visible:outline-2 focus-visible:outline-amber-500",
@@ -254,7 +302,7 @@ export function MediaGalleryLightbox({
                     : pureWhite
                       ? "rounded-[20px] border-slate-200/90 sm:rounded-3xl"
                       : "rounded-[20px] border-slate-200 sm:rounded-3xl",
-                  enableLightbox && "cursor-zoom-in",
+                  hasMultiple ? (isDragging ? "cursor-grabbing" : "cursor-grab") : enableLightbox && "cursor-zoom-in",
                 )}
               >
                 <Image
@@ -263,7 +311,7 @@ export function MediaGalleryLightbox({
                   fill
                   priority={!isClone && realIndex === 0}
                   fetchPriority={!isClone && realIndex === 0 ? "high" : undefined}
-                  loading={realIndex > 1 ? "lazy" : undefined}
+                  loading={!isClone && isNearActive(realIndex) ? "eager" : "lazy"}
                   quality={82}
                   sizes="(max-width: 768px) 86vw, 520px"
                   unoptimized={shouldUseUnoptimizedImage(slide.src)}
@@ -282,14 +330,14 @@ export function MediaGalleryLightbox({
           </Badge>
         )}
 
-        {/* Secondary desktop-only arrows (mobile uses the visible peek to swipe naturally) */}
+        {/* Secondary desktop-only arrows (40px hit target, revealed cleanly on hover/focus) */}
         {hasMultiple && (
           <>
             <button
               type="button"
               onClick={handlePrev}
               aria-label="السابق"
-              className="absolute top-1/2 right-3 z-10 hidden size-9 -translate-y-1/2 cursor-pointer place-items-center rounded-full border border-slate-200/90 bg-white/90 text-slate-800 shadow-xs backdrop-blur-xs transition hover:bg-white md:grid md:opacity-0 md:group-hover:opacity-100"
+              className="absolute top-1/2 right-3 z-10 hidden size-10 -translate-y-1/2 cursor-pointer place-items-center rounded-full border border-slate-200/90 bg-white/95 text-slate-800 shadow-sm backdrop-blur-xs transition hover:bg-white focus-visible:opacity-100 md:grid md:opacity-0 md:group-hover:opacity-100"
             >
               <ChevronRight className="size-4" aria-hidden="true" />
             </button>
@@ -297,7 +345,7 @@ export function MediaGalleryLightbox({
               type="button"
               onClick={handleNext}
               aria-label="التالي"
-              className="absolute top-1/2 left-3 z-10 hidden size-9 -translate-y-1/2 cursor-pointer place-items-center rounded-full border border-slate-200/90 bg-white/90 text-slate-800 shadow-xs backdrop-blur-xs transition hover:bg-white md:grid md:opacity-0 md:group-hover:opacity-100"
+              className="absolute top-1/2 left-3 z-10 hidden size-10 -translate-y-1/2 cursor-pointer place-items-center rounded-full border border-slate-200/90 bg-white/95 text-slate-800 shadow-sm backdrop-blur-xs transition hover:bg-white focus-visible:opacity-100 md:grid md:opacity-0 md:group-hover:opacity-100"
             >
               <ChevronLeft className="size-4" aria-hidden="true" />
             </button>
@@ -308,10 +356,10 @@ export function MediaGalleryLightbox({
           <button
             type="button"
             onClick={() => setLightboxOpen(true)}
-            aria-label="تكبير"
-            className="absolute right-6 bottom-3 z-10 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-200/90 bg-white/90 px-3 py-1 font-bold text-[11px] text-slate-800 shadow-xs backdrop-blur-xs transition hover:bg-white sm:right-3"
+            aria-label="تكبير الصورة"
+            className="absolute right-6 bottom-3 z-10 inline-flex min-h-9 cursor-zoom-in items-center gap-1.5 rounded-full border border-slate-200/90 bg-white/95 px-3.5 py-1.5 font-bold text-slate-900 text-xs shadow-sm backdrop-blur-xs transition hover:bg-white active:scale-[0.98] sm:right-3"
           >
-            <Expand className={cn("size-3.5", monochrome ? "text-slate-900" : "text-amber-600")} aria-hidden="true" />
+            <ZoomIn className={cn("size-3.5", monochrome ? "text-slate-900" : "text-amber-600")} aria-hidden="true" />
             <span>تكبير</span>
           </button>
         )}
@@ -330,23 +378,31 @@ export function MediaGalleryLightbox({
       )}
 
       {hasMultiple && showThumbnails ? (
-        <div className="flex gap-2 overflow-x-auto px-4 sm:px-0" role="tablist" aria-label={packName} dir="rtl">
+        <div
+          className="flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:px-0 [&::-webkit-scrollbar]:hidden"
+          role="tablist"
+          aria-label={packName}
+          dir="rtl"
+        >
           {slides.map((slide, index) => {
             const isActive = safeIndex === index;
             return (
               <button
                 key={`thumb-${slide.src}-${index}`}
+                ref={(el) => {
+                  thumbRefs.current[index] = el;
+                }}
                 type="button"
                 role="tab"
                 aria-selected={isActive}
                 aria-label={`${index + 1}/${slides.length}`}
                 onClick={() => scrollToIndex(index)}
                 className={cn(
-                  "relative aspect-4/5 w-12 shrink-0 cursor-pointer overflow-hidden rounded-xl border bg-white p-0 transition-all sm:w-14",
+                  "relative aspect-4/5 w-13 shrink-0 snap-start cursor-pointer overflow-hidden rounded-xl border bg-white p-0 transition-all sm:w-14",
                   isActive
                     ? monochrome
                       ? "border-neutral-900 ring-2 ring-neutral-900/25"
-                      : "border-amber-500 ring-1 ring-amber-500/40"
+                      : "border-amber-500 ring-2 ring-amber-500/40"
                     : "border-slate-200 opacity-75 hover:opacity-100",
                 )}
               >
@@ -369,35 +425,107 @@ export function MediaGalleryLightbox({
           <DialogContent
             size="4xl"
             bottomStickOnMobile={false}
-            className="overflow-hidden bg-slate-950/95 text-white ring-white/15"
+            className="gap-3 overflow-hidden bg-slate-950/95 p-4 text-white ring-white/15 sm:p-5"
           >
-            <DialogHeader className="border-white/10 border-b pb-3 text-right">
-              <DialogTitle className="font-bold text-sm text-white sm:text-base">
+            <DialogHeader className="flex flex-row items-center justify-between gap-2 border-white/10 border-b pe-10 pb-3 text-right">
+              <DialogTitle className="truncate font-bold text-sm text-white sm:text-base">
                 {packName} ({safeIndex + 1}/{slides.length})
               </DialogTitle>
+              <button
+                type="button"
+                onClick={() => (zoomed ? resetZoom() : setZoomed(true))}
+                aria-label={zoomed ? "إرجاع الحجم الطبيعي" : "تكبير 2x لفحص التفاصيل"}
+                className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 font-bold text-white text-xs transition hover:bg-white/20"
+              >
+                {zoomed ? (
+                  <ZoomOut className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <ZoomIn className="size-3.5" aria-hidden="true" />
+                )}
+                <span>{zoomed ? "تصغير" : "2×"}</span>
+              </button>
             </DialogHeader>
+
             <div
-              className={
-                monochrome
-                  ? "relative aspect-square w-full overflow-hidden rounded-2xl bg-slate-900"
-                  : "relative flex aspect-4/3 max-h-[70dvh] w-full items-center justify-center overflow-hidden rounded-2xl bg-white p-4"
-              }
+              className={cn(
+                "relative flex h-[62dvh] max-h-[680px] w-full items-center justify-center overflow-hidden rounded-2xl",
+                monochrome ? "bg-slate-900" : "bg-white",
+              )}
             >
-              <Image
-                src={currentSlide.src}
-                alt={packName}
-                fill
-                sizes="90vw"
-                unoptimized={shouldUseUnoptimizedImage(currentSlide.src)}
-                className={monochrome ? "object-cover" : "object-contain"}
-              />
-              {hasMultiple ? (
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  if (!zoomed) return;
+                  panRef.current = {
+                    active: true,
+                    moved: false,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origX: pan.x,
+                    origY: pan.y,
+                  };
+                  setIsPanning(true);
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                }}
+                onPointerMove={(e) => {
+                  if (!zoomed || !panRef.current.active) return;
+                  const dx = e.clientX - panRef.current.startX;
+                  const dy = e.clientY - panRef.current.startY;
+                  if (Math.abs(dx) > 5 || Math.abs(dy) > 5) panRef.current.moved = true;
+                  const nextX = Math.max(-240, Math.min(240, panRef.current.origX + dx));
+                  const nextY = Math.max(-240, Math.min(240, panRef.current.origY + dy));
+                  setPan({ x: nextX, y: nextY });
+                }}
+                onPointerUp={(e) => {
+                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  }
+                  panRef.current.active = false;
+                  setIsPanning(false);
+                }}
+                onPointerCancel={(e) => {
+                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  }
+                  panRef.current.active = false;
+                  setIsPanning(false);
+                }}
+                onClick={() => {
+                  if (panRef.current.moved) {
+                    panRef.current.moved = false;
+                    return;
+                  }
+                  if (zoomed) resetZoom();
+                  else setZoomed(true);
+                }}
+                aria-label={zoomed ? "إلغاء التكبير" : "تكبير لفحص التفاصيل"}
+                className={cn(
+                  "relative h-full w-full touch-none p-0",
+                  zoomed ? (isPanning ? "cursor-grabbing" : "cursor-grab") : "cursor-zoom-in",
+                )}
+              >
+                <Image
+                  src={currentSlide.src}
+                  alt={packName}
+                  fill
+                  sizes="95vw"
+                  unoptimized={shouldUseUnoptimizedImage(currentSlide.src)}
+                  draggable={false}
+                  style={{
+                    transform: zoomed ? `translate3d(${pan.x}px, ${pan.y}px, 0) scale(2)` : "scale(1)",
+                    transition: isPanning ? "none" : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+                  }}
+                  className={monochrome ? "object-cover" : "object-contain p-3"}
+                />
+              </button>
+
+              {hasMultiple && !zoomed ? (
                 <>
                   <button
                     type="button"
                     onClick={handlePrev}
                     aria-label="السابق"
-                    className="absolute top-1/2 right-3 z-10 grid size-10 -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-slate-950/70 text-white"
+                    className="absolute top-1/2 right-3 z-10 grid size-11 -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-slate-950/75 text-white shadow-md backdrop-blur-xs transition hover:bg-slate-950"
                   >
                     <ChevronRight className="size-5" aria-hidden="true" />
                   </button>
@@ -405,13 +533,45 @@ export function MediaGalleryLightbox({
                     type="button"
                     onClick={handleNext}
                     aria-label="التالي"
-                    className="absolute top-1/2 left-3 z-10 grid size-10 -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-slate-950/70 text-white"
+                    className="absolute top-1/2 left-3 z-10 grid size-11 -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-slate-950/75 text-white shadow-md backdrop-blur-xs transition hover:bg-slate-950"
                   >
                     <ChevronLeft className="size-5" aria-hidden="true" />
                   </button>
                 </>
               ) : null}
             </div>
+
+            {hasMultiple ? (
+              <div
+                className="flex justify-center gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                dir="rtl"
+              >
+                {slides.map((slide, index) => {
+                  const isActive = safeIndex === index;
+                  return (
+                    <button
+                      key={`lb-thumb-${slide.src}-${index}`}
+                      type="button"
+                      onClick={() => scrollToIndex(index)}
+                      aria-label={`${index + 1}/${slides.length}`}
+                      className={cn(
+                        "relative size-12 shrink-0 cursor-pointer overflow-hidden rounded-lg border p-0 transition-all",
+                        isActive ? "border-amber-400 ring-2 ring-amber-400/50" : "border-white/15 opacity-60 hover:opacity-100",
+                      )}
+                    >
+                      <Image
+                        src={slide.src}
+                        alt=""
+                        fill
+                        sizes="48px"
+                        unoptimized={shouldUseUnoptimizedImage(slide.src)}
+                        className="object-cover"
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
           </DialogContent>
         </Dialog>
       ) : null}

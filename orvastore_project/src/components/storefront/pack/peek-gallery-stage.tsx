@@ -9,7 +9,8 @@ const DRAG_THRESHOLD_PX = 6;
 const MAX_FLICK_CARDS = 1.2;
 const VELOCITY_SCALE_MS = 180;
 const SETTLE_EPSILON = 0.001;
-const LERP_FACTOR = 0.14;
+const LERP_FACTOR = 0.16;
+const WHEEL_SNAP_DELAY_MS = 120;
 
 function mod(value: number, divisor: number): number {
   return ((value % divisor) + divisor) % divisor;
@@ -19,6 +20,11 @@ function wrapSignedDelta(index: number, pos: number, total: number): number {
   let d = mod(index - pos, total);
   if (d > total / 2) d -= total;
   return d;
+}
+
+/** Keeps internal slide stacking strictly inside the isolated `z-0` stage (never above `z-50` modals). */
+function computeLocalZIndex(signedDelta: number): number {
+  return Math.max(1, 10 - Math.round(Math.abs(signedDelta)));
 }
 
 export interface PeekGalleryStageProps {
@@ -42,12 +48,13 @@ export interface PeekGalleryStageProps {
     realIndex: number;
     isClone: boolean;
     isCurrent: boolean;
+    isDragging: boolean;
     wasDrag: () => boolean;
   }) => React.ReactNode;
 }
 
 /**
- * Flat RTL peek carousel stage with ReviewsSlider-style pointer/touch drag,
+ * Isolated flat RTL peek carousel stage with pointer/touch drag, horizontal trackpad swipe,
  * flick inertia, infinite looping, and vertical-scroll-safe `touch-action: pan-y`.
  * Manual-only (never auto-advances) and idles at 0% CPU once settled.
  */
@@ -66,6 +73,7 @@ export function PeekGalleryStage({
   const stageRef = useRef<HTMLDivElement>(null);
   const slotRefs = useRef<Array<HTMLDivElement | null>>([]);
   const rafRef = useRef(0);
+  const wheelSnapTimerRef = useRef<number | null>(null);
   const lastReportedRef = useRef(activeIndex);
   const onChangeRef = useRef(onActiveIndexChange);
   onChangeRef.current = onActiveIndexChange;
@@ -102,7 +110,7 @@ export function PeekGalleryStage({
         if (!el) continue;
         const d = wrapSignedDelta(i, pos, renderCount);
         el.style.transform = `translate3d(${-d * step}px, 0, 0)`;
-        el.style.zIndex = String(100 - Math.round(Math.abs(d) * 10));
+        el.style.zIndex = String(computeLocalZIndex(d));
       }
     },
     [getStep, renderCount],
@@ -153,6 +161,10 @@ export function PeekGalleryStage({
     ro.observe(stage);
     return () => {
       ro.disconnect();
+      if (wheelSnapTimerRef.current !== null) {
+        window.clearTimeout(wheelSnapTimerRef.current);
+        wheelSnapTimerRef.current = null;
+      }
       if (rafRef.current) {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = 0;
@@ -219,6 +231,7 @@ export function PeekGalleryStage({
         }
       }
 
+      if (e.cancelable) e.preventDefault();
       const step = getStep();
       st.pos = st.startPos + dx / step;
       const dt = e.timeStamp - st.lastT;
@@ -250,6 +263,28 @@ export function PeekGalleryStage({
       }
     };
 
+    // Support laptop two-finger horizontal trackpad swipe without hijacking vertical page scroll.
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || Math.abs(e.deltaX) < 4) return;
+      e.preventDefault();
+      const st = motionRef.current;
+      const step = getStep();
+      st.pos -= e.deltaX / step;
+      st.target = st.pos;
+      paintSlots(st.pos);
+      const nextReal = mod(Math.round(st.pos), count);
+      if (nextReal !== lastReportedRef.current) {
+        lastReportedRef.current = nextReal;
+        onChangeRef.current(nextReal);
+      }
+      if (wheelSnapTimerRef.current !== null) window.clearTimeout(wheelSnapTimerRef.current);
+      wheelSnapTimerRef.current = window.setTimeout(() => {
+        wheelSnapTimerRef.current = null;
+        st.target = Math.round(st.pos);
+        startLoop();
+      }, WHEEL_SNAP_DELAY_MS);
+    };
+
     const onPointerUp = (e: PointerEvent) => finishDrag(e, false);
     const onPointerCancel = (e: PointerEvent) => finishDrag(e, true);
     const onDragStart = (e: Event) => e.preventDefault();
@@ -258,15 +293,17 @@ export function PeekGalleryStage({
     stage.addEventListener("pointermove", onPointerMove);
     stage.addEventListener("pointerup", onPointerUp);
     stage.addEventListener("pointercancel", onPointerCancel);
+    stage.addEventListener("wheel", onWheel, { passive: false });
     stage.addEventListener("dragstart", onDragStart);
     return () => {
       stage.removeEventListener("pointerdown", onPointerDown);
       stage.removeEventListener("pointermove", onPointerMove);
       stage.removeEventListener("pointerup", onPointerUp);
       stage.removeEventListener("pointercancel", onPointerCancel);
+      stage.removeEventListener("wheel", onWheel);
       stage.removeEventListener("dragstart", onDragStart);
     };
-  }, [count, getStep, startLoop]);
+  }, [count, getStep, paintSlots, startLoop]);
 
   const wasDrag = useCallback(() => motionRef.current.moved, []);
 
@@ -274,8 +311,8 @@ export function PeekGalleryStage({
 
   if (count === 1) {
     return (
-      <div className={cn("relative", className)}>
-        {renderSlide({ realIndex: 0, isClone: false, isCurrent: true, wasDrag: () => false })}
+      <div className={cn("relative isolate z-0", className)}>
+        {renderSlide({ realIndex: 0, isClone: false, isCurrent: true, isDragging: false, wasDrag: () => false })}
       </div>
     );
   }
@@ -293,7 +330,7 @@ export function PeekGalleryStage({
       ref={stageRef}
       dir="ltr"
       className={cn(
-        "relative touch-pan-y select-none overflow-hidden",
+        "relative isolate z-0 touch-pan-y select-none overflow-hidden",
         isDragging ? "cursor-grabbing" : "cursor-grab",
         className,
       )}
@@ -309,7 +346,7 @@ export function PeekGalleryStage({
           data-slide-index={realIndex}
           style={{
             transform: initialTransform,
-            zIndex: 100 - Math.round(Math.abs(initialDelta) * 10),
+            zIndex: computeLocalZIndex(initialDelta),
           }}
           className={cn("absolute top-0 will-change-transform", rightInsetClass, cardWidthClass, aspectClass)}
         >
@@ -317,6 +354,7 @@ export function PeekGalleryStage({
             realIndex,
             isClone,
             isCurrent: realIndex === activeIndex,
+            isDragging,
             wasDrag,
           })}
         </div>
