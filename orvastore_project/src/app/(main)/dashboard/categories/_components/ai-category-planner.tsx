@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { AiCategoryPlan, CategoryRecord } from "@/lib/categories/types";
 import type { Product } from "@/lib/repository/product-types";
+import { unsavedAttr } from "@/lib/ui/unsaved";
 
 export function AiCategoryPlannerStudio({
   products,
@@ -89,8 +90,13 @@ export function AiCategoryPlannerStudio({
     }
   };
 
+  const isDirty = plan !== null;
+
   return (
-    <Card className="border-primary/30 bg-gradient-to-b from-primary/[0.03] to-background shadow-sm">
+    <Card
+      data-unsaved={unsavedAttr(isDirty)}
+      className="border-primary/30 bg-gradient-to-b from-primary/[0.03] to-background shadow-sm"
+    >
       <CardHeader className="border-b pb-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>

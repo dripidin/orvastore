@@ -25,11 +25,11 @@ export function OrvaAgentContextButton() {
             side: dir === "rtl" ? "left" : "right",
           }}
           className={cn(
-            "group/ai cursor-pointer rounded-xl border border-emerald-500/25 bg-emerald-500/[0.07] text-start transition-colors duration-200 hover:border-emerald-500/45 hover:bg-emerald-500/[0.12] hover:text-sidebar-foreground data-active:border-emerald-500/55 data-active:bg-emerald-500/[0.14] data-active:text-sidebar-foreground group-data-[collapsible=icon]:rounded-lg",
-            isOpen && "ring-1 ring-emerald-500/30",
+            "group/ai cursor-pointer rounded-xl border border-border bg-muted/40 text-start transition-colors duration-200 hover:bg-muted hover:text-sidebar-foreground data-active:border-primary/40 data-active:bg-accent data-active:text-sidebar-foreground group-data-[collapsible=icon]:rounded-lg",
+            isOpen && "border-primary/40 bg-accent",
           )}
         >
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 ring-1 ring-inset ring-emerald-500/25 dark:bg-emerald-500/20 dark:text-emerald-400">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary ring-1 ring-inset ring-border">
             {isLoading ? <Loader2 className="size-4 animate-spin" /> : <Bot className="size-4" />}
           </div>
           <div className="grid min-w-0 flex-1 text-start leading-tight group-data-[collapsible=icon]:hidden">
@@ -37,20 +37,16 @@ export function OrvaAgentContextButton() {
               <span dir="ltr" className="truncate">
                 Orva Agent AI
               </span>
-              <Sparkles className="size-3 shrink-0 text-emerald-500 dark:text-emerald-400" aria-hidden="true" />
+              <Sparkles className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
             </span>
             <span className="truncate text-[11px] text-muted-foreground">
-              {isLoading
-                ? "جارٍ تحليل البيانات..."
-                : userTurnCount > 0
-                  ? `${userTurnCount} رسائل محفوظة`
-                  : "المساعد الذكي للمتجر"}
+              {isLoading ? "جارٍ التحليل..." : userTurnCount > 0 ? `${userTurnCount} رسائل محفوظة` : "المساعد الذكي"}
             </span>
           </div>
           <div className="ms-auto flex shrink-0 items-center gap-1.5 ps-1 group-data-[collapsible=icon]:hidden">
             {userTurnCount > 0 && (
               <span
-                className="inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-emerald-500/15 px-1.5 font-mono text-[10px] font-bold text-emerald-600 tabular-nums dark:bg-emerald-500/20 dark:text-emerald-300"
+                className="inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-muted px-1.5 font-mono text-[10px] font-bold text-foreground tabular-nums"
                 title="عدد الرسائل المحفوظة في الجلسة الحالية"
               >
                 {userTurnCount > 99 ? "99+" : userTurnCount}
@@ -58,8 +54,8 @@ export function OrvaAgentContextButton() {
             )}
             <span
               className={cn(
-                "size-2 shrink-0 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]",
-                (isOpen || isLoading) && "animate-pulse",
+                "size-2 shrink-0 rounded-full bg-emerald-600",
+                (isOpen || isLoading) && "animate-pulse motion-reduce:animate-none",
               )}
               aria-hidden="true"
             />

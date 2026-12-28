@@ -472,20 +472,21 @@ export function KpiStrip() {
 
           {/* المخطط الزمني للمبيعات والطلبيات */}
           <Card className="relative h-full min-w-0 overflow-hidden rounded-none border-0 ring-0 xl:col-span-7">
-            <div className="pointer-events-none absolute inset-0 z-0" aria-hidden="true">
+            <div className="pointer-events-none absolute inset-0 z-0 hidden md:block" aria-hidden="true">
               {isDark !== null && (
                 <LightRays
                   raysOrigin="top-center"
                   raysColor={useLightInk ? "#2563eb" : "#e2e8f0"}
-                  raysSpeed={0.9}
+                  raysSpeed={0.4}
                   lightSpread={0.75}
                   rayLength={3.2}
-                  glow={0.85}
-                  haze={0.28}
+                  glow={0.45}
+                  haze={0.14}
                   followMouse
                   mouseInfluence={0.14}
                   lightMode={useLightInk}
-                  opacity={useLightInk ? 0.36 : 0.72}
+                  opacity={useLightInk ? 0.14 : 0.28}
+                  maxDevicePixelRatio={1.5}
                 />
               )}
             </div>

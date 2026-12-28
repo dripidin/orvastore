@@ -5,14 +5,30 @@ import { useEffect, useRef, useState } from "react";
 
 import s from "./ReviewsSlider.module.css";
 
-type Review = { name: string; source: string; text: string; image?: string; layout?: "cover" | "photo" };
+type Review = {
+  name: string;
+  source: string;
+  text: string;
+  image?: string;
+  width?: number;
+  height?: number;
+  layout?: "cover" | "photo";
+};
 
 const FB = "تعليق على فيسبوك";
 const MSG = "رسالة على ماسنجر";
 
 // Real customers. Keep their words exactly as they wrote them.
 const REVIEWS: Review[] = [
-  { name: "سمير", source: FB, text: "شكرا بارك الله فيك", image: "/reviews/samir.webp", layout: "cover" },
+  {
+    name: "سمير",
+    source: FB,
+    text: "شكرا بارك الله فيك",
+    image: "/reviews/samir.webp",
+    width: 700,
+    height: 1259,
+    layout: "cover",
+  },
   {
     name: "حمزة",
     source: MSG,
@@ -23,6 +39,8 @@ const REVIEWS: Review[] = [
     source: "صورة أرسلها الزبون",
     text: "وصلت الطلبية إلى وهران",
     image: "/reviews/amine.webp",
+    width: 900,
+    height: 404,
     layout: "photo",
   },
   { name: "نبيل", source: FB, text: "لحقتني الطلبية هادا وين ماشاء الله" },
@@ -49,7 +67,14 @@ function Card({ r }: { r: Review }) {
   if (r.layout === "cover") {
     return (
       <>
-        <img src={r.image} alt={`صورة من الزبون ${r.name}`} loading="lazy" draggable={false} />
+        <img
+          src={r.image}
+          width={r.width}
+          height={r.height}
+          alt={`صورة من الزبون ${r.name}`}
+          loading="lazy"
+          draggable={false}
+        />
         <div className={s.caption}>
           <b>{r.name}</b>
           <span>{r.text}</span>
@@ -61,7 +86,14 @@ function Card({ r }: { r: Review }) {
     return (
       <div className={s.photo}>
         <Who r={r} />
-        <img src={r.image} alt={`صورة من الزبون ${r.name}`} loading="lazy" draggable={false} />
+        <img
+          src={r.image}
+          width={r.width}
+          height={r.height}
+          alt={`صورة من الزبون ${r.name}`}
+          loading="lazy"
+          draggable={false}
+        />
         <p>{r.text}</p>
       </div>
     );
@@ -83,27 +115,34 @@ export function ReviewsSlider({
 }) {
   const n = reviews.length;
   const stage = useRef<HTMLElement>(null);
+  const startLoopRef = useRef<(() => void) | null>(null);
   const [active, setActive] = useState(0);
-  const m = useRef({ pos: 0, target: 0, dragging: false, startX: 0, startPos: 0, v: 0, lastX: 0, lastT: 0, idle: 0 });
+  const m = useRef({
+    pos: 0,
+    target: 0,
+    pointerDown: false,
+    dragging: false,
+    captured: false,
+    pointerId: -1,
+    startX: 0,
+    startPos: 0,
+    v: 0,
+    lastX: 0,
+    lastT: 0,
+  });
 
   useEffect(() => {
     const el = stage.current;
     if (!el || n === 0) return;
     const cards = Array.from(el.children) as HTMLElement[];
-    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reducedQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     let raf = 0;
     let shown = -1;
-    let running = false;
-    const frame = (now: number) => {
+    let inView = true;
+
+    const paint = () => {
       const st = m.current;
-      if (!st.dragging) {
-        if (!calm && now - st.idle > 3200) {
-          st.target = Math.round(st.target) + 1;
-          st.idle = now;
-        }
-        st.pos += (st.target - st.pos) * (calm ? 1 : 0.085);
-      }
-      const w = cards[0].offsetWidth;
+      const w = cards[0]?.offsetWidth ?? 290;
       cards.forEach((c, i) => {
         let d = (((i - st.pos) % n) + n) % n;
         if (d > n / 2) d -= n;
@@ -117,23 +156,62 @@ export function ReviewsSlider({
         shown = k;
         setActive(k);
       }
-      raf = requestAnimationFrame(frame);
     };
-    // Animate only while the section is on screen, to save weak phones.
-    const io = new IntersectionObserver(([e]) => {
-      if (e.isIntersecting && !running) {
-        running = true;
-        m.current.idle = performance.now();
+
+    const frame = () => {
+      const st = m.current;
+      const calm = reducedQuery.matches;
+      if (!st.dragging) {
+        const diff = st.target - st.pos;
+        if (calm || Math.abs(diff) < 0.001) {
+          st.pos = st.target;
+          paint();
+          raf = 0;
+          return;
+        }
+        st.pos += diff * 0.12;
+      }
+      paint();
+      if (inView) {
         raf = requestAnimationFrame(frame);
-      } else if (!e.isIntersecting && running) {
-        running = false;
+      } else {
+        raf = 0;
+      }
+    };
+
+    const startLoop = () => {
+      if (!inView) {
+        paint();
+        return;
+      }
+      if (!raf) {
+        raf = requestAnimationFrame(frame);
+      }
+    };
+    startLoopRef.current = startLoop;
+
+    // Initial static paint (0% idle CPU after settle).
+    paint();
+
+    const ro = new ResizeObserver(() => paint());
+    ro.observe(el);
+
+    const io = new IntersectionObserver(([e]) => {
+      inView = Boolean(e?.isIntersecting);
+      if (!inView && raf) {
         cancelAnimationFrame(raf);
+        raf = 0;
+      } else if (inView && (m.current.dragging || Math.abs(m.current.target - m.current.pos) >= 0.001)) {
+        startLoop();
       }
     });
     io.observe(el);
+
     return () => {
+      startLoopRef.current = null;
+      ro.disconnect();
       io.disconnect();
-      cancelAnimationFrame(raf);
+      if (raf) cancelAnimationFrame(raf);
     };
   }, [n]);
 
@@ -142,35 +220,58 @@ export function ReviewsSlider({
     return (first?.offsetWidth ?? 1) * 0.74;
   };
   const down = (e: PointerEvent<HTMLElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     const st = m.current;
-    Object.assign(st, {
-      dragging: true,
-      startX: e.clientX,
-      lastX: e.clientX,
-      startPos: st.pos,
-      v: 0,
-      lastT: e.timeStamp,
-    });
-    e.currentTarget.setPointerCapture(e.pointerId);
-    e.currentTarget.classList.add(s.grabbing);
+    st.pointerDown = true;
+    st.dragging = false;
+    st.captured = false;
+    st.pointerId = e.pointerId;
+    st.startX = e.clientX;
+    st.lastX = e.clientX;
+    st.startPos = st.pos;
+    st.v = 0;
+    st.lastT = e.timeStamp;
   };
   const move = (e: PointerEvent<HTMLElement>) => {
     const st = m.current;
-    if (!st.dragging) return;
+    if (!st.pointerDown || e.pointerId !== st.pointerId) return;
+    if (!st.dragging) {
+      if (Math.abs(e.clientX - st.startX) <= 6) return;
+      st.dragging = true;
+      if (!st.captured) {
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          st.captured = true;
+        } catch {
+          // Ignore synthetic/expired pointer capture errors.
+        }
+      }
+      e.currentTarget.classList.add(s.grabbing);
+    }
     const w = step();
     st.pos = st.startPos + (e.clientX - st.startX) / w;
     const dt = e.timeStamp - st.lastT;
     if (dt > 0) st.v = 0.6 * st.v + (0.4 * (e.clientX - st.lastX)) / dt / w;
     st.lastX = e.clientX;
     st.lastT = e.timeStamp;
+    startLoopRef.current?.();
   };
   const up = (e: PointerEvent<HTMLElement>) => {
     const st = m.current;
-    if (!st.dragging) return;
+    if (!st.pointerDown || e.pointerId !== st.pointerId) return;
+    if (st.captured && e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    const wasDragging = st.dragging;
+    st.pointerDown = false;
     st.dragging = false;
-    st.target = Math.round(st.pos + Math.max(-1.2, Math.min(1.2, st.v * 180)));
-    st.idle = performance.now() + 2500;
+    st.captured = false;
+    st.pointerId = -1;
     e.currentTarget.classList.remove(s.grabbing);
+    if (wasDragging) {
+      st.target = Math.round(st.pos + Math.max(-1.2, Math.min(1.2, st.v * 180)));
+      startLoopRef.current?.();
+    }
   };
   const key = (e: KeyboardEvent) => {
     let dir = 0;
@@ -178,7 +279,15 @@ export function ReviewsSlider({
     else if (e.key === "ArrowRight") dir = -1;
     if (!dir) return;
     m.current.target = Math.round(m.current.target) + dir;
-    m.current.idle = performance.now() + 2500;
+    startLoopRef.current?.();
+  };
+  const goTo = (index: number) => {
+    const st = m.current;
+    const currentReal = ((Math.round(st.pos) % n) + n) % n;
+    let delta = (((index - currentReal) % n) + n) % n;
+    if (delta > n / 2) delta -= n;
+    st.target = Math.round(st.pos) + delta;
+    startLoopRef.current?.();
   };
 
   if (n === 0) return null;
@@ -200,17 +309,26 @@ export function ReviewsSlider({
         onPointerCancel={up}
         onKeyDown={key}
       >
-        {reviews.map((r) => (
-          <article key={r.name} className={s.card}>
+        {reviews.map((r, i) => (
+          <article key={`${r.image ?? r.name}-${i}`} className={s.card}>
             <Card r={r} />
           </article>
         ))}
       </section>
-      <div className={s.dots} aria-hidden="true">
+      <fieldset className={s.dots} aria-label="اختيار رأي زبون">
         {reviews.map((r, i) => (
-          <i key={r.name} className={i === active ? s.active : undefined} />
+          <button
+            key={`dot-${r.image ?? r.name}-${i}`}
+            type="button"
+            onClick={() => goTo(i)}
+            aria-label={`عرض رأي ${r.name}`}
+            aria-current={i === active ? "true" : undefined}
+            className={i === active ? s.active : undefined}
+          >
+            <span />
+          </button>
         ))}
-      </div>
+      </fieldset>
     </section>
   );
 }

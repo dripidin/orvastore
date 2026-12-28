@@ -27,11 +27,15 @@ export function ConfirmDeskSidebar(props: ComponentProps<typeof Sidebar>) {
   const homeHref = state === "signed-in" ? "/confirm-desk" : "/confirm-desk/login";
 
   return (
-    <Sidebar {...props} variant="inset" collapsible="icon">
+    <Sidebar side="right" variant="inset" collapsible="icon" {...props}>
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton render={<Link prefetch={false} href={homeHref} />} aria-label={ORVA_TEAM_NAME}>
+            <SidebarMenuButton
+              render={<Link prefetch={false} href={homeHref} />}
+              aria-label={ORVA_TEAM_NAME}
+              className="min-h-11 md:min-h-9 group-data-[collapsible=icon]:min-h-8"
+            >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={OFFICIAL_STORE_LOGO_URL}

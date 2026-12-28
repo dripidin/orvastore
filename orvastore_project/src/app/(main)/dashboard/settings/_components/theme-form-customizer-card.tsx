@@ -369,7 +369,7 @@ export function ThemeFormCustomizerCard({
                 </div>
 
                 <div
-                  className={`mx-auto transition-all duration-200 ${
+                  className={`mx-auto transition-[max-width] duration-200 ${
                     viewportMode === "mobile" ? "max-w-[300px]" : "w-full"
                   }`}
                 >

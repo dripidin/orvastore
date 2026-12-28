@@ -83,7 +83,7 @@ export interface CodFormCustomizationConfig {
 
 export const DEFAULT_SPREE_THEME_CONFIG: StorefrontSpreeThemeConfig = {
   accentPreset: "amber",
-  heroHeadingAr: "تصميم عصري وتجربة تسوق أسرع لكل طلبياتك",
+  heroHeadingAr: "عتاد الورش الاحترافي — الدفع عند الاستلام في 69 ولاية",
   heroSubheadingAr: "اكتشف الباقات والمنتجات الأصلية مع المعاينة قبل الدفع وشحن سريع نحو باب المنزل أو المكتب.",
   heroPrimaryCtaAr: "تسوّق الآن",
   heroSecondaryCtaAr: "تصفّح كل المنتجات",

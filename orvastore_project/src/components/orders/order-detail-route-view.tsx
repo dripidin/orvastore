@@ -114,41 +114,41 @@ function resolveStatusBadge(order: OrderRow): { label: string; className: string
   const bucket = resolveOperationalOrderBucket(order);
 
   if (bucket === "Cancelled") {
-    return { label: "ملغاة (Cancelled)", className: "border-red-600/30 bg-red-500/10 text-red-700 dark:text-red-300" };
+    return { label: "ملغاة", className: "border-red-600/30 bg-red-500/10 text-red-700 dark:text-red-300" };
   }
   if (bucket === "Delivered") {
     return {
-      label: "مسلّمة (Delivered)",
-      className: "border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+      label: "مسلّمة",
+      className: "border-emerald-600/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300",
     };
   }
   if (bucket === "Returned") {
     return {
-      label: "مرتجعة (Returned)",
-      className: "border-orange-600/30 bg-orange-500/10 text-orange-700 dark:text-orange-300",
+      label: "مرتجعة",
+      className: "border-orange-600/30 bg-orange-500/10 text-orange-800 dark:text-orange-300",
     };
   }
   if (bucket === "Shipped") {
     return {
-      label: "مشحونة (Shipped)",
+      label: "مشحونة",
       className: "border-purple-600/30 bg-purple-500/10 text-purple-700 dark:text-purple-300",
     };
   }
   if (bucket === "Pushed to Redex") {
     return {
-      label: "جاهز للإرسال (Courier)",
-      className: "border-cyan-600/30 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300",
+      label: "جاهز للإرسال",
+      className: "border-cyan-600/30 bg-cyan-500/10 text-cyan-800 dark:text-cyan-300",
     };
   }
   if (bucket === "Confirmed") {
     return {
-      label: "مؤكدة (Confirmed)",
+      label: "مؤكدة",
       className: "border-blue-600/30 bg-blue-500/10 text-blue-700 dark:text-blue-300",
     };
   }
   return {
-    label: "قيد الانتظار (Pending)",
-    className: "border-amber-600/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+    label: "قيد الانتظار",
+    className: "border-amber-600/30 bg-amber-500/10 text-amber-800 dark:text-amber-300",
   };
 }
 
@@ -448,7 +448,9 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
     totalText: order.total,
     rawOrder: order.rawOrder as Record<string, unknown> | undefined,
   });
-  const transitions = getAvailableTransitions(order);
+  const transitions = getAvailableTransitions(order).filter((status) =>
+    workspace === "member" ? status === "pending" || status === "confirmed" || status === "cancelled" : true,
+  );
   const bucket = resolveOperationalOrderBucket(order);
   const isTerminal = bucket === "Delivered" || bucket === "Cancelled" || bucket === "Returned";
   const sentToCourier = Boolean(order.in_redex || trackingCode);
@@ -484,7 +486,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-3 pb-24 md:px-6 md:pb-14" dir="rtl">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:px-6 md:pb-8" dir="rtl">
         {/* Sticky Smart Scroll Anchor Bar (offsets cleanly below sticky dashboard header) */}
         <motion.div
           initial={{ opacity: 0, y: -10 }}
@@ -498,7 +500,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
               size="sm"
               variant="ghost"
               onClick={handleBackNavigation}
-              className="min-h-9 sm:min-h-7 gap-1.5 rounded-lg ps-2.5 pe-2 text-xs"
+              className="min-h-11 sm:min-h-7 gap-1.5 rounded-lg ps-2.5 pe-2 text-xs"
             >
               <ArrowRight className="size-3.5" />
               <span>العودة للطلبيات</span>
@@ -508,7 +510,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
               size="sm"
               variant="ghost"
               onClick={() => navigateWithOrderTransition(router, overviewHref)}
-              className="min-h-9 sm:min-h-7 rounded-lg text-muted-foreground text-xs"
+              className="min-h-11 sm:min-h-7 rounded-lg text-muted-foreground text-xs"
             >
               الرئيسية
             </Button>
@@ -527,7 +529,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                     type="button"
                     aria-current={isActive ? "location" : undefined}
                     onClick={() => scrollToSection(sec.id)}
-                    className={`relative min-h-9 sm:min-h-7 shrink-0 rounded-lg px-2.5 py-1 text-xs transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring ${
+                    className={`relative min-h-11 sm:min-h-7 shrink-0 rounded-lg px-2.5 py-1 text-xs transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring ${
                       isActive
                         ? "font-medium text-primary-foreground"
                         : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -575,7 +577,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
           transition={{ duration: 0.5, ease: EASE_OUT_CINEMATIC }}
           className="scroll-mt-28"
         >
-          <Card className="overflow-hidden border-primary/15">
+          <Card className="overflow-hidden border-border">
             <CardHeader className="gap-3 bg-muted/30">
               <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                 <div className="space-y-1.5">
@@ -600,7 +602,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                     {order.isSwitched ? (
                       <Badge
                         variant="outline"
-                        className="border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                        className="border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300"
                       >
                         طلبية محوّلة
                       </Badge>
@@ -638,7 +640,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                             size="sm"
                             variant="outline"
                             disabled={statusBusy}
-                            className="h-9 sm:h-8 gap-1.5 rounded-lg ps-3 pe-2.5 text-xs"
+                            className="h-11 sm:h-8 gap-1.5 rounded-lg ps-3 pe-2.5 text-xs"
                           />
                         }
                       >
@@ -652,16 +654,22 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                             <span>تأكيد الطلبية</span>
                           </DropdownMenuItem>
                         ) : null}
-                        {transitions.includes("delivered") ? (
+                        {workspace === "admin" && transitions.includes("delivered") ? (
                           <DropdownMenuItem onClick={() => void handleUpdateStatus("delivered")} className="gap-2">
-                            <CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-                            <span>مستلمة (Delivered)</span>
+                            <CheckCircle2 className="size-3.5 text-emerald-700 dark:text-emerald-400" />
+                            <span>مستلمة</span>
                           </DropdownMenuItem>
                         ) : null}
-                        {transitions.includes("returned") ? (
+                        {workspace === "admin" && transitions.includes("returned") ? (
                           <DropdownMenuItem onClick={() => void handleUpdateStatus("returned")} className="gap-2">
-                            <RotateCcw className="size-3.5 text-orange-600 dark:text-orange-400" />
-                            <span>مرتجعة (Returned)</span>
+                            <RotateCcw className="size-3.5 text-orange-700 dark:text-orange-400" />
+                            <span>مرتجعة</span>
+                          </DropdownMenuItem>
+                        ) : null}
+                        {transitions.includes("pending") ? (
+                          <DropdownMenuItem onClick={() => void handleUpdateStatus("pending")} className="gap-2">
+                            <RotateCcw className="size-3.5 text-amber-700 dark:text-amber-400" />
+                            <span>إعادة انتظار</span>
                           </DropdownMenuItem>
                         ) : null}
                         {transitions.includes("cancelled") ? (
@@ -692,7 +700,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                             type="button"
                             size="sm"
                             onClick={() => setPushDialogOpen(true)}
-                            className="h-9 sm:h-8 min-w-[148px] gap-1.5 rounded-lg bg-emerald-600 ps-3 pe-2.5 text-white hover:bg-emerald-700"
+                            className="h-11 sm:h-8 min-w-[148px] gap-1.5 rounded-lg bg-emerald-700 ps-3 pe-2.5 text-white hover:bg-emerald-800"
                           >
                             <Truck className="size-3.5" />
                             <span>إرسال للتوصيل</span>
@@ -710,7 +718,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                             type="button"
                             size="sm"
                             onClick={() => setSwitchDialogOpen(true)}
-                            className="h-9 sm:h-8 min-w-[148px] gap-1.5 rounded-lg bg-amber-600 ps-3 pe-2.5 text-white hover:bg-amber-700"
+                            className="h-11 sm:h-8 min-w-[148px] gap-1.5 rounded-lg bg-amber-700 ps-3 pe-2.5 text-white hover:bg-amber-800"
                           >
                             <RefreshCw className="size-3.5" />
                             <span>تحويل الآن</span>
@@ -728,7 +736,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                             type="button"
                             size="sm"
                             onClick={() => window.open(labelPdfUrl, "_blank", "noopener,noreferrer")}
-                            className="h-9 sm:h-8 min-w-[148px] gap-1.5 rounded-lg ps-3 pe-2.5"
+                            className="h-11 sm:h-8 min-w-[148px] gap-1.5 rounded-lg ps-3 pe-2.5"
                           >
                             <Printer className="size-3.5" />
                             <span>طباعة البوردورو</span>
@@ -751,7 +759,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
           transition={{ duration: 0.58, delay: 0.14, ease: EASE_OUT_CINEMATIC }}
           className="scroll-mt-28 grid grid-cols-1 items-start gap-4 lg:grid-cols-12"
         >
-          <Card className="lg:col-span-4 flex flex-col justify-start lg:sticky lg:top-28">
+          <Card className="order-2 flex flex-col justify-start lg:order-1 lg:col-span-4 lg:sticky lg:top-28">
             <CardHeader className="pb-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -799,7 +807,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                 </div>
 
                 {switchedRoute?.previousDestination ? (
-                  <div className="flex items-start gap-2 border-r-2 border-amber-500/50 pr-2">
+                  <div className="flex items-start gap-2 border-s-2 border-amber-500/50 ps-2">
                     <Navigation className="mt-0.5 size-4 shrink-0 text-amber-600" />
                     <div>
                       <div className="text-muted-foreground">نقطة التحويل السابقة</div>
@@ -853,7 +861,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
             </CardContent>
           </Card>
 
-          <div className="lg:col-span-8 flex flex-col gap-4">
+          <div className="order-1 flex flex-col gap-4 lg:order-2 lg:col-span-8">
             <AlgeriaMap
               compactRouteView
               orders={[mapSelectedOrder]}
@@ -875,7 +883,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                     {trackingCode ? (
                       <Badge
                         variant="outline"
-                        className="border-emerald-500/30 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300"
+                        className="border-emerald-500/30 bg-emerald-500/10 text-[10px] text-emerald-800 dark:text-emerald-300"
                       >
                         تتبع حي مفعل
                       </Badge>
@@ -959,7 +967,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                       variant="ghost"
                       onClick={() => copyValue("phone", order.phone, "تم نسخ رقم الهاتف")}
                       aria-label="نسخ رقم الهاتف"
-                      className="size-9 sm:size-7 rounded-lg transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
+                      className="size-11 sm:size-7 rounded-lg transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
                     >
                       <AnimatedCopyIcon copied={copiedKey === "phone"} className="size-3.5 sm:size-3" />
                     </Button>
@@ -1059,7 +1067,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                 </div>
                 <div className="rounded-lg bg-background p-2">
                   <div className="text-[11px] text-muted-foreground">الخصم</div>
-                  <div className="mt-0.5 font-semibold text-emerald-600 tabular-nums dark:text-emerald-400">
+                  <div className="mt-0.5 font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
                     {appliedDiscountDzd > 0 ? `-${formatDzd(appliedDiscountDzd)}` : "0 د.ج"}
                   </div>
                 </div>
@@ -1108,25 +1116,25 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
 
         {/* Mobile-only Sticky Bottom Quick-Action Bar */}
         <div
-          className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t bg-background/95 px-3 py-2 backdrop-blur-md md:hidden"
+          className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t bg-background/95 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
           dir="rtl"
         >
           {order.phone ? (
             <a
               href={`tel:${order.phone}`}
-              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border bg-background px-3 font-medium text-xs text-foreground shadow-2xs active:scale-[0.97]"
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border bg-background px-3 font-medium text-xs text-foreground shadow-2xs active:scale-[0.97]"
             >
-              <Phone className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+              <Phone className="size-3.5 text-emerald-700 dark:text-emerald-400" />
               <span>اتصال</span>
             </a>
           ) : null}
-          <OrderWhatsAppButton orderId={order.id} mode={workspace} className="min-h-10 rounded-lg" />
+          <OrderWhatsAppButton orderId={order.id} mode={workspace} className="min-h-11 rounded-lg" />
           {heroPrimaryStage === "push" ? (
             <Button
               type="button"
               size="sm"
               onClick={() => setPushDialogOpen(true)}
-              className="min-h-10 flex-1 gap-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+              className="min-h-11 flex-1 gap-1.5 rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
             >
               <Truck className="size-3.5" />
               <span>إرسال للتوصيل</span>
@@ -1136,7 +1144,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
               type="button"
               size="sm"
               onClick={() => setSwitchDialogOpen(true)}
-              className="min-h-10 flex-1 gap-1.5 rounded-lg bg-amber-600 text-white hover:bg-amber-700"
+              className="min-h-11 flex-1 gap-1.5 rounded-lg bg-amber-700 text-white hover:bg-amber-800"
             >
               <RefreshCw className="size-3.5" />
               <span>تحويل الآن</span>
@@ -1146,7 +1154,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
               type="button"
               size="sm"
               onClick={() => window.open(labelPdfUrl, "_blank", "noopener,noreferrer")}
-              className="min-h-10 flex-1 gap-1.5 rounded-lg"
+              className="min-h-11 flex-1 gap-1.5 rounded-lg"
             >
               <Printer className="size-3.5" />
               <span>طباعة البوردورو</span>

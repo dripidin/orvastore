@@ -94,7 +94,7 @@ const TopWilayasBarChart = dynamic(
                 textAnchor="end"
               />
               <YAxis tick={{ fontSize: 11, fontFamily: "inherit" }} allowDecimals={false} />
-              <Bar dataKey="orders" fill="#0284c7" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="orders" fill="var(--primary)" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         );
@@ -116,19 +116,19 @@ const periodOptions: { value: AnalyticsPeriod; label: string }[] = [
 
 const productFilterOptions = [
   { value: "all", label: "جميع المنتجات" },
-  { value: "PACK1", label: "Pack 1 Pro 4-in-1" },
-  { value: "PACK2", label: "Pack 2 Elite 5-in-1" },
-  { value: "PACK3", label: "Pack 3 Ultra 6-in-1" },
-  { value: "SAC_BANANE", label: "Sac Banane Moto Yamaha" },
+  { value: "PACK1", label: "باك منفاخ تويوتا وطقم المفاتيح" },
+  { value: "PACK2", label: "باك ماكينة كراون CROWN 20V الأصلية" },
+  { value: "PACK3", label: "باك الأشغال الشاقة CROWN و Starcle Pro" },
+  { value: "SAC_BANANE", label: "حقيبة الخصر للدراجة Yamaha" },
 ];
 
 const STATUS_COLORS: Record<string, string> = {
-  pending: "#f59e0b", // Amber
-  confirmed: "#3b82f6", // Blue
-  shipped: "#8b5cf6", // Purple
-  delivered: "#10b981", // Emerald
-  returned: "#f97316", // Orange
-  cancelled: "#ef4444", // Red
+  pending: "var(--chart-4)",
+  confirmed: "var(--chart-2)",
+  shipped: "var(--chart-3)",
+  delivered: "var(--chart-1)",
+  returned: "var(--chart-5)",
+  cancelled: "var(--destructive)",
 };
 
 const STATUS_ARABIC: Record<string, string> = {
@@ -394,7 +394,7 @@ export function AnalyticsOverview() {
         status,
         name: STATUS_ARABIC[status] || status,
         count: c,
-        fill: STATUS_COLORS[status] || "#94a3b8",
+        fill: STATUS_COLORS[status] || "var(--muted-foreground)",
       }));
   }, [currentOrders]);
 

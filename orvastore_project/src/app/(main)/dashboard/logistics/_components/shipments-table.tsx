@@ -221,8 +221,9 @@ export function ShipmentsTable({
                 <button
                   key={st.id}
                   type="button"
+                  aria-pressed={statusFilter === st.id}
                   onClick={() => setStatusFilter(st.id)}
-                  className={`shrink-0 whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-medium transition-all ${
+                  className={`inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-[background-color,border-color,color] duration-150 sm:min-h-0 sm:h-7 ${
                     statusFilter === st.id
                       ? "bg-background text-primary font-bold shadow-xs"
                       : "text-muted-foreground hover:text-foreground"
@@ -293,9 +294,11 @@ export function ShipmentsTable({
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="truncate font-mono text-xs font-bold">{order.id}</p>
+                    <p className="truncate font-mono text-xs font-bold" dir="ltr">
+                      {order.id}
+                    </p>
                     <p className="mt-1 font-bold">{order.customer}</p>
-                    <a className="text-xs text-primary" href={`tel:${order.phone}`}>
+                    <a className="inline-block text-xs text-primary" dir="ltr" href={`tel:${order.phone}`}>
                       {order.phone}
                     </a>
                   </div>
@@ -316,7 +319,7 @@ export function ShipmentsTable({
                 <div className="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(5rem,auto)] gap-2">
                   <Button
                     size="sm"
-                    className="inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap px-2.5 [&_svg]:shrink-0"
+                    className="inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap px-2.5 sm:min-h-8 [&_svg]:shrink-0"
                     variant={isSelected ? "default" : "outline"}
                     onClick={() => onSelectOrder(order)}
                   >
@@ -326,7 +329,7 @@ export function ShipmentsTable({
                   <Button
                     size="sm"
                     variant="outline"
-                    className="inline-flex min-w-[5rem] items-center justify-center gap-1.5 whitespace-nowrap px-2.5 leading-none [&_svg]:shrink-0"
+                    className="inline-flex min-h-11 min-w-[5rem] items-center justify-center gap-1.5 whitespace-nowrap px-2.5 leading-none sm:min-h-8 [&_svg]:shrink-0"
                     render={<a href={`tel:${order.phone}`} />}
                   >
                     <Phone className="size-3.5" />
@@ -374,7 +377,7 @@ export function ShipmentsTable({
                     >
                       <TableCell className="py-2.5 px-3 font-mono font-bold">
                         <div className="flex items-center gap-1.5">
-                          <span>{order.id}</span>
+                          <span dir="ltr">{order.id}</span>
                           {order.isSwitched && (
                             <Badge
                               variant="outline"
@@ -392,7 +395,14 @@ export function ShipmentsTable({
                       <TableCell className="py-2.5 px-3">
                         <div className="space-y-0.5">
                           <span className="font-semibold text-foreground block">{order.customer}</span>
-                          <span className="font-mono text-[11px] text-muted-foreground">{order.phone}</span>
+                          <a
+                            href={`tel:${order.phone}`}
+                            dir="ltr"
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-block font-mono text-[11px] text-muted-foreground hover:text-primary"
+                          >
+                            {order.phone}
+                          </a>
                         </div>
                       </TableCell>
 
@@ -432,6 +442,7 @@ export function ShipmentsTable({
                         {order.redex_tracking_code ? (
                           <Badge
                             variant="outline"
+                            dir="ltr"
                             className="text-[10px] py-0 font-mono text-primary border-primary/40"
                           >
                             {order.redex_tracking_code}
@@ -453,7 +464,7 @@ export function ShipmentsTable({
                             e.stopPropagation();
                             onSelectOrder(order);
                           }}
-                          className="h-7 text-xs gap-1 font-semibold"
+                          className="min-h-11 text-xs gap-1 font-semibold sm:min-h-0 sm:h-7"
                         >
                           <MapPin className="size-3" />
                           <span>{isSelected ? "محدد" : "تحديد"}</span>
@@ -486,7 +497,7 @@ export function ShipmentsTable({
               variant="outline"
               disabled={page === 0}
               onClick={() => setPage((p) => Math.max(0, p - 1))}
-              className="h-7 text-xs gap-1"
+              className="min-h-11 text-xs gap-1 sm:min-h-0 sm:h-7"
             >
               <ChevronRight className="size-3.5" />
               <span>السابق</span>
@@ -502,7 +513,7 @@ export function ShipmentsTable({
               variant="outline"
               disabled={page >= totalPages - 1}
               onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-              className="h-7 text-xs gap-1"
+              className="min-h-11 text-xs gap-1 sm:min-h-0 sm:h-7"
             >
               <span>التالي</span>
               <ChevronLeft className="size-3.5" />

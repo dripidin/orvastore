@@ -113,7 +113,7 @@ function LanguageDocumentArticle({
                 className="inline-flex max-w-full items-baseline gap-1.5 text-xs font-semibold text-slate-700 transition-colors hover:text-amber-700 hover:underline sm:text-sm"
               >
                 <span className="shrink-0 font-mono text-amber-700">{section.number}.</span>
-                <span className="truncate">{section.title}</span>
+                <span className="min-w-0 break-words">{section.title}</span>
               </a>
             </li>
           ))}

@@ -138,7 +138,7 @@ export function StorefrontHeader({
             <div className="flex items-baseline gap-1 leading-none">
               <span className="font-black text-base sm:text-2xl text-slate-900 tracking-tight">{brandName}</span>
             </div>
-            <span className="truncate max-w-[132px] sm:max-w-none text-[9px] sm:text-[11px] font-bold text-slate-500 mt-0.5 tracking-normal sm:tracking-wider uppercase">
+            <span className="truncate max-w-[144px] sm:max-w-none text-[11px] font-bold text-slate-500 mt-0.5 tracking-normal">
               {t.headerSlogan}
             </span>
           </div>

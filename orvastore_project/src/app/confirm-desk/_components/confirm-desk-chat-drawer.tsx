@@ -65,11 +65,11 @@ export function ConfirmDeskChatDrawer() {
 
   return (
     <>
-      <div className="fixed end-4 bottom-4 z-40">
+      <div className="fixed end-4 bottom-20 z-40 md:bottom-4">
         <Button
           type="button"
           size="icon-lg"
-          className="relative shadow-lg"
+          className="relative size-12 shadow-lg md:size-11"
           aria-label={unreadCount > 0 ? `فتح محادثة الفريق، ${unreadCount} رسائل جديدة` : "فتح محادثة الفريق"}
           onClick={() => {
             unlockTeamChatAudio();
@@ -79,7 +79,7 @@ export function ConfirmDeskChatDrawer() {
         >
           <MessageSquareText />
           {unreadCount > 0 ? (
-            <Badge variant="destructive" className="absolute -end-1.5 -top-1.5 min-w-5 px-1">
+            <Badge className="absolute -end-1.5 -top-1.5 min-w-5 border-transparent bg-red-700 px-1 text-white tabular-nums">
               {unreadCount > 99 ? "99+" : unreadCount}
             </Badge>
           ) : null}
@@ -100,12 +100,13 @@ export function ConfirmDeskChatDrawer() {
               viewerRole="member"
               selfName={member.name}
               contactName="إدارة المتجر"
-              contactSubtitle="تواصل مباشر ومؤمّن مع المسؤول الأعلى — اكتب @ لاستدعاء طلبية"
+              contactSubtitle="تواصل مباشر · اكتب @ للطلبية"
               messages={messages as TeamChatMessageItem[]}
               onSendMessage={handleSendChat}
-              onSelectOrderMention={() => {
+              onSelectOrderMention={(order) => {
                 setOpen(false);
-                router.push("/confirm-desk/orders");
+                const target = order.id || order.orderNumber;
+                router.push(target ? `/confirm-desk/orders/${encodeURIComponent(target)}` : "/confirm-desk/orders");
               }}
               quickReplies={[
                 "يرجى مراجعة الطلب وتحويله",

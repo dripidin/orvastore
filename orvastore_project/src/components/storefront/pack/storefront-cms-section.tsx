@@ -55,10 +55,12 @@ export function StorefrontCmsSection({
   section,
   effective,
   catalogProducts,
+  isEditorPreview = false,
 }: {
   section: SectionNode;
   effective: Settings;
   catalogProducts: readonly StorefrontCatalogPreviewItem[];
+  isEditorPreview?: boolean;
 }) {
   const formatPrice = (value: number) => `${new Intl.NumberFormat("fr-DZ").format(value)} د.ج`;
   const align = resolveNodeAlignment(effective);
@@ -66,6 +68,7 @@ export function StorefrontCmsSection({
 
   switch (section.type) {
     case "header_nav": {
+      if (!isEditorPreview) return null;
       const brandName = String(effective.brandName ?? "ORVA STORE");
       const supportPhone = String(effective.supportPhone ?? "0798282495");
       const ctaLabel = String(effective.ctaLabel ?? "تسوّق الآن");
@@ -86,14 +89,14 @@ export function StorefrontCmsSection({
         >
           <span
             className="font-black text-base tracking-wide sm:text-lg"
-            style={{ color: "var(--theme-color-primary, #d97706)", fontFamily: "var(--theme-font-heading, inherit)" }}
+            style={{ color: "var(--theme-color-primary, #b45309)", fontFamily: "var(--theme-font-heading, inherit)" }}
           >
             {brandName}
           </span>
           <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm">
             {supportPhone.trim() && (
               <span className="inline-flex items-center gap-1.5 font-medium opacity-80">
-                <Phone className="size-3.5" style={{ color: "var(--theme-color-primary, #d97706)" }} />
+                <Phone className="size-3.5" style={{ color: "var(--theme-color-primary, #b45309)" }} />
                 <span dir="ltr">{supportPhone}</span>
               </span>
             )}
@@ -102,7 +105,7 @@ export function StorefrontCmsSection({
                 ctaLink,
                 "inline-flex items-center justify-center px-3.5 py-1.5 font-bold text-xs transition hover:opacity-90",
                 {
-                  backgroundColor: "var(--theme-color-primary, #d97706)",
+                  backgroundColor: "var(--theme-color-primary, #b45309)",
                   color: "var(--theme-color-primary-foreground, #ffffff)",
                   borderRadius: "var(--theme-button-radius, 12px)",
                 },
@@ -179,6 +182,15 @@ export function StorefrontCmsSection({
       const filtered = collectionId ? catalogProducts.filter((p) => p.categoryId === collectionId) : catalogProducts;
       const items = filtered.slice(0, limit);
 
+      const productColsClass =
+        cols === 1
+          ? "md:grid-cols-1"
+          : cols === 2
+            ? "md:grid-cols-2"
+            : cols === 3
+              ? "md:grid-cols-2 lg:grid-cols-3"
+              : "md:grid-cols-2 lg:grid-cols-4";
+
       return (
         <section className="mx-auto max-w-7xl space-y-5 px-4 sm:px-6" dir="rtl">
           <h2 className="font-black text-xl sm:text-2xl" style={{ fontFamily: "var(--theme-font-heading, inherit)" }}>
@@ -188,10 +200,12 @@ export function StorefrontCmsSection({
             <div
               className={
                 items.length > 1
-                  ? "flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 [scrollbar-width:none] md:grid md:gap-5 md:overflow-visible md:pb-0 [&::-webkit-scrollbar]:hidden"
-                  : "grid gap-4 sm:gap-5"
+                  ? cn(
+                      "flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 [scrollbar-width:none] md:grid md:gap-5 md:overflow-visible md:pb-0 [&::-webkit-scrollbar]:hidden",
+                      productColsClass,
+                    )
+                  : "grid grid-cols-1 gap-4 sm:gap-5"
               }
-              style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
             >
               {items.map((item) => (
                 <Link
@@ -243,6 +257,14 @@ export function StorefrontCmsSection({
     case "feature_columns": {
       const heading = String(effective.heading ?? "لماذا يختارنا الزبائن؟");
       const cols = typeof effective.columns === "number" ? Math.min(4, Math.max(1, effective.columns)) : 3;
+      const featureColsClass =
+        cols === 1
+          ? "grid-cols-1"
+          : cols === 2
+            ? "grid-cols-1 md:grid-cols-2"
+            : cols === 3
+              ? "grid-cols-1 md:grid-cols-2 lg:grid-cols-3"
+              : "grid-cols-1 md:grid-cols-2 lg:grid-cols-4";
 
       return (
         <section className="mx-auto max-w-7xl space-y-5 px-4 sm:px-6" dir="rtl">
@@ -252,10 +274,7 @@ export function StorefrontCmsSection({
           >
             {heading}
           </h2>
-          <div
-            className="grid grid-cols-1 gap-4 md:grid-cols-3"
-            style={{ gridTemplateColumns: cols !== 3 ? `repeat(${cols}, minmax(0, 1fr))` : undefined }}
-          >
+          <div className={cn("grid gap-4", featureColsClass)}>
             {FEATURE_COLUMN_SAMPLES.slice(0, cols).map((col) => (
               <div
                 key={col.id}
@@ -295,7 +314,7 @@ export function StorefrontCmsSection({
         typeof effective.ctaLink === "string" && effective.ctaLink.trim() ? effective.ctaLink : "#order-form-container";
 
       const textCol = (
-        <div className={cn("space-y-3", !align && "text-right")}>
+        <div className={cn("space-y-3", !align && "text-start")}>
           {heading.trim() && (
             <h2 className="font-black text-xl sm:text-2xl" style={{ fontFamily: "var(--theme-font-heading, inherit)" }}>
               {heading}
@@ -308,7 +327,7 @@ export function StorefrontCmsSection({
                 ctaLink,
                 "inline-flex items-center justify-center px-5 py-2.5 font-bold text-xs shadow-xs transition hover:opacity-90",
                 {
-                  backgroundColor: "var(--theme-color-primary, #d97706)",
+                  backgroundColor: "var(--theme-color-primary, #b45309)",
                   color: "var(--theme-color-primary-foreground, #ffffff)",
                   borderRadius: "var(--theme-button-radius, 12px)",
                 },

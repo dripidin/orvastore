@@ -1,4 +1,4 @@
-import { FileSpreadsheet, Forklift, LayoutDashboard, LogIn, ShieldAlert, ShoppingBag, UserRound } from "lucide-react";
+import { FileSpreadsheet, Forklift, LayoutDashboard, LogIn, ShoppingBag, UserRound } from "lucide-react";
 
 import type { NavGroup } from "@/navigation/sidebar/sidebar-items";
 
@@ -9,7 +9,7 @@ export const TEAM_SIGNED_IN_NAV: NavGroup[] = [
     items: [
       {
         id: "overview",
-        title: "Overview",
+        title: "نظرة عامة",
         url: "/confirm-desk",
         icon: LayoutDashboard,
       },
@@ -18,12 +18,6 @@ export const TEAM_SIGNED_IN_NAV: NavGroup[] = [
         title: "الطلبيات",
         url: "/confirm-desk/orders",
         icon: ShoppingBag,
-      },
-      {
-        id: "spams",
-        title: "السبام",
-        url: "/confirm-desk/spams",
-        icon: ShieldAlert,
       },
       {
         id: "reconciliation",
@@ -39,7 +33,7 @@ export const TEAM_SIGNED_IN_NAV: NavGroup[] = [
       },
       {
         id: "account",
-        title: "Account",
+        title: "الحساب",
         url: "/confirm-desk/account",
         icon: UserRound,
       },
@@ -54,7 +48,7 @@ export const TEAM_SIGNED_OUT_NAV: NavGroup[] = [
     items: [
       {
         id: "login",
-        title: "Login",
+        title: "تسجيل الدخول",
         url: "/confirm-desk/login",
         icon: LogIn,
       },

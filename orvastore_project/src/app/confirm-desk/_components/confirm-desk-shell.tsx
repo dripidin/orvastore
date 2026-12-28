@@ -46,7 +46,7 @@ function ConfirmDeskShellFrame({ children }: { children: ReactNode }) {
         <header className="flex h-12 shrink-0 items-center gap-2 border-b">
           <div className="flex w-full items-center justify-between px-4 md:px-6">
             <div className="flex min-w-0 items-center gap-1 lg:gap-2">
-              <SidebarTrigger className="-ms-1" aria-label="Open ORVA Team menu" />
+              <SidebarTrigger className="-ms-1" aria-label="فتح قائمة فريق التأكيد" />
               <Separator
                 orientation="vertical"
                 className="mx-2 data-[orientation=vertical]:h-4 data-[orientation=vertical]:self-center"

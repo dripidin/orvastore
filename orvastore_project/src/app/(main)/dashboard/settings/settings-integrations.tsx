@@ -2149,7 +2149,7 @@ export function SettingsIntegrations({ mode = "settings" }: { mode?: "settings" 
           >
             <Cable className="relative z-10 size-3.5" aria-hidden="true" />
             <span className="relative z-10">
-              البوبات الزمنية ({gatewayCards.filter((g) => g.state === "connected").length}/7)
+              البوابات الزمنية ({gatewayCards.filter((g) => g.state === "connected").length}/7)
             </span>
           </Button>
         </div>

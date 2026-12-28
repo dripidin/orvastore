@@ -69,15 +69,15 @@ export function WebMcpProvider({ products = [] }: { products?: NavProduct[] }) {
       },
       {
         name: "get_wilaya_delivery_fees",
-        description: "Get Cash-on-Delivery shipping fee in DZD (home Domicile and Stop Desk) for an Algerian wilaya (1-58).",
+        description: "Get Cash-on-Delivery shipping fee in DZD (home Domicile and Stop-Desk) for an Algerian wilaya (1-69).",
         inputSchema: {
           type: "object",
           properties: {
             wilayaCode: {
               type: "integer",
               minimum: 1,
-              maximum: 58,
-              description: "Wilaya number between 1 and 58.",
+              maximum: 69,
+              description: "Wilaya number between 1 and 69.",
             },
           },
           required: ["wilayaCode"],

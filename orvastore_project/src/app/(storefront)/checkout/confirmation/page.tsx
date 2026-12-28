@@ -50,10 +50,10 @@ const packLabels: Record<string, { ar: string; items: string }> = {
   },
 };
 
-function parsePositiveOrZeroParam(raw: string | null, fallback: number): number {
-  if (raw === null || raw.trim() === "") return fallback;
+function parsePositiveOrZeroParam(raw: string | null): number | null {
+  if (raw === null || raw.trim() === "") return null;
   const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
 function parseStrictQueryAmount(raw: string | null): number | null {
@@ -70,11 +70,11 @@ function ConfirmationContent() {
   const packId = searchParams.get("pack") || "PACK1";
   const rawTotalParam = searchParams.get("total");
   const rawSubtotalParam = searchParams.get("subtotal");
-  const total = parsePositiveOrZeroParam(rawTotalParam, 4950);
-  const subtotal = parsePositiveOrZeroParam(rawSubtotalParam, 4450);
+  const total = parsePositiveOrZeroParam(rawTotalParam);
+  const subtotal = parsePositiveOrZeroParam(rawSubtotalParam);
   const strictMetaTotal = parseStrictQueryAmount(rawTotalParam);
   const strictMetaSubtotal = parseStrictQueryAmount(rawSubtotalParam);
-  const shipping = parsePositiveOrZeroParam(searchParams.get("shipping"), 500);
+  const shipping = parsePositiveOrZeroParam(searchParams.get("shipping"));
   const urlProductName = searchParams.get("productName")?.trim() || "";
   const isStopDesk = searchParams.get("deliveryType") === "STOP_DESK";
   const isQuarantined = searchParams.get("q") === "1";
@@ -189,7 +189,7 @@ function ConfirmationContent() {
       // Ignore storage restrictions and still attempt pixel event once per mount
     }
 
-    if (shouldFireTikTok) {
+    if (shouldFireTikTok && total !== null) {
       trackTikTokCompletePayment({
         orderNumber: rawOrderNumber,
         contentId: packId,
@@ -216,10 +216,7 @@ function ConfirmationContent() {
         aria-labelledby="confirmation-hero-heading"
         className="bg-gradient-to-b from-slate-900 to-slate-950 border border-slate-800 rounded-3xl p-6 sm:p-8 text-center shadow-2xl relative overflow-hidden text-white"
       >
-        <div className="absolute top-0 right-0 w-32 h-32 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 left-0 w-32 h-32 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 mb-4 motion-safe:animate-bounce">
+        <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 mb-4">
           <CheckCircle2 className="w-12 h-12" aria-hidden="true" />
         </div>
 
@@ -227,7 +224,7 @@ function ConfirmationContent() {
           تهانينا! تم تسجيل طلبيتك بنجاح
         </h1>
         <p className="mt-2 text-slate-300 text-sm sm:text-base leading-relaxed">
-          شكراً لثقتكم في متجر <span className="text-amber-400 font-bold">ORVA STORE</span>. سنبدأ فوراً في تجهيز طردك
+          شكراً لثقتكم في متجر <span className="text-amber-400 font-bold">ORVA Store</span>. سنبدأ فوراً في تجهيز طردك
           لتسليمه في أقرب وقت.
         </p>
 
@@ -240,7 +237,7 @@ function ConfirmationContent() {
           <button
             type="button"
             onClick={copyOrderNumber}
-            aria-label={copied ? `تم النسخ — رقم الطلبية ${orderNumber}` : `نسخ الرقم ${orderNumber}`}
+            aria-label={copied ? `تم نسخ رقم الطلبية ${orderNumber}` : `نسخ الرقم ${orderNumber}`}
             className="inline-flex items-center gap-1.5 text-xs font-semibold min-h-[36px] px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
             {copied ? (
@@ -294,19 +291,27 @@ function ConfirmationContent() {
               <p className="text-xs text-slate-600 mt-1 leading-relaxed">{resolvedProductItems}</p>
             )}
           </div>
-          <span className="font-mono font-bold text-amber-700 whitespace-nowrap">{subtotal.toLocaleString()} د.ج</span>
+          <span className="font-mono font-bold text-amber-700 whitespace-nowrap">
+            {subtotal !== null ? `${subtotal.toLocaleString()} د.ج` : "—"}
+          </span>
         </div>
 
-        <div className="border-t border-slate-100 pt-3 space-y-2 text-sm text-slate-700">
-          <div className="flex justify-between items-center">
-            <span>مصاريف الشحن والتوصيل:</span>
-            <span className="font-mono font-medium text-slate-900">{shipping.toLocaleString()} د.ج</span>
+        {(shipping !== null || displayedTotal !== null) && (
+          <div className="border-t border-slate-100 pt-3 space-y-2 text-sm text-slate-700">
+            {shipping !== null && (
+              <div className="flex justify-between items-center">
+                <span>مصاريف الشحن والتوصيل:</span>
+                <span className="font-mono font-medium text-slate-900">{shipping.toLocaleString()} د.ج</span>
+              </div>
+            )}
+            <div className="flex justify-between items-center text-base font-extrabold text-slate-900 border-t border-slate-100 pt-2">
+              <span>المبلغ الإجمالي عند الاستلام (COD):</span>
+              <span className="text-amber-700 text-lg font-mono">
+                {displayedTotal !== null ? `${displayedTotal.toLocaleString()} د.ج` : "—"}
+              </span>
+            </div>
           </div>
-          <div className="flex justify-between items-center text-base font-extrabold text-slate-900 border-t border-slate-100 pt-2">
-            <span>المبلغ الإجمالي عند الاستلام (COD):</span>
-            <span className="text-amber-700 text-lg font-mono">{displayedTotal.toLocaleString()} د.ج</span>
-          </div>
-        </div>
+        )}
 
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-950 flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 shrink-0 text-amber-700" aria-hidden="true" />
@@ -348,7 +353,7 @@ function ConfirmationContent() {
           <div>
             <span className="text-slate-600 text-xs block">طريقة الاستلام:</span>
             <span className="font-medium text-slate-900">
-              {isStopDesk ? "استلام من مكتب شركة التوصيل (Stop-Desk Bureau)" : "توصيل مباشر لباب المنزل (À Domicile)"}
+              {isStopDesk ? "استلام من مكتب التوصيل (Stop-Desk)" : "توصيل مباشر لباب المنزل"}
             </span>
           </div>
         </div>
@@ -356,7 +361,7 @@ function ConfirmationContent() {
         <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3 mt-3 text-xs text-slate-700">
           <Clock className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
           <span>
-            مدة التوصيل التقديرية: <strong>24 إلى 48 ساعة</strong> لجميع ولايات الوطن.
+            توصيل لـ 69 ولاية: <strong>شمال وهضاب 24–48 ساعة • جنوب 48–72 ساعة</strong>.
           </span>
         </div>
       </section>

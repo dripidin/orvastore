@@ -472,7 +472,7 @@ export function CampaignProfitabilitySection({
 
       {/* Missing Purchase Cost Warning */}
       {totals.missingCogsCount > 0 && (
-        <Alert className="border-amber-500/40 bg-amber-500/10 py-2.5 text-right">
+        <Alert className="border-amber-500/40 bg-amber-500/10 py-2.5 text-start">
           <AlertTriangle className="size-4 text-amber-600" />
           <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-amber-800 text-xs dark:text-amber-200/90">
             <span>{totals.missingCogsCount} طلبية بدون تكلفة شراء.</span>
@@ -489,7 +489,7 @@ export function CampaignProfitabilitySection({
 
       {/* Meta Ads Marketing API Credential Status */}
       {diag && !metaAds?.liveApiConnected && (
-        <Alert className="border-border bg-muted/40 py-2.5 text-right">
+        <Alert className="border-border bg-muted/40 py-2.5 text-start">
           <Coins className="size-4 text-muted-foreground" />
           <AlertTitle className="font-semibold text-xs">
             {diag.tokenConfigStatus === "permission_denied"
@@ -613,14 +613,14 @@ export function CampaignProfitabilitySection({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="text-right">الحملة / العنصر</TableHead>
-                  <TableHead className="text-right">الطلبات والمؤكد</TableHead>
-                  <TableHead className="text-right">المسلّم / المرتجع</TableHead>
-                  <TableHead className="text-right">صرف الإعلان</TableHead>
-                  <TableHead className="text-right">التكاليف (COGS+تشغيل)</TableHead>
-                  <TableHead className="text-right">تكلفة الطلب / المسلّم</TableHead>
-                  <TableHead className="text-right">الربح المحقق / المتوقع</TableHead>
-                  <TableHead className="text-right">ROAS</TableHead>
+                  <TableHead className="text-start">الحملة / العنصر</TableHead>
+                  <TableHead className="text-start">الطلبات والمؤكد</TableHead>
+                  <TableHead className="text-start">المسلّم / المرتجع</TableHead>
+                  <TableHead className="text-start">صرف الإعلان</TableHead>
+                  <TableHead className="text-start">التكاليف (COGS+تشغيل)</TableHead>
+                  <TableHead className="text-start">تكلفة الطلب / المسلّم</TableHead>
+                  <TableHead className="text-start">الربح المحقق / المتوقع</TableHead>
+                  <TableHead className="text-start">ROAS</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -711,7 +711,7 @@ export function CampaignProfitabilitySection({
                                 setEditingKey(row.campaignKey);
                                 setEditingSpendValue(String(row.adSpendDzd));
                               }}
-                              className="cursor-pointer text-right font-mono text-xs tabular-nums underline decoration-dotted underline-offset-4 hover:text-primary"
+                              className="cursor-pointer text-start font-mono text-xs tabular-nums underline decoration-dotted underline-offset-4 hover:text-primary"
                               title="انقر لإدخال الصرف يدوياً"
                             >
                               {row.adSpendSource === "unlinked" && row.adSpendDzd === 0

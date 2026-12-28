@@ -9,16 +9,13 @@ import {
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarMenu,
-  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
-import { useSpamQueueCount } from "@/hooks/use-spam-queue-count";
 import type { NavGroup } from "@/navigation/sidebar/sidebar-items";
 
-export function ConfirmDeskNav({ items, enabled = true }: { items: readonly NavGroup[]; enabled?: boolean }) {
+export function ConfirmDeskNav({ items }: { items: readonly NavGroup[]; enabled?: boolean }) {
   const pathname = usePathname();
-  const spamCount = useSpamQueueCount(enabled);
 
   return (
     <>
@@ -41,15 +38,11 @@ export function ConfirmDeskNav({ items, enabled = true }: { items: readonly NavG
                       tooltip={item.title}
                       isActive={isTeamNavActive(pathname, item.url)}
                       aria-current={isTeamNavActive(pathname, item.url) ? "page" : undefined}
+                      className="min-h-11 md:min-h-9 group-data-[collapsible=icon]:min-h-8"
                     >
                       {Icon ? <Icon /> : null}
                       <span>{item.title}</span>
                     </SidebarMenuButton>
-                    {item.id === "spams" && spamCount > 0 ? (
-                      <SidebarMenuBadge className="rounded-sm border border-destructive/40 bg-destructive text-[10px] text-destructive-foreground">
-                        {spamCount > 99 ? "99+" : spamCount}
-                      </SidebarMenuBadge>
-                    ) : null}
                   </SidebarMenuItem>
                 );
               })}

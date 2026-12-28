@@ -21,7 +21,7 @@ export function PackFaq({
     },
     {
       q: "كم يستغرق وصول الطرد إلى ولايتي؟",
-      a: "يصل الطرد عادةً خلال 24 إلى 48 ساعة لكافة ولايات الشمال والهضاب العليا، ومن 48 إلى 72 ساعة كأقصى تقدير للولايات الجنوبية والصحراوية.",
+      a: "يصل الطرد عادةً خلال 24–48 ساعة لكافة ولايات الشمال والهضاب العليا، و48–72 ساعة للولايات الجنوبية والصحراوية.",
     },
     {
       q: "كيف يتم تأكيد طلبيتي بعد التسجيل في الموقع؟",
@@ -37,7 +37,7 @@ export function PackFaq({
     },
     {
       q: "هل الاستلام من مكتب التوصيل (Stop-Desk) متوفر في ولايتي؟",
-      a: "نعم، خيار الاستلام من مكتب التوصيل متاح للطلب في جميع الولايات الـ 69 بسعر مخفض؛ وفي حال لم يتوفر مكتب محلي داخل بلديتك يتم إيصال الطرد عبر أقرب نقطة أو توصيل عادي دون أي رسوم إضافية على التسعيرة المختارة.",
+      a: "نعم، مكتب استلام (Stop-Desk) متوفر في جميع الـ 69 ولاية بسعر مخفض؛ وفي حال لم يتوفر مكتب محلي داخل بلديتك يتم إيصال الطرد عبر أقرب نقطة أو توصيل عادي دون أي رسوم إضافية على التسعيرة المختارة.",
     },
   ];
 
@@ -59,14 +59,14 @@ export function PackFaq({
 
           <div
             className={
-              align ? "space-y-4 divide-y divide-slate-100 pt-2" : "space-y-4 divide-y divide-slate-100 pt-2 text-right"
+              align ? "space-y-4 divide-y divide-slate-100 pt-2" : "space-y-4 divide-y divide-slate-100 pt-2 text-start"
             }
           >
             {faqs.map((faq, index) => (
               <details key={index} className="group pt-4 [&_summary::-webkit-details-marker]:hidden" open={index === 0}>
                 <summary
                   className={`flex cursor-pointer items-center justify-between gap-1.5 rounded-lg font-bold text-slate-900 text-sm transition sm:text-base ${
-                    monochrome ? "hover:text-neutral-900" : "hover:text-amber-600"
+                    monochrome ? "hover:text-neutral-900" : "hover:text-amber-700"
                   }`}
                 >
                   <h3 className="text-sm sm:text-base font-bold">{faq.q}</h3>
@@ -82,7 +82,7 @@ export function PackFaq({
                     />
                   </div>
                 </summary>
-                <p className="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed pr-2">{faq.a}</p>
+                <p className="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed ps-2">{faq.a}</p>
               </details>
             ))}
           </div>

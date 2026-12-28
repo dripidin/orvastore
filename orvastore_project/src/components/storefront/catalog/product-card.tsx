@@ -33,7 +33,7 @@ export function ProductCard({
   const accent = resolveAccentPalette(cfg.accentPreset);
   const isSpree = themeTemplate === "storefront_spree";
 
-  let imageAspectClass = "aspect-4/3";
+  let imageAspectClass = "aspect-4/5";
   if (isSpree) {
     imageAspectClass = cfg.cardAspectRatio === "portrait" ? "aspect-4/5" : "aspect-square";
   }
@@ -45,7 +45,7 @@ export function ProductCard({
         isSpree ? "rounded-2xl hover:border-slate-400" : "rounded-3xl hover:border-amber-400"
       }`}
     >
-      <div className={`relative ${imageAspectClass} overflow-hidden bg-slate-50`}>
+      <div className={`relative ${imageAspectClass} overflow-hidden border-slate-100 border-b bg-slate-50`}>
         <Image
           src={landing.heroImage}
           alt={product.title}
@@ -55,16 +55,18 @@ export function ProductCard({
           unoptimized={shouldUseUnoptimizedImage(landing.heroImage)}
           className="object-contain p-4 transition-transform duration-300 group-hover:scale-105"
         />
-        <span className="absolute top-3 right-3 rounded-full bg-amber-600 px-3 py-1 font-bold text-[11px] text-white shadow-xs">
-          {landing.badgeAr}
-        </span>
+        {landing.badgeAr?.trim() ? (
+          <span className="absolute top-3 start-3 rounded-full bg-amber-700 px-3 py-1 font-bold text-[11px] text-white shadow-xs">
+            {landing.badgeAr}
+          </span>
+        ) : null}
         {hasDiscount && cfg.showSaleBadge && (
-          <span className="absolute top-3 left-3 rounded-full bg-red-600 px-2.5 py-1 font-black text-[11px] text-white shadow-xs">
+          <span className="absolute top-3 end-3 rounded-full bg-red-600 px-2.5 py-1 font-black text-[11px] text-white shadow-xs">
             -{discountPct}%
           </span>
         )}
         {shippingBadgeAr && cfg.showFreeShippingBadge && !outOfStock && (
-          <span className="absolute right-3 bottom-3 inline-flex items-center gap-1 rounded-full bg-emerald-600/95 px-2.5 py-1 font-bold text-[10px] text-white shadow-xs">
+          <span className="absolute start-3 bottom-3 inline-flex items-center gap-1 rounded-full bg-emerald-700/95 px-2.5 py-1 font-bold text-[10px] text-white shadow-xs">
             <Truck className="size-3 shrink-0" aria-hidden="true" />
             <span>{shippingBadgeAr}</span>
           </span>
@@ -76,7 +78,7 @@ export function ProductCard({
         )}
       </div>
 
-      <div className="flex flex-1 flex-col gap-3 p-5 text-right">
+      <div className="flex flex-1 flex-col gap-3 p-5 text-start">
         {landing.reviewsCount > 0 && (
           <div className="flex items-center gap-1 text-slate-500 text-xs">
             <Star className="size-3.5 fill-amber-500 text-amber-500" />
@@ -93,7 +95,7 @@ export function ProductCard({
           <ul className="space-y-1.5 text-slate-700 text-xs">
             {landing.highlightsAr.slice(0, 3).map((h) => (
               <li key={h} className="flex items-start gap-1.5">
-                <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
+                <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-emerald-700" />
                 <span className="line-clamp-1">{h}</span>
               </li>
             ))}
@@ -103,12 +105,12 @@ export function ProductCard({
         <div className="mt-auto flex flex-wrap items-end justify-between gap-2 border-slate-100 border-t pt-4">
           <div className="min-w-0">
             <div
-              className={`font-black font-mono text-xl sm:text-2xl ${isSpree ? accent.textAccent : "text-amber-600"}`}
+              className={`font-black font-mono text-xl sm:text-2xl ${isSpree ? accent.textAccent : "text-amber-700"}`}
             >
               {formatDzd(landing.priceDzd)}
             </div>
             {hasDiscount && (
-              <div className="font-mono text-slate-400 text-xs line-through">{formatDzd(landing.originalPriceDzd)}</div>
+              <div className="font-mono text-slate-500 text-xs line-through">{formatDzd(landing.originalPriceDzd)}</div>
             )}
           </div>
           <span
@@ -157,7 +159,7 @@ export function ProductGrid({
       >
         {products.map((p, i) => (
           <div key={p.id} className="w-[86%] shrink-0 snap-start md:w-auto">
-            <ProductCard product={p} priority={i < 3} themeTemplate={themeTemplate} spreeTheme={spreeTheme} />
+            <ProductCard product={p} priority={i === 0} themeTemplate={themeTemplate} spreeTheme={spreeTheme} />
           </div>
         ))}
       </div>
@@ -167,7 +169,7 @@ export function ProductGrid({
   return (
     <div className={`grid grid-cols-1 gap-6 sm:grid-cols-2 ${desktopColsClass}`}>
       {products.map((p, i) => (
-        <ProductCard key={p.id} product={p} priority={i < 3} themeTemplate={themeTemplate} spreeTheme={spreeTheme} />
+        <ProductCard key={p.id} product={p} priority={i === 0} themeTemplate={themeTemplate} spreeTheme={spreeTheme} />
       ))}
     </div>
   );

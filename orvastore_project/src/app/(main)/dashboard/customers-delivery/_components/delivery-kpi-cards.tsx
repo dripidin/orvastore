@@ -20,9 +20,9 @@ export function DeliveryKpiCards({ metrics }: DeliveryKpiCardsProps) {
       desc: "تم تسليمها للزبون وتحصيل المبلغ",
       icon: CheckCircle2,
       badgeText: "مؤكد الاستلام",
-      colorClass: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
-      iconColor: "text-emerald-500",
-      progressColor: "bg-emerald-500",
+      colorClass: "bg-success/10 text-success-foreground dark:text-success border-success/20",
+      iconColor: "text-success",
+      progressColor: "bg-success",
     },
     {
       id: "in_transit",
@@ -34,9 +34,9 @@ export function DeliveryKpiCards({ metrics }: DeliveryKpiCardsProps) {
           : "مع الناقل أو خرج للتسليم النهائي",
       icon: Truck,
       badgeText: "قيد المعالجة",
-      colorClass: "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20",
-      iconColor: "text-blue-500",
-      progressColor: "bg-blue-500",
+      colorClass: "bg-info/10 text-info-foreground dark:text-info border-info/20",
+      iconColor: "text-info",
+      progressColor: "bg-info",
     },
     {
       id: "delivery_failed",
@@ -45,9 +45,9 @@ export function DeliveryKpiCards({ metrics }: DeliveryKpiCardsProps) {
       desc: "فشل الاتصال بالزبون أو رفض الاستلام",
       icon: XCircle,
       badgeText: "تتطلب متابعة",
-      colorClass: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20",
-      iconColor: "text-rose-500",
-      progressColor: "bg-rose-500",
+      colorClass: "bg-destructive/10 text-destructive-foreground dark:text-destructive border-destructive/20",
+      iconColor: "text-destructive",
+      progressColor: "bg-destructive",
     },
     {
       id: "returned",
@@ -56,9 +56,9 @@ export function DeliveryKpiCards({ metrics }: DeliveryKpiCardsProps) {
       desc: "أعيدت واستلمت فعلياً في المستودع",
       icon: RotateCcw,
       badgeText: "مرتجع مؤكد",
-      colorClass: "bg-orange-500/10 text-orange-600 dark:text-orange-400 border-orange-500/20",
-      iconColor: "text-orange-500",
-      progressColor: "bg-orange-500",
+      colorClass: "bg-warning/10 text-warning-foreground dark:text-warning border-warning/20",
+      iconColor: "text-warning",
+      progressColor: "bg-warning",
     },
     {
       id: "pending_tracking",
@@ -67,9 +67,9 @@ export function DeliveryKpiCards({ metrics }: DeliveryKpiCardsProps) {
       desc: "طلبات جديدة أو بانتظار رمز التتبع",
       icon: Clock,
       badgeText: "قيد التحضير",
-      colorClass: "bg-slate-500/10 text-slate-600 dark:text-slate-400 border-slate-500/20",
-      iconColor: "text-slate-500",
-      progressColor: "bg-slate-500",
+      colorClass: "bg-muted text-muted-foreground border-border",
+      iconColor: "text-muted-foreground",
+      progressColor: "bg-muted-foreground",
     },
     {
       id: "unknown_status",
@@ -78,9 +78,9 @@ export function DeliveryKpiCards({ metrics }: DeliveryKpiCardsProps) {
       desc: "لا تتوفر معلومات تتبع كافية حالياً",
       icon: HelpCircle,
       badgeText: "غير مؤكد",
-      colorClass: "bg-zinc-500/10 text-zinc-600 dark:text-zinc-400 border-zinc-500/20",
-      iconColor: "text-zinc-400",
-      progressColor: "bg-zinc-400",
+      colorClass: "bg-muted text-muted-foreground border-border",
+      iconColor: "text-muted-foreground",
+      progressColor: "bg-muted-foreground",
     },
   ];
 
@@ -107,7 +107,7 @@ export function DeliveryKpiCards({ metrics }: DeliveryKpiCardsProps) {
               <p className="text-[10px] text-muted-foreground mt-1 line-clamp-1">{card.desc}</p>
               <div className="w-full bg-secondary h-1 rounded-full mt-2 overflow-hidden">
                 <div
-                  className={`h-full ${card.progressColor} rounded-full transition-all duration-300`}
+                  className={`h-full ${card.progressColor} rounded-full transition-[width] duration-300`}
                   style={{ width: `${Math.min(pct, 100)}%` }}
                 />
               </div>

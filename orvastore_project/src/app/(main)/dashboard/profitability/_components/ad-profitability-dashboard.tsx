@@ -539,16 +539,16 @@ export function AdProfitabilityDashboard({
               <Table>
                 <TableHeader>
                   <TableRow className="bg-muted/30 text-[11px]">
-                    <TableHead className="min-w-[240px] text-right">الإعلان (Ad)</TableHead>
-                    <TableHead className="text-right">الصرف</TableHead>
-                    <TableHead className="text-right">الزيارات</TableHead>
-                    <TableHead className="text-right">مسجل / مؤكد / مسلّم</TableHead>
-                    <TableHead className="text-right">تحويل / تأكيد / تسليم</TableHead>
-                    <TableHead className="text-right text-muted-foreground">Meta CPA</TableHead>
-                    <TableHead className="text-right font-bold text-foreground">تكلفة المسلّم ↑</TableHead>
-                    <TableHead className="text-right">الإيراد</TableHead>
-                    <TableHead className="text-right font-bold text-foreground">الربح الحقيقي</TableHead>
-                    <TableHead className="text-right">مقابل المتوسط</TableHead>
+                    <TableHead className="min-w-[240px] text-start">الإعلان (Ad)</TableHead>
+                    <TableHead className="text-start">الصرف</TableHead>
+                    <TableHead className="text-start">الزيارات</TableHead>
+                    <TableHead className="text-start">مسجل / مؤكد / مسلّم</TableHead>
+                    <TableHead className="text-start">تحويل / تأكيد / تسليم</TableHead>
+                    <TableHead className="text-start text-muted-foreground">Meta CPA</TableHead>
+                    <TableHead className="text-start font-bold text-foreground">تكلفة المسلّم ↑</TableHead>
+                    <TableHead className="text-start">الإيراد</TableHead>
+                    <TableHead className="text-start font-bold text-foreground">الربح الحقيقي</TableHead>
+                    <TableHead className="text-start">مقابل المتوسط</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -797,14 +797,14 @@ export function AdProfitabilityDashboard({
                   <Table>
                     <TableHeader>
                       <TableRow className="text-xs">
-                        <TableHead className="text-right">المنتج</TableHead>
-                        <TableHead className="text-right">سعر البيع</TableHead>
-                        <TableHead className="text-right">تكلفة البضاعة (COGS)</TableHead>
-                        <TableHead className="text-right">الشحن + التغليف + مخصص المرتجع</TableHead>
-                        <TableHead className="text-right font-bold text-foreground">
+                        <TableHead className="text-start">المنتج</TableHead>
+                        <TableHead className="text-start">سعر البيع</TableHead>
+                        <TableHead className="text-start">تكلفة البضاعة (COGS)</TableHead>
+                        <TableHead className="text-start">الشحن + التغليف + مخصص المرتجع</TableHead>
+                        <TableHead className="text-start font-bold text-foreground">
                           سقف التعادل (Break-Even CPA)
                         </TableHead>
-                        <TableHead className="text-right text-emerald-700 dark:text-emerald-400">
+                        <TableHead className="text-start text-emerald-700 dark:text-emerald-400">
                           السقف المستهدف (هامش 20%)
                         </TableHead>
                       </TableRow>

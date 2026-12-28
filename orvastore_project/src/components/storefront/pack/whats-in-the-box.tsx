@@ -71,7 +71,7 @@ export function WhatsInTheBox({ items, packName, className = "" }: WhatsInTheBox
             return (
               <div
                 key={item.id}
-                className={`flex flex-col justify-between rounded-3xl border-2 bg-white p-6 shadow-xs transition-all hover:shadow-lg group ${colSpan} ${
+                className={`flex flex-col justify-between rounded-3xl border-2 bg-white p-6 shadow-xs transition-[border-color,box-shadow] duration-200 hover:shadow-lg group ${colSpan} ${
                   monochrome ? "border-slate-200 hover:border-neutral-400" : "border-slate-200 hover:border-amber-500"
                 }`}
               >
@@ -80,10 +80,10 @@ export function WhatsInTheBox({ items, packName, className = "" }: WhatsInTheBox
                   <div className="flex items-center justify-between">
                     <span
                       className={`flex size-8 items-center justify-center rounded-xl bg-slate-900 font-mono text-xs font-black shadow-xs ${
-                        monochrome ? "text-neutral-400" : "text-amber-400"
+                        monochrome ? "text-neutral-300" : "text-amber-400"
                       }`}
                     >
-                      0{index + 1}
+                      {String(index + 1).padStart(2, "0")}
                     </span>
                     {item.tag ? (
                       <span
@@ -101,13 +101,11 @@ export function WhatsInTheBox({ items, packName, className = "" }: WhatsInTheBox
                   {/* Icon & Title */}
                   <div className="flex items-start gap-3">
                     <div
-                      className={`flex size-12 shrink-0 items-center justify-center rounded-2xl shadow-xs transition-transform group-hover:scale-105 ${
-                        monochrome
-                          ? "bg-neutral-900 text-white"
-                          : "bg-gradient-to-br from-amber-500 to-amber-600 text-slate-950"
+                      className={`flex size-12 shrink-0 items-center justify-center rounded-2xl shadow-xs transition-transform duration-200 group-hover:scale-105 motion-reduce:transform-none ${
+                        monochrome ? "bg-neutral-900 text-white" : "bg-amber-500 text-slate-950"
                       }`}
                     >
-                      <IconComponent className="size-6 text-slate-950" />
+                      <IconComponent className={monochrome ? "size-6 text-white" : "size-6 text-slate-950"} />
                     </div>
                     <div>
                       <h3 className="font-black text-slate-900 text-base leading-snug">{item.name}</h3>

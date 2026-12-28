@@ -407,29 +407,18 @@ export default function ProductDemandByWilayaPage() {
       )}
 
       {/* ── Privacy & Geographic Notice ─────────────────────────────────────── */}
-      <div className="bg-blue-500/10 border border-blue-500/30 p-3.5 rounded-xl flex items-start justify-between gap-3 text-xs">
-        <div className="flex items-start gap-2.5">
-          <ShieldCheck className="size-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <div className="font-bold text-blue-950 dark:text-blue-200 flex items-center gap-2">
-              <span>
-                {repoMode === "live"
-                  ? "نظام تحليلات جغرافية خصوصي 100% — وضع الخادم الحي (Live Repository)"
-                  : "نظام تحليلات جغرافية خصوصي 100% — بيانات تجريبية (Mock Repository)"}
-              </span>
-              <Badge
-                variant="outline"
-                className="text-[10px] bg-blue-500/20 text-blue-700 dark:text-blue-300 border-blue-400"
-              >
-                69 WILAYAS SUPPORTED
-              </Badge>
-            </div>
-            <p className="text-[11px] text-blue-800 dark:text-blue-300 leading-relaxed">
-              تعتمد التحليلات الجغرافية حصراً على الولاية المختارة طوعياً من الزبون عند الطلب (`selectedWilaya`). لا يتم
-              استخدام أي تتبع للعنوان الرقمي (No IP Geolocation) ولا تخمين للولاية. الجلسات التي لم تختر ولاية تصنف ضمن
-              Unknown Wilaya. نقطة الانطلاق اللوجستية المركزية محفوظة في بسكرة (07 - Biskra Hub).
-            </p>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3.5 py-2.5 text-xs">
+        <div className="flex items-center gap-2 text-muted-foreground">
+          <ShieldCheck className="size-4 shrink-0 text-primary" />
+          <span>تحليل حسب الولاية المختارة فقط دون تتبع الموقع، والانطلاق من بسكرة (07).</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge variant="outline" className="text-[11px]">
+            {repoMode === "live" ? "الطلبات: حي" : "الطلبات: تجريبية"}
+          </Badge>
+          <Badge variant="secondary" className="text-[11px]">
+            المنتجات والزيارات: تجريبية
+          </Badge>
         </div>
       </div>
 
@@ -555,7 +544,7 @@ export default function ProductDemandByWilayaPage() {
           </CardHeader>
           <CardContent className="p-3 pt-0 text-[10px] text-muted-foreground">
             <span>
-              تغطية {Math.round((geoSummary.activeWilayasCount / 58) * 100)}% • تغطية الجلسات{" "}
+              تغطية {Math.round((geoSummary.activeWilayasCount / 69) * 100)}% • تغطية الجلسات{" "}
               {geoSummary.geographicCoveragePercentage}%
             </span>
           </CardContent>
@@ -659,7 +648,7 @@ export default function ProductDemandByWilayaPage() {
                 <span>جدول ترتيب الولايات حسب الطلب والمؤشرات</span>
               </CardTitle>
               <CardDescription className="text-xs mt-0.5">
-                عرض شامل لجميع الولايات الـ 58 مع الفرز والبحث وتفاصيل التحويل وحصة الطلب
+                عرض شامل لجميع الولايات الـ 69 مع الفرز والبحث وتفاصيل التحويل وحصة الطلب
               </CardDescription>
             </div>
 
@@ -681,55 +670,135 @@ export default function ProductDemandByWilayaPage() {
 
         <CardContent className="p-0">
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-right border-collapse">
+            <table className="w-full text-xs text-start border-collapse">
               <thead>
                 <tr className="border-b bg-muted/40 text-muted-foreground font-semibold">
                   <th className="p-2.5 text-center w-12">#</th>
                   <th
-                    className="p-2.5 cursor-pointer hover:text-foreground transition-colors"
+                    tabIndex={0}
+                    aria-sort={
+                      tableSortField === "numericCode" ? (tableSortAsc ? "ascending" : "descending") : "none"
+                    }
+                    className="p-2.5 cursor-pointer hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring"
                     onClick={() => handleSort("numericCode")}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleSort("numericCode");
+                      }
+                    }}
                   >
                     الرمز {tableSortField === "numericCode" && (tableSortAsc ? "↑" : "↓")}
                   </th>
                   <th
-                    className="p-2.5 cursor-pointer hover:text-foreground transition-colors"
+                    tabIndex={0}
+                    aria-sort={
+                      tableSortField === "wilayaName" ? (tableSortAsc ? "ascending" : "descending") : "none"
+                    }
+                    className="p-2.5 cursor-pointer hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring"
                     onClick={() => handleSort("wilayaName")}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleSort("wilayaName");
+                      }
+                    }}
                   >
                     الولاية {tableSortField === "wilayaName" && (tableSortAsc ? "↑" : "↓")}
                   </th>
                   <th
-                    className="p-2.5 cursor-pointer hover:text-foreground transition-colors"
+                    tabIndex={0}
+                    aria-sort={
+                      tableSortField === "totalOrders" ? (tableSortAsc ? "ascending" : "descending") : "none"
+                    }
+                    className="p-2.5 cursor-pointer hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring"
                     onClick={() => handleSort("totalOrders")}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleSort("totalOrders");
+                      }
+                    }}
                   >
                     الطلبات {tableSortField === "totalOrders" && (tableSortAsc ? "↑" : "↓")}
                   </th>
                   <th
-                    className="p-2.5 cursor-pointer hover:text-foreground transition-colors"
+                    tabIndex={0}
+                    aria-sort={
+                      tableSortField === "deliveredOrders" ? (tableSortAsc ? "ascending" : "descending") : "none"
+                    }
+                    className="p-2.5 cursor-pointer hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring"
                     onClick={() => handleSort("deliveredOrders")}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleSort("deliveredOrders");
+                      }
+                    }}
                   >
                     مسلّمة {tableSortField === "deliveredOrders" && (tableSortAsc ? "↑" : "↓")}
                   </th>
                   <th
-                    className="p-2.5 cursor-pointer hover:text-foreground transition-colors"
+                    tabIndex={0}
+                    aria-sort={
+                      tableSortField === "returnedOrders" ? (tableSortAsc ? "ascending" : "descending") : "none"
+                    }
+                    className="p-2.5 cursor-pointer hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring"
                     onClick={() => handleSort("returnedOrders")}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleSort("returnedOrders");
+                      }
+                    }}
                   >
                     مرتجعة {tableSortField === "returnedOrders" && (tableSortAsc ? "↑" : "↓")}
                   </th>
                   <th
-                    className="p-2.5 cursor-pointer hover:text-foreground transition-colors font-bold text-primary"
+                    tabIndex={0}
+                    aria-sort={
+                      tableSortField === "demandSharePercentage" ? (tableSortAsc ? "ascending" : "descending") : "none"
+                    }
+                    className="p-2.5 cursor-pointer hover:text-foreground transition-colors font-bold text-primary focus-visible:outline-2 focus-visible:outline-ring"
                     onClick={() => handleSort("demandSharePercentage")}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleSort("demandSharePercentage");
+                      }
+                    }}
                   >
                     حصة الطلب {tableSortField === "demandSharePercentage" && (tableSortAsc ? "↑" : "↓")}
                   </th>
                   <th
-                    className="p-2.5 cursor-pointer hover:text-foreground transition-colors"
+                    tabIndex={0}
+                    aria-sort={
+                      tableSortField === "productMixPercentage" ? (tableSortAsc ? "ascending" : "descending") : "none"
+                    }
+                    className="p-2.5 cursor-pointer hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring"
                     onClick={() => handleSort("productMixPercentage")}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleSort("productMixPercentage");
+                      }
+                    }}
                   >
                     مزيج الولاية {tableSortField === "productMixPercentage" && (tableSortAsc ? "↑" : "↓")}
                   </th>
                   <th
-                    className="p-2.5 cursor-pointer hover:text-foreground transition-colors"
+                    tabIndex={0}
+                    aria-sort={
+                      tableSortField === "regionalConversionRate" ? (tableSortAsc ? "ascending" : "descending") : "none"
+                    }
+                    className="p-2.5 cursor-pointer hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring"
                     onClick={() => handleSort("regionalConversionRate")}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleSort("regionalConversionRate");
+                      }
+                    }}
                   >
                     التحويل الإقليمي {tableSortField === "regionalConversionRate" && (tableSortAsc ? "↑" : "↓")}
                   </th>
@@ -745,11 +814,20 @@ export default function ProductDemandByWilayaPage() {
                   return (
                     <tr
                       key={w.wilayaCode}
+                      tabIndex={0}
                       onClick={() => {
                         setSelectedWilayaCode(w.numericCode);
                         setIsDrawerOpen(true);
                       }}
-                      className={`border-b transition-colors cursor-pointer hover:bg-muted/50 ${
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return;
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedWilayaCode(w.numericCode);
+                          setIsDrawerOpen(true);
+                        }
+                      }}
+                      className={`border-b transition-colors cursor-pointer hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-ring ${
                         isSelected ? "bg-primary/5 font-semibold" : ""
                       } ${w.totalOrders === 0 ? "opacity-60" : ""}`}
                     >
@@ -793,6 +871,7 @@ export default function ProductDemandByWilayaPage() {
                           variant="ghost"
                           size="sm"
                           className="size-7 p-0"
+                          aria-label={`عرض تفاصيل ${w.wilayaName}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelectedWilayaCode(w.numericCode);
@@ -869,7 +948,7 @@ export default function ProductDemandByWilayaPage() {
                       key={p.id}
                       type="button"
                       onClick={() => toggleComparisonProduct(p.id)}
-                      className={`text-xs px-2.5 py-1 rounded-full border transition-all ${
+                      className={`text-xs px-2.5 py-1 rounded-full border transition-[background-color,border-color,color] duration-150 ${
                         isSelected
                           ? "bg-primary text-primary-foreground border-primary font-semibold"
                           : "bg-background text-muted-foreground hover:bg-muted"

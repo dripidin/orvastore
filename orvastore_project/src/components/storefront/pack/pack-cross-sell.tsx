@@ -34,12 +34,6 @@ export function PackCrossSell({ currentPack, targetPack, className = "" }: PackC
             monochrome ? "border-neutral-300" : "border-amber-500/80"
           }`}
         >
-          <div
-            className={`pointer-events-none absolute top-0 right-0 size-80 rounded-full blur-3xl ${
-              monochrome ? "bg-neutral-200/70" : "bg-amber-500/10"
-            }`}
-          />
-
           <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             {/* Target Pack Image */}
             <div className="lg:col-span-5 relative aspect-4/3 rounded-2xl bg-slate-50 border border-slate-200 overflow-hidden flex items-center justify-center p-4">
@@ -49,19 +43,21 @@ export function PackCrossSell({ currentPack, targetPack, className = "" }: PackC
                 fill
                 sizes="(max-width: 768px) 100vw, 400px"
                 unoptimized={shouldUseUnoptimizedImage(targetPack.heroImage)}
-                className="object-contain p-2 hover:scale-105 transition-transform duration-300"
+                className="object-contain p-2 transition-transform duration-300 hover:scale-105 motion-reduce:transform-none"
               />
-              <span
-                className={`absolute top-3 right-3 rounded-full px-3 py-1 text-xs font-bold text-white shadow-xs ${
-                  monochrome ? "bg-neutral-800" : "bg-amber-600"
-                }`}
-              >
-                {targetPack.badgeAr}
-              </span>
+              {targetPack.badgeAr?.trim() ? (
+                <span
+                  className={`absolute top-3 start-3 rounded-full px-3 py-1 text-xs font-bold text-white shadow-xs ${
+                    monochrome ? "bg-neutral-800" : "bg-amber-700"
+                  }`}
+                >
+                  {targetPack.badgeAr}
+                </span>
+              ) : null}
             </div>
 
             {/* Target Pack Details & CTA */}
-            <div className="min-w-0 lg:col-span-7 space-y-5 text-right">
+            <div className="min-w-0 lg:col-span-7 space-y-5 text-start">
               <div
                 className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${
                   monochrome
@@ -92,15 +88,19 @@ export function PackCrossSell({ currentPack, targetPack, className = "" }: PackC
 
               <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div>
-                  <div className="text-xs text-slate-400 line-through">
-                    {targetPack.originalPriceDzd.toLocaleString("fr-DZ")} د.ج
-                  </div>
+                  {targetPack.originalPriceDzd > targetPack.priceDzd && (
+                    <div className="text-xs text-slate-500 line-through">
+                      {targetPack.originalPriceDzd.toLocaleString("fr-DZ")} د.ج
+                    </div>
+                  )}
                   <div className="text-2xl sm:text-3xl font-black text-slate-900">
                     {targetPack.priceDzd.toLocaleString("fr-DZ")} د.ج
                   </div>
-                  <div className="text-xs font-bold text-red-600">
-                    توفير {targetPack.savingsDzd.toLocaleString("fr-DZ")} د.ج
-                  </div>
+                  {targetPack.originalPriceDzd > targetPack.priceDzd && targetPack.savingsDzd > 0 && (
+                    <div className="text-xs font-bold text-red-700">
+                      توفير {targetPack.savingsDzd.toLocaleString("fr-DZ")} د.ج
+                    </div>
+                  )}
                 </div>
 
                 <Link

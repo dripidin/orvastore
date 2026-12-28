@@ -52,6 +52,14 @@ type CodOrderSubmissionWithTelemetry = CodOrderSubmission & {
   sourceUrl?: string;
 };
 
+function formatFreeShippingLabel(label?: string): string {
+  const base = (label ?? "").trim() || "مجاني";
+  if (/[0٠]\s*(?:د\.?\s*ج|DA|DZD)|\b[0٠]\b/i.test(base)) {
+    return base;
+  }
+  return `${base} (0 د.ج)`;
+}
+
 const wilayaCommunesCache = new Map<number, RawCommune[]>();
 const wilayaCommunesInflight = new Map<number, Promise<RawCommune[]>>();
 
@@ -630,7 +638,7 @@ export function EmbeddedCodOrderForm({
     fieldRadiusClass = "rounded-2xl";
   }
 
-  const inputClassName = `${contrast.input} ${fieldRadiusClass} px-4 ${formCfg.compactMode ? "py-2.5" : "py-3"}`;
+  const inputClassName = `${contrast.input} min-h-11 text-base sm:text-sm ${fieldRadiusClass} px-4 ${formCfg.compactMode ? "py-2.5" : "py-3"}`;
 
   const fieldGridClass = monochrome ? "flex flex-col gap-4" : "grid grid-cols-1 gap-4 sm:grid-cols-2";
   const freeChipClass = monochrome ? contrast.chip : "bg-emerald-100 text-emerald-900";
@@ -681,9 +689,6 @@ export function EmbeddedCodOrderForm({
         } relative flex flex-col gap-5 overflow-hidden ${className}`}
         dir="rtl"
       >
-        {monochrome ? null : (
-          <div className="pointer-events-none absolute top-0 right-0 size-64 rounded-full bg-amber-500/5 blur-3xl" />
-        )}
         {/* Anchor for legacy template links */}
         <div id="order-form" className="sr-only" tabIndex={-1} />
 
@@ -815,7 +820,7 @@ export function EmbeddedCodOrderForm({
                   setCustomerPhone(nextVal);
                   setFieldErrors((prev) => ({ ...prev, customerPhone: "" }));
                 }}
-                className={`${inputClassName} text-right font-mono`}
+                className={`${inputClassName} text-start font-mono`}
               />
               {(() => {
                 const phoneStatus = inspectAlgerianPhone(customerPhone);
@@ -863,7 +868,7 @@ export function EmbeddedCodOrderForm({
                 type="tel"
                 autoComplete="tel"
                 dir="ltr"
-                placeholder="05 / 06 / 07 XX XX XX XX (احتياطي)"
+                placeholder="05 / 06 / 07 XX XX XX XX"
                 value={customerPhone2}
                 aria-invalid={Boolean(fieldErrors.customerPhone2)}
                 aria-describedby={fieldErrors.customerPhone2 ? `${formId}-phone2-error` : undefined}
@@ -871,7 +876,7 @@ export function EmbeddedCodOrderForm({
                   setCustomerPhone2(e.target.value);
                   setFieldErrors((prev) => ({ ...prev, customerPhone2: "" }));
                 }}
-                className={`${inputClassName} text-right font-mono`}
+                className={`${inputClassName} text-start font-mono`}
               />
               {fieldErrors.customerPhone2 && (
                 <p id={`${formId}-phone2-error`} role="alert" className={`text-xs font-medium ${contrast.fieldError}`}>
@@ -904,7 +909,7 @@ export function EmbeddedCodOrderForm({
                   setCustomerEmail(e.target.value);
                   setFieldErrors((prev) => ({ ...prev, customerEmail: "" }));
                 }}
-                className={`${inputClassName} text-right font-mono`}
+                className={`${inputClassName} text-start font-mono`}
               />
               {fieldErrors.customerEmail && (
                 <p id={`${formId}-email-error`} role="alert" className={`text-xs font-medium ${contrast.fieldError}`}>
@@ -1023,11 +1028,11 @@ export function EmbeddedCodOrderForm({
                   type="button"
                   aria-pressed={deliveryType === "DOMICILE"}
                   onClick={() => handleDeliveryTypeToggle("DOMICILE")}
-                  className={`group relative flex min-w-0 cursor-pointer items-center gap-2.5 overflow-hidden rounded-2xl p-3.5 text-right transition-all focus-visible:outline-2 focus-visible:outline-offset-2 sm:gap-3 sm:p-4 ${
+                  className={`group relative flex min-w-0 cursor-pointer items-center gap-2.5 overflow-hidden rounded-2xl p-3.5 text-start transition-[border-color,background-color,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 sm:gap-3 sm:p-4 ${
                     monochrome ? contrast.submitFocus : "focus-visible:outline-amber-600"
                   } ${homeCardClass}`}
                 >
-                  <HomeDeliveryIllustration className="h-12 w-14 shrink-0 transition-transform duration-200 group-hover:scale-105 sm:h-16 sm:w-20" />
+                  <HomeDeliveryIllustration className="h-12 w-14 shrink-0 transition-transform duration-200 group-hover:scale-105 motion-reduce:transform-none sm:h-16 sm:w-20" />
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <div className={`flex items-center gap-1.5 text-sm font-extrabold ${contrast.title}`}>
                       <div
@@ -1049,7 +1054,7 @@ export function EmbeddedCodOrderForm({
                           <span
                             className={`inline-flex items-center rounded-full px-2 py-0.5 font-bold text-[11px] ${freeChipClass}`}
                           >
-                            {formCfg.freeShippingLabelAr || "مجاني"} (0 د.ج)
+                            {formatFreeShippingLabel(formCfg.freeShippingLabelAr)}
                           </span>
                           <span className={`font-mono text-[10px] line-through ${contrast.muted}`}>
                             {domicilePricing.baseTariffDzd.toLocaleString()} د.ج
@@ -1077,11 +1082,11 @@ export function EmbeddedCodOrderForm({
                   type="button"
                   aria-pressed={deliveryType === "STOP_DESK"}
                   onClick={() => handleDeliveryTypeToggle("STOP_DESK")}
-                  className={`group relative flex min-w-0 cursor-pointer items-center gap-2.5 overflow-hidden rounded-2xl p-3.5 text-right transition-all focus-visible:outline-2 focus-visible:outline-offset-2 sm:gap-3 sm:p-4 ${
+                  className={`group relative flex min-w-0 cursor-pointer items-center gap-2.5 overflow-hidden rounded-2xl p-3.5 text-start transition-[border-color,background-color,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 sm:gap-3 sm:p-4 ${
                     monochrome ? contrast.submitFocus : "focus-visible:outline-emerald-700"
                   } ${deskCardClass}`}
                 >
-                  <StopDeskIllustration className="h-12 w-14 shrink-0 transition-transform duration-200 group-hover:scale-105 sm:h-16 sm:w-20" />
+                  <StopDeskIllustration className="h-12 w-14 shrink-0 transition-transform duration-200 group-hover:scale-105 motion-reduce:transform-none sm:h-16 sm:w-20" />
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <div className={`flex items-center gap-1.5 text-sm font-extrabold ${contrast.title}`}>
                       <div
@@ -1107,7 +1112,7 @@ export function EmbeddedCodOrderForm({
                           <span
                             className={`inline-flex items-center rounded-full px-2 py-0.5 font-bold text-[11px] ${freeChipClass}`}
                           >
-                            {formCfg.freeShippingLabelAr || "مجاني"} (0 د.ج)
+                            {formatFreeShippingLabel(formCfg.freeShippingLabelAr)}
                           </span>
                           <span className={`font-mono text-[10px] line-through ${contrast.muted}`}>
                             {stopDeskPricing.baseTariffDzd.toLocaleString()} د.ج
@@ -1131,6 +1136,9 @@ export function EmbeddedCodOrderForm({
                   </div>
                 </button>
               </div>
+              <p className={`text-[11px] leading-relaxed ${contrast.body}`}>
+                69 ولاية — مكتب استلام (Stop-Desk) في كل الولايات | شمال وهضاب 24–48 ساعة • جنوب 48–72 ساعة
+              </p>
             </fieldset>
           ) : null}
 
@@ -1201,8 +1209,7 @@ export function EmbeddedCodOrderForm({
                   <span
                     className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 font-bold text-xs ${freeChipClass}`}
                   >
-                    <span>{formCfg.freeShippingLabelAr || "مجاني"}</span>
-                    <span className="font-mono text-[11px]">(0 د.ج)</span>
+                    <span>{formatFreeShippingLabel(formCfg.freeShippingLabelAr)}</span>
                   </span>
                 ) : (
                   <span className={`shrink-0 font-mono font-bold ${monochrome ? contrast.title : "text-amber-700"}`}>
@@ -1229,7 +1236,7 @@ export function EmbeddedCodOrderForm({
                 <span className={`min-w-0 font-black text-xs sm:text-base ${contrast.title}`}>
                   المبلغ الإجمالي الصافي المطلوب عند الاستلام:
                 </span>
-                <div className="shrink-0 text-left">
+                <div className="shrink-0 text-end">
                   <span
                     className={`whitespace-nowrap font-mono font-black text-lg sm:text-2xl ${
                       monochrome ? contrast.title : accent.textAccent
@@ -1262,7 +1269,7 @@ export function EmbeddedCodOrderForm({
             type="submit"
             disabled={isPending || isRedirecting}
             aria-busy={isPending || isRedirecting}
-            className={`flex w-full min-w-0 cursor-pointer flex-wrap items-center justify-center gap-2 px-4 py-3.5 text-center font-black text-sm shadow-xl transition-all active:scale-[0.99] disabled:cursor-wait disabled:opacity-75 sm:gap-3 sm:px-6 sm:py-4 sm:text-lg ${fieldRadiusClass} ${contrast.submit} focus-visible:outline-2 focus-visible:outline-offset-2 ${contrast.submitFocus}`}
+            className={`flex w-full min-w-0 cursor-pointer flex-wrap items-center justify-center gap-2 px-4 py-3.5 text-center font-black text-sm shadow-xl transition-[background-color,box-shadow,opacity,transform] duration-200 active:scale-[0.99] motion-reduce:transform-none disabled:cursor-wait disabled:opacity-75 sm:gap-3 sm:px-6 sm:py-4 sm:text-lg ${fieldRadiusClass} ${contrast.submit} focus-visible:outline-2 focus-visible:outline-offset-2 ${contrast.submitFocus}`}
           >
             {isPending || isRedirecting ? (
               <>

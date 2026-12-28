@@ -610,19 +610,19 @@ export function OrderQuickControlDeck({
         {order.phone ? (
           <a
             href={`tel:${order.phone}`}
-            className="inline-flex min-h-10 sm:min-h-7 flex-1 items-center justify-center gap-1 rounded-lg border bg-background ps-2.5 pe-2 font-medium text-xs text-foreground shadow-2xs transition-[background-color,border-color,scale] duration-150 ease-out hover:bg-muted active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
+            className="inline-flex min-h-11 sm:min-h-7 flex-1 items-center justify-center gap-1 rounded-lg border bg-background ps-2.5 pe-2 font-medium text-xs text-foreground shadow-2xs transition-[background-color,border-color,scale] duration-150 ease-out hover:bg-muted active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
           >
-            <Phone className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+            <Phone className="size-3.5 text-emerald-700 dark:text-emerald-400" />
             <span>اتصال</span>
           </a>
         ) : null}
 
-        <OrderWhatsAppButton orderId={order.id} mode={workspace} className="min-h-10 sm:min-h-7 rounded-lg" />
+        <OrderWhatsAppButton orderId={order.id} mode={workspace} className="min-h-11 sm:min-h-7 rounded-lg" />
 
         <button
           type="button"
           onClick={handleCopySlip}
-          className="inline-flex min-h-10 sm:min-h-7 items-center justify-center gap-1 rounded-lg border bg-background ps-2.5 pe-2 font-medium text-xs text-foreground shadow-2xs transition-[background-color,border-color,scale] duration-150 ease-out hover:bg-muted enabled:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
+          className="inline-flex min-h-11 sm:min-h-7 items-center justify-center gap-1 rounded-lg border bg-background ps-2.5 pe-2 font-medium text-xs text-foreground shadow-2xs transition-[background-color,border-color,scale] duration-150 ease-out hover:bg-muted enabled:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
           title="نسخ ملخص الطلبية"
         >
           <AnimatedCopyIcon copied={copiedSlip} className="size-3.5" />
@@ -633,7 +633,7 @@ export function OrderQuickControlDeck({
           <button
             type="button"
             onClick={onOpenPushDialog}
-            className="inline-flex min-h-10 sm:min-h-7 items-center justify-center gap-1 rounded-lg bg-emerald-600 px-3 font-semibold text-xs text-white shadow-2xs transition-[background-color,scale] duration-150 ease-out hover:bg-emerald-700 enabled:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
+            className="inline-flex min-h-11 sm:min-h-7 items-center justify-center gap-1 rounded-lg bg-emerald-700 px-3 font-semibold text-xs text-white shadow-2xs transition-[background-color,scale] duration-150 ease-out hover:bg-emerald-800 enabled:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
           >
             <span>إرسال</span>
           </button>
@@ -641,9 +641,9 @@ export function OrderQuickControlDeck({
           <button
             type="button"
             onClick={onOpenSwitchDialog}
-            className="inline-flex min-h-10 sm:min-h-7 items-center justify-center gap-1 rounded-lg border bg-background ps-2.5 pe-2 font-medium text-xs text-foreground shadow-2xs transition-[background-color,scale] duration-150 ease-out hover:bg-muted enabled:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
+            className="inline-flex min-h-11 sm:min-h-7 items-center justify-center gap-1 rounded-lg border bg-background ps-2.5 pe-2 font-medium text-xs text-foreground shadow-2xs transition-[background-color,scale] duration-150 ease-out hover:bg-muted enabled:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
           >
-            <RefreshCw className="size-3.5 text-amber-600" />
+            <RefreshCw className="size-3.5 text-amber-700 dark:text-amber-400" />
             <span>تحويل</span>
           </button>
         ) : null}
@@ -676,7 +676,7 @@ export function OrderQuickControlDeck({
               tabIndex={active ? 0 : -1}
               onClick={() => setActiveTab(tab.id)}
               onKeyDown={(e) => handleTabKeyDown(e, idx)}
-              className={`relative flex min-h-10 sm:min-h-7 items-center justify-center gap-1 rounded-lg px-1.5 font-medium text-xs sm:text-[11px] transition-colors duration-150 select-none focus-visible:outline-2 focus-visible:outline-ring ${
+              className={`relative flex min-h-11 sm:min-h-7 items-center justify-center gap-1 rounded-lg px-1.5 font-medium text-xs sm:text-[11px] transition-colors duration-150 select-none focus-visible:outline-2 focus-visible:outline-ring ${
                 active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -712,7 +712,7 @@ export function OrderQuickControlDeck({
                     value={nameDraft}
                     onChange={(e) => setNameDraft(e.target.value)}
                     placeholder="اسم العميل"
-                    className="h-9 sm:h-8 bg-background text-xs"
+                    className="h-11 sm:h-8 bg-background text-base sm:text-xs"
                   />
                 </div>
                 <div className="space-y-1">
@@ -726,7 +726,7 @@ export function OrderQuickControlDeck({
                     placeholder="05 / 06 / 07"
                     inputMode="tel"
                     dir="ltr"
-                    className="h-9 sm:h-8 bg-background font-mono text-xs"
+                    className="h-11 sm:h-8 bg-background font-mono text-base sm:text-xs"
                   />
                 </div>
                 <div className="space-y-1">
@@ -740,7 +740,7 @@ export function OrderQuickControlDeck({
                     placeholder="هاتف إضافي"
                     inputMode="tel"
                     dir="ltr"
-                    className="h-9 sm:h-8 bg-background font-mono text-xs"
+                    className="h-11 sm:h-8 bg-background font-mono text-base sm:text-xs"
                   />
                 </div>
                 <div className="space-y-1">
@@ -752,7 +752,7 @@ export function OrderQuickControlDeck({
                     value={communeDraft}
                     onChange={(e) => setCommuneDraft(e.target.value)}
                     placeholder="البلدية"
-                    className="h-9 sm:h-8 bg-background text-xs"
+                    className="h-11 sm:h-8 bg-background text-base sm:text-xs"
                   />
                 </div>
               </div>
@@ -766,7 +766,7 @@ export function OrderQuickControlDeck({
                     <button
                       type="button"
                       onClick={() => setDeliveryModeDraft("home")}
-                      className={`min-h-9 sm:min-h-6 rounded-md px-2.5 text-[11px] transition-colors ${
+                      className={`min-h-11 sm:min-h-6 rounded-md px-2.5 text-[11px] transition-colors ${
                         deliveryModeDraft === "home"
                           ? "bg-primary font-medium text-primary-foreground"
                           : "text-muted-foreground hover:text-foreground"
@@ -777,7 +777,7 @@ export function OrderQuickControlDeck({
                     <button
                       type="button"
                       onClick={() => setDeliveryModeDraft("desk")}
-                      className={`min-h-9 sm:min-h-6 rounded-md px-2.5 text-[11px] transition-colors ${
+                      className={`min-h-11 sm:min-h-6 rounded-md px-2.5 text-[11px] transition-colors ${
                         deliveryModeDraft === "desk"
                           ? "bg-primary font-medium text-primary-foreground"
                           : "text-muted-foreground hover:text-foreground"
@@ -791,7 +791,7 @@ export function OrderQuickControlDeck({
                     value={addressDraft}
                     onChange={(e) => setAddressDraft(e.target.value)}
                     placeholder="العنوان أو المكتب..."
-                    className="h-9 sm:h-8 flex-1 bg-background text-xs"
+                    className="h-11 sm:h-8 flex-1 bg-background text-base sm:text-xs"
                   />
                 </div>
               </div>
@@ -804,7 +804,7 @@ export function OrderQuickControlDeck({
                   type="submit"
                   size="sm"
                   disabled={!isContactDirty || savingContact}
-                  className="h-9 sm:h-7 gap-1 px-3 text-xs sm:text-[11px] enabled:active:scale-[0.97]"
+                  className="h-11 sm:h-7 gap-1 px-3 text-xs sm:text-[11px] enabled:active:scale-[0.97]"
                 >
                   {savingContact ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
                   <span>حفظ</span>
@@ -829,7 +829,7 @@ export function OrderQuickControlDeck({
                         onClick={() => handleUpdateQty(idx, -1)}
                         disabled={item.quantity <= 1}
                         aria-label="إنقاص الكمية"
-                        className="grid size-9 sm:size-7 place-items-center rounded-md border bg-muted/40 text-foreground disabled:opacity-40 enabled:active:scale-[0.95] focus-visible:outline-2 focus-visible:outline-ring"
+                        className="grid size-11 sm:size-7 place-items-center rounded-md border bg-muted/40 text-foreground disabled:opacity-40 enabled:active:scale-[0.95] focus-visible:outline-2 focus-visible:outline-ring"
                       >
                         <Minus className="size-3.5 sm:size-3" />
                       </button>
@@ -840,7 +840,7 @@ export function OrderQuickControlDeck({
                         type="button"
                         onClick={() => handleUpdateQty(idx, 1)}
                         aria-label="زيادة الكمية"
-                        className="grid size-9 sm:size-7 place-items-center rounded-md border bg-muted/40 text-foreground enabled:active:scale-[0.95] focus-visible:outline-2 focus-visible:outline-ring"
+                        className="grid size-11 sm:size-7 place-items-center rounded-md border bg-muted/40 text-foreground enabled:active:scale-[0.95] focus-visible:outline-2 focus-visible:outline-ring"
                       >
                         <Plus className="size-3.5 sm:size-3" />
                       </button>
@@ -849,7 +849,7 @@ export function OrderQuickControlDeck({
                           type="button"
                           onClick={() => handleRemoveItem(idx)}
                           aria-label="حذف المنتج"
-                          className="grid size-9 sm:size-7 place-items-center rounded-md text-destructive hover:bg-destructive/10 enabled:active:scale-[0.95] focus-visible:outline-2 focus-visible:outline-ring"
+                          className="grid size-11 sm:size-7 place-items-center rounded-md text-destructive hover:bg-destructive/10 enabled:active:scale-[0.95] focus-visible:outline-2 focus-visible:outline-ring"
                         >
                           <Trash2 className="size-3.5 sm:size-3" />
                         </button>
@@ -871,7 +871,7 @@ export function OrderQuickControlDeck({
                         if (val) setSelectedAddProductId(val);
                       }}
                     >
-                      <SelectTrigger id={`${deckId}-add-product`} className="h-9 sm:h-8 flex-1 bg-background text-xs">
+                      <SelectTrigger id={`${deckId}-add-product`} className="h-11 sm:h-8 flex-1 bg-background text-base sm:text-xs">
                         <SelectValue placeholder="اختر منتجاً..." />
                       </SelectTrigger>
                       <SelectContent dir="rtl" className="text-xs">
@@ -887,7 +887,7 @@ export function OrderQuickControlDeck({
                       size="sm"
                       variant="outline"
                       onClick={handleAddCatalogProduct}
-                      className="h-9 sm:h-8 shrink-0 gap-1 text-xs enabled:active:scale-[0.97]"
+                      className="h-11 sm:h-8 shrink-0 gap-1 text-xs enabled:active:scale-[0.97]"
                     >
                       <Plus className="size-3.5" />
                       <span>إضافة</span>
@@ -905,7 +905,7 @@ export function OrderQuickControlDeck({
                   size="sm"
                   disabled={!isItemsDirty || savingItems}
                   onClick={() => void handleSaveItems()}
-                  className="h-9 sm:h-7 gap-1 px-3 text-xs sm:text-[11px] enabled:active:scale-[0.97]"
+                  className="h-11 sm:h-7 gap-1 px-3 text-xs sm:text-[11px] enabled:active:scale-[0.97]"
                 >
                   {savingItems ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
                   <span>حفظ</span>
@@ -920,7 +920,7 @@ export function OrderQuickControlDeck({
                     key={preset}
                     type="button"
                     onClick={() => setDiscountDraft(String(preset))}
-                    className="min-h-9 sm:min-h-6 rounded-lg border bg-background px-2.5 py-1 font-mono text-[11px] hover:bg-muted enabled:active:scale-[0.96]"
+                    className="min-h-11 sm:min-h-6 rounded-lg border bg-background px-2.5 py-1 font-mono text-[11px] hover:bg-muted enabled:active:scale-[0.96]"
                   >
                     -{preset}
                   </button>
@@ -929,7 +929,7 @@ export function OrderQuickControlDeck({
                   <button
                     type="button"
                     onClick={() => setDiscountDraft(String(shippingFeeDzd))}
-                    className="min-h-9 sm:min-h-6 rounded-lg border bg-background px-2.5 py-1 text-[11px] hover:bg-muted enabled:active:scale-[0.96]"
+                    className="min-h-11 sm:min-h-6 rounded-lg border bg-background px-2.5 py-1 text-[11px] hover:bg-muted enabled:active:scale-[0.96]"
                   >
                     شحن مجاني
                   </button>
@@ -938,7 +938,7 @@ export function OrderQuickControlDeck({
                   <button
                     type="button"
                     onClick={() => setDiscountDraft("0")}
-                    className="min-h-9 sm:min-h-6 rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-1 text-[11px] text-destructive hover:bg-destructive/10 enabled:active:scale-[0.96]"
+                    className="min-h-11 sm:min-h-6 rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-1 text-[11px] text-destructive hover:bg-destructive/10 enabled:active:scale-[0.96]"
                   >
                     إلغاء (0)
                   </button>
@@ -957,14 +957,14 @@ export function OrderQuickControlDeck({
                     placeholder="قيمة الخصم بالدينار"
                     inputMode="numeric"
                     dir="ltr"
-                    className="h-9 sm:h-8 flex-1 bg-background font-mono text-xs"
+                    className="h-11 sm:h-8 flex-1 bg-background font-mono text-base sm:text-xs"
                   />
                   <Button
                     type="button"
                     size="sm"
                     disabled={!isDiscountDirty || savingDiscount || parsedDiscount === null}
                     onClick={() => void applyDiscountAmount(parsedDiscount)}
-                    className="h-9 sm:h-8 gap-1 px-3 text-xs sm:text-[11px] enabled:active:scale-[0.97]"
+                    className="h-11 sm:h-8 gap-1 px-3 text-xs sm:text-[11px] enabled:active:scale-[0.97]"
                   >
                     {savingDiscount ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
                     <span>تطبيق</span>
@@ -974,7 +974,7 @@ export function OrderQuickControlDeck({
 
               <div className="flex items-center justify-between rounded-xl border bg-background/80 px-3 py-2 text-xs tabular-nums">
                 <span className="text-muted-foreground line-through">{formatDzd(originalTotalDzd)}</span>
-                <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                <span className="font-bold text-emerald-700 dark:text-emerald-400">
                   {formatDzd(previewDiscountedTotal)}
                 </span>
               </div>
@@ -992,14 +992,14 @@ export function OrderQuickControlDeck({
                     onChange={(e) => setNoteDraft(e.target.value)}
                     placeholder="ملاحظة مختصرة للفريق..."
                     maxLength={240}
-                    className="h-9 sm:h-8 flex-1 bg-background text-xs"
+                    className="h-11 sm:h-8 flex-1 bg-background text-base sm:text-xs"
                   />
                   <Button
                     type="submit"
                     size="sm"
                     variant="outline"
                     disabled={!noteDraft.trim() || savingNote}
-                    className="h-9 sm:h-8 shrink-0 gap-1 text-xs sm:text-[11px]"
+                    className="h-11 sm:h-8 shrink-0 gap-1 text-xs sm:text-[11px]"
                   >
                     {savingNote ? (
                       <Loader2 className="size-3 animate-spin" />
@@ -1025,7 +1025,7 @@ export function OrderQuickControlDeck({
                     variant="destructive"
                     disabled={deletingOrder}
                     onClick={() => void handleDeleteOrder()}
-                    className="h-9 sm:h-7 gap-1 text-xs sm:text-[11px]"
+                    className="h-11 sm:h-7 gap-1 text-xs sm:text-[11px]"
                   >
                     {deletingOrder ? (
                       <Loader2 className="size-3 animate-spin" />

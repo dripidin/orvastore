@@ -584,11 +584,10 @@ export function CategoriesWorkspace() {
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-extrabold sm:text-3xl">
             <FolderTree className="size-7 text-primary" />
-            إدارة التصنيفات ومخطط الذكاء الاصطناعي
+            التصنيفات ومخطط الذكاء
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            تحكم إداري متكامل (CRUD) بالتصنيفات الرئيسية والفرعية، اختيار الأيقونات من مكتبة shadcn/Lucide، والربط
-            الجماعي مع المتجر `/shop`.
+            تنظيم التصنيفات الرئيسية والفرعية والأيقونات وربط المنتجات بالمتجر.
           </p>
         </div>
 
@@ -1204,7 +1203,7 @@ export function CategoriesWorkspace() {
       {/* SQL Migration Viewer Modal */}
       <Dialog open={sqlModalOpen} onOpenChange={setSqlModalOpen}>
         <DialogContent size="xl" className="max-h-[90dvh] overflow-y-auto" dir="rtl">
-          <DialogHeader className="text-right">
+          <DialogHeader className="text-start">
             <DialogTitle className="text-base font-bold">كود ترقية جدول التصنيفات (SQL)</DialogTitle>
             <DialogDescription className="text-xs">
               يظهر هذا العرض المرجعي لبنية جدول التصنيفات عند الحاجة فقط.
@@ -1212,7 +1211,7 @@ export function CategoriesWorkspace() {
           </DialogHeader>
           <pre
             dir="ltr"
-            className="max-h-80 overflow-auto rounded-lg border bg-muted p-3 text-left font-mono text-[11px]"
+            className="max-h-80 overflow-auto rounded-lg border bg-muted p-3 text-start font-mono text-[11px]"
           >
             {capabilities?.migrationSql || ""}
           </pre>

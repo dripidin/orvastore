@@ -21,10 +21,9 @@ export function ConfirmDeskAccount() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6" dir="rtl">
       <div className="flex flex-col gap-0.5">
-        <h1 className="font-semibold tracking-tight">Account</h1>
-        <p className="text-muted-foreground text-sm">Your ORVA Team member profile and session.</p>
+        <h1 className="font-semibold tracking-tight">الحساب</h1>
       </div>
 
       <Frame spacing="default">
@@ -37,7 +36,7 @@ export function ConfirmDeskAccount() {
               <div className="flex min-w-0 flex-col gap-0.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <FrameTitle className="truncate">{member.name}</FrameTitle>
-                  <Badge variant="primary-light">ORVA Team member</Badge>
+                  <Badge variant="primary-light">عضو فريق التأكيد</Badge>
                 </div>
                 <FrameDescription>
                   <span dir="ltr">@{member.username}</span>
@@ -48,16 +47,20 @@ export function ConfirmDeskAccount() {
           <FrameFooter className="flex-row flex-wrap items-center">
             <div className="flex flex-wrap items-center gap-2">
               <Button
-                size="sm"
                 variant="outline"
+                className="min-h-11 sm:min-h-9"
                 nativeButton={false}
                 render={<Link prefetch={false} href="/confirm-desk" />}
               >
-                Overview
+                نظرة عامة
               </Button>
-              <Button size="sm" nativeButton={false} render={<Link prefetch={false} href="/confirm-desk/logout" />}>
+              <Button
+                className="min-h-11 sm:min-h-9"
+                nativeButton={false}
+                render={<Link prefetch={false} href="/confirm-desk/logout" />}
+              >
                 <LogOut data-icon="inline-start" />
-                Logout
+                تسجيل الخروج
               </Button>
             </div>
           </FrameFooter>

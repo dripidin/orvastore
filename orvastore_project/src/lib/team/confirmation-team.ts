@@ -2568,15 +2568,17 @@ export async function syncStaffAllActiveTracking(
 export async function listStaffCouriersPublic() {
   try {
     const couriers = await listCourierConfigsPublic();
-    return couriers.map((c) => ({
-      id: c.id,
-      name: c.name,
-      nameAr: c.nameAr || c.name,
-      isActive: c.isActive,
-      isDefault: c.isDefault,
-      supportsStopDesk: c.supportsStopDesk,
-      weightPricing: c.weightPricing,
-    }));
+    return couriers
+      .filter((c) => !c.isExternalExcelOnly)
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        nameAr: c.nameAr || c.name,
+        isActive: c.isActive,
+        isDefault: c.isDefault,
+        supportsStopDesk: c.supportsStopDesk,
+        weightPricing: c.weightPricing,
+      }));
   } catch {
     return [
       {

@@ -5,10 +5,7 @@ import { Frame, FrameDescription, FrameHeader, FramePanel } from "@/components/r
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-
-function formatDzd(amount: number): string {
-  return `${new Intl.NumberFormat("fr-DZ").format(amount)} DA`;
-}
+import { formatDzd } from "@/lib/orva-api";
 
 export function ConfirmDeskPayout({
   payout,
@@ -27,7 +24,7 @@ export function ConfirmDeskPayout({
         className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3"
         role="status"
         aria-busy="true"
-        aria-label="Loading payout summary"
+        aria-label="جارٍ تحميل ملخص المستحقات"
       >
         <Skeleton className="h-24 w-full" />
         <Skeleton className="h-24 w-full" />
@@ -38,12 +35,12 @@ export function ConfirmDeskPayout({
 
   if (error && !payout) {
     return (
-      <Alert variant="destructive">
-        <AlertTitle>Payout summary unavailable</AlertTitle>
-        <AlertDescription className="flex flex-col gap-2">
+      <Alert variant="destructive" dir="rtl">
+        <AlertTitle>ملخص المستحقات غير متاح</AlertTitle>
+        <AlertDescription className="flex flex-col items-start gap-2">
           <p>{error}</p>
-          <Button type="button" size="sm" variant="outline" onClick={onRetry}>
-            Retry
+          <Button type="button" variant="outline" className="min-h-11 sm:min-h-9" onClick={onRetry}>
+            إعادة المحاولة
           </Button>
         </AlertDescription>
       </Alert>
@@ -56,11 +53,11 @@ export function ConfirmDeskPayout({
   const rate = payout?.rateDzd ?? 100;
 
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" dir="rtl">
       <Frame spacing="sm">
         <FramePanel>
           <FrameHeader>
-            <FrameDescription>Delivered orders</FrameDescription>
+            <FrameDescription>الطلبيات المسلمة</FrameDescription>
           </FrameHeader>
           <p className="font-semibold text-2xl tracking-tight tabular-nums">{delivered}</p>
         </FramePanel>
@@ -68,7 +65,7 @@ export function ConfirmDeskPayout({
       <Frame spacing="sm">
         <FramePanel>
           <FrameHeader>
-            <FrameDescription>Not delivered yet</FrameDescription>
+            <FrameDescription>قيد التنفيذ</FrameDescription>
           </FrameHeader>
           <p className="font-semibold text-2xl tracking-tight tabular-nums">{open}</p>
         </FramePanel>
@@ -76,7 +73,7 @@ export function ConfirmDeskPayout({
       <Frame spacing="sm">
         <FramePanel>
           <FrameHeader>
-            <FrameDescription>Confirmation payout ({formatDzd(rate)} each)</FrameDescription>
+            <FrameDescription>مستحقات التأكيد ({formatDzd(rate)} للطلبية)</FrameDescription>
           </FrameHeader>
           <p className="font-semibold text-2xl tracking-tight tabular-nums">{formatDzd(amount)}</p>
         </FramePanel>

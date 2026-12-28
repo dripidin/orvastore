@@ -44,21 +44,21 @@ export function TeamLoginForm() {
       });
       const json = (await res.json()) as { success?: boolean; member?: StaffMemberSummary; error?: string };
       if (!res.ok || !json.success || !json.member) {
-        setError(json.error ?? "Could not sign in. Check your username and password.");
+        setError(json.error ?? "تعذر تسجيل الدخول. تحقق من اسم المستخدم وكلمة المرور.");
         return;
       }
       setPassword("");
       setSignedIn(json.member);
       router.replace(safeTeamNext(searchParams.get("next")));
     } catch {
-      setError("Could not reach ORVA Team. Try again in a moment.");
+      setError("تعذر الاتصال بالخادم. حاول بعد قليل.");
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="grid min-h-[calc(100dvh-var(--dashboard-header-height,3rem)-3rem)] place-items-center">
+    <div dir="rtl" className="grid min-h-[calc(100dvh-var(--dashboard-header-height,3rem)-3rem)] place-items-center">
       <Card size="sm" className="w-full max-w-sm">
         <CardHeader className="text-center">
           <div className="mx-auto">
@@ -71,20 +71,20 @@ export function TeamLoginForm() {
               className="mx-auto size-12 rounded-full object-contain"
             />
           </div>
-          <CardTitle>Sign in to {ORVA_TEAM_NAME}</CardTitle>
-          <CardDescription>Enter your team username and password to continue.</CardDescription>
+          <CardTitle>تسجيل الدخول — فريق ORVA</CardTitle>
+          <CardDescription>أدخل اسم المستخدم وكلمة المرور</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             {error ? (
               <Alert variant="destructive">
-                <AlertTitle>Sign in failed</AlertTitle>
+                <AlertTitle>فشل تسجيل الدخول</AlertTitle>
                 <AlertDescription dir="auto">{error}</AlertDescription>
               </Alert>
             ) : null}
             <FieldGroup>
               <Field>
-                <FieldLabel htmlFor="orva-team-username">Username</FieldLabel>
+                <FieldLabel htmlFor="orva-team-username">اسم المستخدم</FieldLabel>
                 <Input
                   id="orva-team-username"
                   dir="ltr"
@@ -96,7 +96,7 @@ export function TeamLoginForm() {
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="orva-team-password">Password</FieldLabel>
+                <FieldLabel htmlFor="orva-team-password">كلمة المرور</FieldLabel>
                 <Input
                   id="orva-team-password"
                   dir="ltr"
@@ -109,9 +109,13 @@ export function TeamLoginForm() {
                 />
               </Field>
             </FieldGroup>
-            <Button type="submit" className="w-full" disabled={busy || !username.trim() || !password.trim()}>
+            <Button
+              type="submit"
+              className="min-h-11 w-full sm:min-h-9"
+              disabled={busy || !username.trim() || !password.trim()}
+            >
               {busy ? <Spinner data-icon="inline-start" /> : null}
-              {busy ? "Signing in" : "Sign in"}
+              {busy ? "جارٍ الدخول..." : "تسجيل الدخول"}
             </Button>
           </form>
         </CardContent>

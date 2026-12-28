@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { FileDropzone, type UploadLaneSnapshot } from "@/components/uploads/file-dropzone";
+import { unsavedAttr } from "@/lib/ui/unsaved";
 import { UploadRejectedError } from "@/lib/uploads/upload-client";
 
 interface CourierOption {
@@ -135,8 +136,10 @@ export function ExcelUploadMapperCard({
       };
     });
 
+  const isDirty = lanes.length > 0;
+
   return (
-    <Card className="border-primary/20">
+    <Card className="border-primary/20" data-unsaved={unsavedAttr(isDirty)}>
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

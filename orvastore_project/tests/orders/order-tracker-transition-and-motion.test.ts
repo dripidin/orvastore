@@ -335,7 +335,7 @@ function run() {
       controlDeckSrc.includes("aria-controls=") &&
       controlDeckSrc.includes("ArrowLeft") &&
       controlDeckSrc.includes("<Label") &&
-      controlDeckSrc.includes("size-9 sm:size-7"),
+      (controlDeckSrc.includes("size-11 sm:size-7") || controlDeckSrc.includes("size-9 sm:size-7")),
     "OrderQuickControlDeck provides WAI-ARIA tabpanel/keyboard nav, visible Label elements, and >=36px/44px mobile touch targets",
   );
   check(
@@ -346,7 +346,9 @@ function run() {
   );
   const hasEmojiIcons = /[\u{1F4CD}\u{1F69A}\u{23F1}]/u.test(trackingPanelSrc);
   check(
-    !hasEmojiIcons && trackingPanelSrc.includes("<Clock") && liveTrackerSrc.includes("size-9 sm:size-7"),
+    !hasEmojiIcons &&
+      trackingPanelSrc.includes("<Clock") &&
+      (liveTrackerSrc.includes("size-11 sm:size-9") || liveTrackerSrc.includes("size-9 sm:size-7")),
     "ShipmentTrackingPanel uses crisp Lucide SVG icons instead of Unicode emojis and OrderLiveParcelTracker honors mobile touch sizes",
   );
 
@@ -379,8 +381,8 @@ function run() {
       routeViewSrc.includes("lg:sticky lg:top-28") &&
       controlDeckSrc.includes("orva:order-control-tab") &&
       controlDeckSrc.includes("orva:order-control-save") &&
-      controlDeckSrc.includes("min-h-9 sm:min-h-6"),
-    "Desktop keyboard shortcuts (C, S without Ctrl+S collision, 1-4), sticky control column, mobile-only sticky bottom bar (md:hidden), and min-h-9 preset targets are wired",
+      (controlDeckSrc.includes("min-h-11 sm:min-h-6") || controlDeckSrc.includes("min-h-9 sm:min-h-6")),
+    "Desktop keyboard shortcuts (C, S without Ctrl+S collision, 1-4), sticky control column, mobile-only sticky bottom bar (md:hidden), and >=36px/44px preset targets are wired",
   );
 
   console.log(`\nALL ${passed} ORDER TRACKER & MOTION TRANSITION CHECKS PASSED!`);

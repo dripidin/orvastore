@@ -185,7 +185,7 @@ export function NavMain({ items }: NavMainProps) {
                   render={
                     <SidebarMenuButton
                       tooltip="إنشاء سريع"
-                      className="h-9 min-w-8 rounded-lg bg-primary px-2.5 text-primary-foreground duration-200 ease-linear hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground"
+                      className="h-auto min-h-11 min-w-8 rounded-lg bg-primary px-2.5 text-primary-foreground duration-200 ease-linear hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground md:min-h-9"
                     />
                   }
                 >
@@ -214,14 +214,14 @@ export function NavMain({ items }: NavMainProps) {
               </DropdownMenu>
               <Button
                 size="icon"
-                className="relative h-9 w-9 shrink-0 group-data-[collapsible=icon]:opacity-0"
+                className="relative h-11 w-11 shrink-0 group-data-[collapsible=icon]:hidden md:h-9 md:w-9"
                 variant="outline"
                 render={<Link prefetch={false} href="/dashboard/requests" />}
                 title="طلبات المنتجات من الزبائن"
               >
                 <MailIcon />
                 {unread > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-destructive px-1 font-bold text-[10px] text-white tabular-nums">
+                  <span className="absolute -top-1.5 -end-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-red-700 px-1 font-bold text-[10px] text-white tabular-nums">
                     {unread > 99 ? "99+" : unread}
                   </span>
                 )}
@@ -301,11 +301,12 @@ function NavLinkItem({ item, isActive, showIconFallback, liveUnread = 0, spamCou
     <SidebarMenuItem>
       <SidebarMenuButton
         className={cn(
+          "min-h-11 md:min-h-9",
           hasTrailingBadge && "pe-14",
           isTemporalGateways &&
             cn(
               RAINBOW_BUTTON_CLASS,
-              "h-9 w-full justify-start rounded-lg px-2.5 py-1.5 shadow-sm [&>span]:relative [&>span]:z-10 [&>svg]:relative [&>svg]:z-10",
+              "h-auto min-h-11 w-full justify-start rounded-lg px-2.5 py-2 shadow-sm md:min-h-9 md:py-1.5 [&>span]:relative [&>span]:z-10 [&>svg]:relative [&>svg]:z-10",
             ),
         )}
         render={
@@ -327,11 +328,11 @@ function NavLinkItem({ item, isActive, showIconFallback, liveUnread = 0, spamCou
         <span className={cn(isTemporalGateways && "font-semibold")}>{item.title}</span>
       </SidebarMenuButton>
       {liveUnread > 0 ? (
-        <SidebarMenuBadge className="z-10 rounded-sm border border-destructive/40 bg-destructive font-bold text-[10px] text-white">
+        <SidebarMenuBadge className="z-10 rounded-sm border border-red-800/40 bg-red-700 font-bold text-[10px] text-white">
           {liveUnread > 99 ? "99+" : liveUnread}
         </SidebarMenuBadge>
       ) : spamCount > 0 ? (
-        <SidebarMenuBadge className="z-10 rounded-sm border border-destructive/40 bg-destructive font-bold text-[10px] text-white">
+        <SidebarMenuBadge className="z-10 rounded-sm border border-red-800/40 bg-red-700 font-bold text-[10px] text-white">
           {spamCount > 99 ? "99+" : spamCount}
         </SidebarMenuBadge>
       ) : (
@@ -363,7 +364,14 @@ function NavDropdownItem({ item, isActive, isSubItemActive }: NavDropdownItemPro
     <SidebarMenuItem>
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={<SidebarMenuButton tooltip={item.title} isActive={isActive} disabled={item.disabled} />}
+          render={
+            <SidebarMenuButton
+              className="min-h-11 md:min-h-9"
+              tooltip={item.title}
+              isActive={isActive}
+              disabled={item.disabled}
+            />
+          }
         >
           {Icon ? <Icon /> : <CollapsedIconFallback title={item.title} />}
           <span>{item.title}</span>
@@ -411,7 +419,14 @@ function NavCollapsibleItem({ item, isActive, defaultOpen, isSubItemActive }: Na
       className="group/collapsible"
     >
       <CollapsibleTrigger
-        render={<SidebarMenuButton tooltip={item.title} isActive={isActive} disabled={item.disabled} />}
+        render={
+          <SidebarMenuButton
+            className="min-h-11 md:min-h-9"
+            tooltip={item.title}
+            isActive={isActive}
+            disabled={item.disabled}
+          />
+        }
       >
         {Icon && <Icon />}
         <span>{item.title}</span>
@@ -427,6 +442,7 @@ function NavCollapsibleItem({ item, isActive, defaultOpen, isSubItemActive }: Na
             return (
               <SidebarMenuSubItem key={subItem.id}>
                 <SidebarMenuSubButton
+                  className="min-h-11 md:min-h-9"
                   render={
                     <Link
                       prefetch={false}

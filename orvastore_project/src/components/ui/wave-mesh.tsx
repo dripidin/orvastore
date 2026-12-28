@@ -59,7 +59,9 @@ export function WaveMesh({
     if (!ctx) return () => canvas.remove();
 
     const coarse = !matchMedia("(hover: hover) and (pointer: fine)").matches;
-    const dpr = Math.min(devicePixelRatio, 2);
+    const dpr = Math.min(devicePixelRatio, coarse ? 1.5 : 2);
+    const REST_TIME = 3;
+    const RING_DECAY_SECONDS = 3;
     const hex = (value: string) => {
       const n = Number.parseInt(value.slice(1), 16);
       return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
@@ -96,18 +98,19 @@ export function WaveMesh({
     const half = () => (W / 2 / f) * FAR * 1.05;
     const height = (x: number, z: number, t: number) => {
       let y =
-        0.085 * Math.sin(x * 2.2 + t * 0.7) +
-        0.07 * Math.sin(z * 2.9 - t * 0.9 + x * 0.8) +
-        0.03 * Math.sin((x + z) * 6.1 + t * 1.6);
-      if (ptr.s > 0.01) {
+        0.085 * Math.sin(x * 2.2 + REST_TIME * 0.7) +
+        0.07 * Math.sin(z * 2.9 - REST_TIME * 0.9 + x * 0.8) +
+        0.03 * Math.sin((x + z) * 6.1 + REST_TIME * 1.6);
+      if (ptr.s > 0.005) {
         const d2 = (x - ptr.x) ** 2 + (z - ptr.z) ** 2;
         y += 0.24 * ptr.s * Math.exp(-d2 / 0.07);
       }
       for (const ring of rings) {
         const age = t - ring.t;
+        if (age >= RING_DECAY_SECONDS) continue;
         const d = Math.hypot(x - ring.x, z - ring.z);
         const front = age * 1.15;
-        y += 0.2 * Math.exp(-((d - front) ** 2) / 0.014) * Math.exp(-age * 0.75);
+        y += 0.2 * Math.exp(-((d - front) ** 2) / 0.014) * Math.exp(-age * 0.95);
       }
       return y;
     };
@@ -115,8 +118,9 @@ export function WaveMesh({
       ctx.clearRect(0, 0, W, H);
       ptr.x += (ptr.tx - ptr.x) * 0.1;
       ptr.z += (ptr.tz - ptr.z) * 0.1;
-      ptr.s += (ptr.ts - ptr.s) * 0.06;
-      while (rings.length && t - rings[0].t > 5) rings.shift();
+      ptr.s += (ptr.ts - ptr.s) * 0.08;
+      if (ptr.ts === 0 && ptr.s <= 0.005) ptr.s = 0;
+      while (rings.length && t - rings[0].t >= RING_DECAY_SECONDS) rings.shift();
       const hw = half();
       const hot: number[] = [];
       for (let j = 0; j < rows; j++) {
@@ -144,29 +148,55 @@ export function WaveMesh({
       }
     };
     const now = () => (performance.now() - t0) / 1000;
+    const isInteractiveActive = (t: number) => {
+      if (rings.some((ring) => t - ring.t < RING_DECAY_SECONDS)) return true;
+      if (Math.abs(ptr.ts - ptr.s) > 0.005) return true;
+      if (ptr.s > 0.005 && (Math.abs(ptr.tx - ptr.x) > 0.002 || Math.abs(ptr.tz - ptr.z) > 0.002)) {
+        return true;
+      }
+      return false;
+    };
+    const stopLoop = () => {
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+    };
     const loop = (ms: number) => {
       if (pausedRef.current || !visible || document.hidden) {
         raf = 0;
         return;
       }
-      raf = requestAnimationFrame(loop);
-      if (coarse && ms - last < 30) return;
+      if (coarse && ms - last < 30) {
+        raf = requestAnimationFrame(loop);
+        return;
+      }
       last = ms;
       resize();
-      frame(now());
+      const t = now();
+      frame(t);
+      if (isInteractiveActive(t)) {
+        raf = requestAnimationFrame(loop);
+      } else {
+        raf = 0;
+      }
     };
     const wake = () => {
-      if (!pausedRef.current && !raf && visible && !document.hidden) {
+      if (pausedRef.current || !visible || document.hidden) {
+        stopLoop();
+        return;
+      }
+      if (!raf && isInteractiveActive(now())) {
         raf = requestAnimationFrame(loop);
       }
     };
     const pause = () => {
-      if (raf) {
-        cancelAnimationFrame(raf);
-        raf = 0;
-      }
+      stopLoop();
+      rings.length = 0;
+      ptr.s = 0;
+      ptr.ts = 0;
       resize();
-      frame(3);
+      frame(REST_TIME);
     };
     controlRef.current = { pause, resume: wake };
 
@@ -190,36 +220,40 @@ export function WaveMesh({
         }
       }
       ptr.ts = point ? 1 : 0;
+      wake();
     };
     const onDown = (event: PointerEvent) => {
       if (pausedRef.current) return;
       const point = ground(event);
-      if (point) rings.push({ ...point, t: now() });
+      if (point) {
+        rings.push({ ...point, t: now() });
+        wake();
+      }
     };
 
     resize();
-    frame(pausedRef.current ? 3 : 0);
+    frame(REST_TIME);
     const io = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
-      wake();
+      if (visible) {
+        wake();
+      } else {
+        stopLoop();
+      }
     });
     io.observe(host);
     const ro = new ResizeObserver(() => {
       resize();
-      if (pausedRef.current) frame(3);
+      if (!raf) frame(REST_TIME);
     });
     ro.observe(host);
     document.addEventListener("visibilitychange", wake);
-    if (!pausedRef.current) {
-      wake();
-    }
     if (!coarse) window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("pointerdown", onDown, { passive: true });
 
     return () => {
       controlRef.current = null;
-      cancelAnimationFrame(raf);
-      raf = 0;
+      stopLoop();
       io.disconnect();
       ro.disconnect();
       document.removeEventListener("visibilitychange", wake);

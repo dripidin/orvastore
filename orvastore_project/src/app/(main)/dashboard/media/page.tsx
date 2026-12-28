@@ -653,11 +653,10 @@ export default function MediaLibraryPage() {
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-extrabold sm:text-3xl">
             <FolderOpen className="size-7 text-primary" />
-            مكتبة وسائط ORVA Store
+            مكتبة الوسائط
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            إدارة مركزية للصور على Hostinger ({publicBaseUrl}) — مقاسات بكسل غير مقيدة، تحكم بالاسم، كشف أماكن
-            الاستخدام، وحماية من استهلاك Supabase Egress.
+            رفع صور المتجر، تعديل الأسماء، ومتابعة أماكن استخدامها.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -824,7 +823,7 @@ export default function MediaLibraryPage() {
         </Card>
         <Card className="p-4">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>المساحة المستخدمة على Hostinger</span>
+            <span>المساحة المستخدمة</span>
             <HardDrive className="size-4 text-blue-600" />
           </div>
           <div className="mt-2 text-2xl font-extrabold tabular-nums">{formatBytes(stats.totalBytes)}</div>
@@ -855,10 +854,9 @@ export default function MediaLibraryPage() {
           }
         >
           <CardHeader className="pb-3">
-            <CardTitle className="text-base font-bold">تخصيص حجم الرفع والضغط (Admin Media Rules)</CardTitle>
+            <CardTitle className="text-base font-bold">إعدادات الرفع والضغط</CardTitle>
             <CardDescription className="text-xs">
-              المقاسات (العرض × الارتفاع) غير مقيدة تماماً. تحكّم فقط بالحد الأقصى لحجم الملف من 4 إلى 100 ميغابايت واحفظ
-              التغيير.
+              اضبط الحد الأقصى لحجم الملف من 4 إلى 100 ميغابايت وخيار الضغط التلقائي.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
@@ -951,9 +949,9 @@ export default function MediaLibraryPage() {
           <CardHeader className="pb-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <CardTitle className="text-base font-bold">رفع صور جديدة إلى مكتبة Hostinger</CardTitle>
+                <CardTitle className="text-base font-bold">رفع صور جديدة</CardTitle>
                 <CardDescription className="text-xs">
-                  صيغ مدعومة: JPG, PNG, WebP, GIF, AVIF · مقاسات حرة · حتى {maxUploadSizeMb} MB للملف.
+                  JPG, PNG, WebP, GIF, AVIF · حتى {maxUploadSizeMb} MB للملف.
                 </CardDescription>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1111,12 +1109,12 @@ export default function MediaLibraryPage() {
                         alt={item.filename}
                         className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                       />
-                      <Badge className="absolute top-2 right-2 bg-background/90 text-[10px] text-foreground backdrop-blur">
+                      <Badge className="absolute top-2 start-2 bg-background/90 text-[10px] text-foreground backdrop-blur">
                         {item.folder}
                       </Badge>
                       <Badge
                         variant={item.usageCount > 0 ? "default" : "secondary"}
-                        className={`absolute bottom-2 left-2 text-[10px] ${
+                        className={`absolute bottom-2 end-2 text-[10px] ${
                           item.usageCount > 0 ? "bg-emerald-600 text-white" : "bg-background/90 text-muted-foreground"
                         }`}
                       >

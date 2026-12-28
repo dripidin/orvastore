@@ -37,16 +37,16 @@ export function TeamLogoutPanel() {
   }, [markSignedOut, router]);
 
   return (
-    <div className="grid min-h-[calc(100dvh-var(--dashboard-header-height,3rem)-3rem)] place-items-center">
+    <div dir="rtl" className="grid min-h-[calc(100dvh-var(--dashboard-header-height,3rem)-3rem)] place-items-center">
       <Card size="sm" className="w-full max-w-sm">
         <CardHeader className="text-center">
-          <CardTitle>Sign out of {ORVA_TEAM_NAME}</CardTitle>
-          <CardDescription>Ending your ORVA Team session.</CardDescription>
+          <CardTitle>تسجيل الخروج</CardTitle>
+          <CardDescription>جارٍ إنهاء الجلسة...</CardDescription>
         </CardHeader>
         <CardContent className="flex justify-center">
           <div className="flex items-center gap-2 text-muted-foreground text-sm" role="status">
             <Spinner />
-            Signing out
+            جارٍ الخروج
           </div>
         </CardContent>
         <CardFooter className="justify-center text-muted-foreground text-xs">{ORVA_TEAM_NAME}</CardFooter>

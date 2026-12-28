@@ -131,7 +131,9 @@ export function DeliveryTimelineDrawer({
               </div>
             </div>
             {copiedCode && (
-              <p className="text-[10px] text-emerald-600 font-semibold text-left">✓ تم نسخ رمز التتبع إلى الحافظة</p>
+              <p className="text-[10px] text-success-foreground dark:text-success font-semibold text-end">
+                ✓ تم نسخ رمز التتبع إلى الحافظة
+              </p>
             )}
 
             <div className="flex justify-between items-center">
@@ -181,11 +183,11 @@ export function DeliveryTimelineDrawer({
                     <div
                       className={`absolute -start-[23px] top-0.5 size-4 rounded-full border-2 bg-background flex items-center justify-center ${
                         isCompleted
-                          ? "border-emerald-500 bg-emerald-500 text-white"
+                          ? "border-success bg-success text-primary-foreground"
                           : isInProgress
-                            ? "border-blue-500 bg-blue-500 text-white animate-pulse"
+                            ? "border-info bg-info text-primary-foreground animate-pulse motion-reduce:animate-none"
                             : isFailed
-                              ? "border-rose-500 bg-rose-500 text-white"
+                              ? "border-destructive bg-destructive text-primary-foreground"
                               : "border-muted-foreground/30 bg-background"
                       }`}
                     >
@@ -207,10 +209,10 @@ export function DeliveryTimelineDrawer({
                         <span
                           className={`text-[9px] px-1.5 py-0.5 rounded font-medium border ${
                             evt.category === "orva_internal"
-                              ? "bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20"
+                              ? "bg-info/10 text-info-foreground dark:text-info border-info/20"
                               : evt.category === "courier_external"
-                                ? "bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-500/20"
-                                : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20"
+                                ? "bg-accent text-accent-foreground border-border"
+                                : "bg-warning/10 text-warning-foreground dark:text-warning border-warning/20"
                           }`}
                         >
                           {evt.category === "orva_internal"

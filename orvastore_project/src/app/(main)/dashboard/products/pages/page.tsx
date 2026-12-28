@@ -223,7 +223,7 @@ export default function StorePagesAndSitemapPage() {
             className="gap-1.5 text-xs"
           >
             <Layers className="h-3.5 w-3.5" />
-            محرر التصميم (Designer)
+            المصمم
           </Button>
         </div>
       </div>
@@ -249,7 +249,7 @@ export default function StorePagesAndSitemapPage() {
 
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription className="text-xs">صفحات منشورة فعلياً (Published)</CardDescription>
+            <CardDescription className="text-xs">صفحات منشورة</CardDescription>
             <CardTitle className="font-bold text-2xl text-emerald-600 dark:text-emerald-400">
               {publishedCount}
             </CardTitle>
@@ -259,7 +259,7 @@ export default function StorePagesAndSitemapPage() {
 
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription className="text-xs">صفحات جاهزة للمعاينة (Preview Ready)</CardDescription>
+            <CardDescription className="text-xs">جاهزة للمعاينة</CardDescription>
             <CardTitle className="font-bold text-2xl text-blue-600 dark:text-blue-400">{previewReadyCount}</CardTitle>
           </CardHeader>
           <CardContent className="text-[11px] text-muted-foreground">باقات جديدة جاهزة للمراجعة قبل النشر</CardContent>
@@ -267,7 +267,7 @@ export default function StorePagesAndSitemapPage() {
 
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription className="text-xs">مسودات ومؤرشفة (Draft / Archived)</CardDescription>
+            <CardDescription className="text-xs">مسودات ومؤرشفة</CardDescription>
             <CardTitle className="font-bold text-2xl text-amber-600 dark:text-amber-400">
               {draftOrArchivedCount}
             </CardTitle>
@@ -363,26 +363,24 @@ export default function StorePagesAndSitemapPage() {
 
                       <TableCell>
                         {page.status === "published" && (
-                          <Badge className="bg-emerald-600 text-[10px] text-white hover:bg-emerald-700">
-                            منشور (Published)
-                          </Badge>
+                          <Badge className="bg-emerald-700 text-[10px] text-white hover:bg-emerald-800">منشور</Badge>
                         )}
                         {page.status === "preview_ready" && (
                           <Badge
                             variant="secondary"
-                            className="border-blue-500/30 bg-blue-500/15 text-[10px] text-blue-700 dark:text-blue-300"
+                            className="border-blue-500/30 bg-blue-500/15 text-[10px] text-blue-800 dark:text-blue-300"
                           >
-                            جاهز للمعاينة (Preview)
+                            معاينة
                           </Badge>
                         )}
                         {page.status === "draft" && (
-                          <Badge variant="outline" className="border-amber-400 text-[10px] text-amber-600">
-                            مسودة (Draft)
+                          <Badge variant="outline" className="border-amber-500 text-[10px] text-amber-800 dark:text-amber-300">
+                            مسودة
                           </Badge>
                         )}
                         {page.status === "archived" && (
                           <Badge variant="outline" className="text-[10px] text-muted-foreground">
-                            مؤرشف (Archived)
+                            مؤرشف
                           </Badge>
                         )}
                       </TableCell>
@@ -486,7 +484,7 @@ export default function StorePagesAndSitemapPage() {
 
       {/* ── Safe HTML Preview Modal ───────────────────────────────────────── */}
       <Dialog open={Boolean(previewPage)} onOpenChange={(open) => !open && setPreviewPage(null)}>
-        <DialogContent size="3xl" className="flex max-h-[90dvh] flex-col text-right" dir="rtl">
+        <DialogContent size="3xl" className="flex max-h-[90dvh] flex-col text-start" dir="rtl">
           <DialogHeader className="border-b pb-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -548,7 +546,7 @@ export default function StorePagesAndSitemapPage() {
               <div className="relative">
                 <pre
                   dir="ltr"
-                  className="max-h-[520px] overflow-auto rounded-lg bg-neutral-900 p-4 text-left font-mono text-neutral-200 text-xs"
+                  className="max-h-[520px] overflow-auto rounded-lg bg-neutral-900 p-4 text-start font-mono text-neutral-200 text-xs"
                 >
                   <code>{previewHtml}</code>
                 </pre>
@@ -582,7 +580,7 @@ export default function StorePagesAndSitemapPage() {
 
       {/* ── Sitemap XML Modal ─────────────────────────────────────────────── */}
       <Dialog open={sitemapModalOpen} onOpenChange={setSitemapModalOpen}>
-        <DialogContent size="xl" className="max-h-[88dvh] overflow-y-auto text-right" dir="rtl">
+        <DialogContent size="xl" className="max-h-[88dvh] overflow-y-auto text-start" dir="rtl">
           <DialogHeader className="border-b pb-3">
             <div className="flex items-center gap-2">
               <Globe className="h-5 w-5 text-primary" />
@@ -602,7 +600,7 @@ export default function StorePagesAndSitemapPage() {
 
             <div
               dir="ltr"
-              className="max-h-[260px] space-y-1.5 overflow-auto rounded-md border bg-muted/40 p-3 text-left font-mono text-[11px]"
+              className="max-h-[260px] space-y-1.5 overflow-auto rounded-md border bg-muted/40 p-3 text-start font-mono text-[11px]"
             >
               <div className="text-muted-foreground">&lt;!-- ORVA Store Sitemap Index --&gt;</div>
               <div className="text-muted-foreground">
@@ -611,7 +609,7 @@ export default function StorePagesAndSitemapPage() {
               {sitemap
                 .filter((entry) => entry.isPublicIndexable)
                 .map((entry) => (
-                  <div key={entry.url} className="pl-4 text-emerald-400">
+                  <div key={entry.url} className="ps-4 text-emerald-400">
                     &lt;url&gt;
                     <br />
                     &nbsp;&nbsp;&lt;loc&gt;https://www.orva-store.com{entry.url}&lt;/loc&gt;
@@ -628,7 +626,7 @@ export default function StorePagesAndSitemapPage() {
               {sitemap
                 .filter((entry) => !entry.isPublicIndexable)
                 .map((entry) => (
-                  <div key={entry.productId} className="pl-4 text-neutral-500 line-through">
+                  <div key={entry.productId} className="ps-4 text-neutral-500 line-through">
                     &lt;!-- Staged: {entry.productSku} ({entry.status}) excluded from public sitemap --&gt;
                   </div>
                 ))}

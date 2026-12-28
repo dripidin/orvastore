@@ -21,15 +21,23 @@ export interface StorefrontChromeStrings {
   footerAboutUs: string;
   footerContactUs: string;
   footerTerms: string;
+  footerPrivacy: string;
+  footerCoverageHeading: string;
+  footerCoverageWilayas: string;
+  footerCoverageTiming: string;
+  footerCoverageInspect: string;
+  footerCoverageConfirm: string;
+  footerRights: string;
+  footerQuickLinksAria: string;
 }
 
 export const STOREFRONT_DICTIONARY: Record<StorefrontLocale, StorefrontChromeStrings> = {
   ar: {
-    topNoticeMain: "توصيل سريع 24-48 ساعة لـ 69 ولاية | الدفع عند الاستلام",
-    topNoticeAllWilayas: "التوصيل لجميع الولايات.",
+    topNoticeMain: "توصيل لـ 69 ولاية — مكتب استلام (Stop-Desk) في كل الولايات | شمال وهضاب 24–48 ساعة • جنوب 48–72 ساعة",
+    topNoticeAllWilayas: "الدفع عند الاستلام",
     topNoticeInspectFirst: "المعاينة قبل الدفع",
     topNoticeZeroAdvance: "0 د.ج تسبيق مالي",
-    headerSlogan: "عتاد الورشة والصيانة الأصلي DZ",
+    headerSlogan: "عتاد الورشة والصيانة الأصلي",
     headerAllProducts: "كل المنتجات",
     headerMobileProducts: "المنتجات",
     headerNavAria: "تصفح باقات ومنتجات متجر أورفا",
@@ -42,13 +50,21 @@ export const STOREFRONT_DICTIONARY: Record<StorefrontLocale, StorefrontChromeStr
     footerFullCatalog: "الكتالوج الكامل للمتجر",
     footerInfoHeading: "معلومات المتجر والسياسات",
     footerInfoNavAria: "معلومات المتجر والسياسات",
-    footerAboutUs: "من نحن (About Us)",
-    footerContactUs: "اتصل بنا (Contact Us)",
-    footerTerms: "الشروط والأحكام وسياسة الخصوصية (Terms)",
+    footerAboutUs: "من نحن",
+    footerContactUs: "اتصل بنا",
+    footerTerms: "الشروط والأحكام",
+    footerPrivacy: "سياسة الخصوصية",
+    footerCoverageHeading: "التغطية والضمان",
+    footerCoverageWilayas: "توصيل لـ 69 ولاية — مكتب استلام (Stop-Desk) في كل الولايات",
+    footerCoverageTiming: "شمال وهضاب 24–48 ساعة • جنوب 48–72 ساعة",
+    footerCoverageInspect: "المعاينة قبل الدفع يداً بيد",
+    footerCoverageConfirm: "تأكيد هاتفي مباشر لجميع الطلبيات",
+    footerRights: "جميع الحقوق محفوظة © 2026 ORVA Store",
+    footerQuickLinksAria: "روابط سريعة",
   },
   fr: {
-    topNoticeMain: "Livraison rapide 24-48h vers 69 wilayas | Paiement à la livraison",
-    topNoticeAllWilayas: "Livraison dans toutes les wilayas.",
+    topNoticeMain: "Livraison 69 wilayas — Stop-Desk partout | Nord 24–48h • Sud 48–72h",
+    topNoticeAllWilayas: "Paiement à la livraison",
     topNoticeInspectFirst: "Vérification avant paiement",
     topNoticeZeroAdvance: "0 DA d'acompte",
     headerSlogan: "Équipement d'atelier & outillage original DZ",
@@ -66,11 +82,19 @@ export const STOREFRONT_DICTIONARY: Record<StorefrontLocale, StorefrontChromeStr
     footerInfoNavAria: "Informations et politiques",
     footerAboutUs: "À propos de nous",
     footerContactUs: "Contactez-nous",
-    footerTerms: "Conditions générales & confidentialité",
+    footerTerms: "Conditions générales",
+    footerPrivacy: "Politique de confidentialité",
+    footerCoverageHeading: "Couverture & garanties",
+    footerCoverageWilayas: "Livraison 69 wilayas — Stop-Desk partout",
+    footerCoverageTiming: "Nord 24–48h • Sud 48–72h",
+    footerCoverageInspect: "Vérification du colis avant paiement",
+    footerCoverageConfirm: "Confirmation téléphonique directe",
+    footerRights: "Tous droits réservés © 2026 ORVA Store",
+    footerQuickLinksAria: "Liens rapides",
   },
   en: {
-    topNoticeMain: "Fast 24-48h Delivery Across 69 Wilayas | Cash on Delivery",
-    topNoticeAllWilayas: "Nationwide delivery across Algeria.",
+    topNoticeMain: "69-Wilaya Delivery — Stop-Desk in all 69 | North 24–48h • South 48–72h",
+    topNoticeAllWilayas: "Cash on Delivery",
     topNoticeInspectFirst: "Inspect before paying",
     topNoticeZeroAdvance: "0 DZD upfront payment",
     headerSlogan: "Genuine Workshop & Maintenance Gear DZ",
@@ -88,7 +112,15 @@ export const STOREFRONT_DICTIONARY: Record<StorefrontLocale, StorefrontChromeStr
     footerInfoNavAria: "Store Info & Policies",
     footerAboutUs: "About Us",
     footerContactUs: "Contact Us",
-    footerTerms: "Terms & Privacy Policy",
+    footerTerms: "Terms & Conditions",
+    footerPrivacy: "Privacy Policy",
+    footerCoverageHeading: "Coverage & Guarantee",
+    footerCoverageWilayas: "69-Wilaya Delivery — Stop-Desk in all 69",
+    footerCoverageTiming: "North 24–48h • South 48–72h",
+    footerCoverageInspect: "Inspect before paying in person",
+    footerCoverageConfirm: "Direct phone confirmation for every order",
+    footerRights: "All rights reserved © 2026 ORVA Store",
+    footerQuickLinksAria: "Quick links",
   },
 };
 

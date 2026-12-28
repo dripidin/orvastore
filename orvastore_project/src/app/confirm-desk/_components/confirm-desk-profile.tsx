@@ -20,7 +20,7 @@ export function ConfirmDeskProfile({
   showSessionActions?: boolean;
 }) {
   return (
-    <Frame spacing="default">
+    <Frame spacing="default" dir="rtl">
       <FramePanel>
         <FrameHeader>
           <div className="flex min-w-0 items-center gap-3">
@@ -30,7 +30,7 @@ export function ConfirmDeskProfile({
             <div className="flex min-w-0 flex-col gap-0.5">
               <div className="flex flex-wrap items-center gap-2">
                 <FrameTitle className="truncate">{member.name}</FrameTitle>
-                <Badge variant="primary-light">ORVA Team member</Badge>
+                <Badge variant="primary-light">عضو فريق التأكيد</Badge>
               </div>
               <FrameDescription>
                 <span dir="ltr">@{member.username}</span>
@@ -47,7 +47,7 @@ export function ConfirmDeskProfile({
                 nativeButton={false}
                 render={<Link prefetch={false} href="/confirm-desk/account" />}
               >
-                Account
+                الحساب
               </Button>
               <Button
                 size="sm"
@@ -56,7 +56,7 @@ export function ConfirmDeskProfile({
                 render={<Link prefetch={false} href="/confirm-desk/logout" />}
               >
                 <LogOut data-icon="inline-start" />
-                Logout
+                تسجيل الخروج
               </Button>
             </div>
           </FrameFooter>

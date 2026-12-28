@@ -126,7 +126,7 @@ function renderChecklistBlock(block: LandingRichBlock, ctx: LiquidLiteContext, i
             {isTrust ? (
               <ShieldCheck className="size-3" aria-hidden="true" />
             ) : (
-              <Zap className={`size-3 ${paint(mono, "text-amber-600", "text-neutral-700")}`} aria-hidden="true" />
+              <Zap className={`size-3 ${paint(mono, "text-amber-700", "text-neutral-700")}`} aria-hidden="true" />
             )}
             {renderLiquidLite(block.badgeAr, ctx)}
           </span>
@@ -307,8 +307,8 @@ export function PromoBlocksSection({
                         <div
                           className={
                             block.type === "studio_showcase"
-                              ? "overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs"
-                              : "overflow-hidden rounded-2xl border border-slate-200 bg-slate-50"
+                              ? "aspect-4/3 w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs"
+                              : "aspect-4/3 w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-50"
                           }
                         >
                           <Image
@@ -316,12 +316,12 @@ export function PromoBlocksSection({
                             alt={renderLiquidLite(block.titleAr, liquidContext)}
                             width={640}
                             height={480}
-                            sizes="(max-width: 768px) 100vw, 480px"
+                            sizes="(max-width: 768px) 100vw, 640px"
                             unoptimized={shouldUseUnoptimizedImage(block.imageUrl)}
                             className={
                               block.type === "studio_showcase"
-                                ? "h-auto max-h-80 w-full object-contain"
-                                : "h-auto max-h-80 w-full object-cover"
+                                ? "h-full w-full object-contain"
+                                : "h-full w-full object-cover"
                             }
                           />
                         </div>
@@ -454,7 +454,7 @@ export function ProductFaqSection({
           </h2>
         </div>
 
-        <div className={align ? "divide-y divide-slate-100" : "divide-y divide-slate-100 text-right"}>
+        <div className={align ? "divide-y divide-slate-100" : "divide-y divide-slate-100 text-start"}>
           {customFaqs.map((faq, idx) => (
             <details key={faq.id || idx} className="group pt-4 pb-2" open={idx === 0} style={itemStyles?.[faq.id]}>
               <summary
@@ -482,7 +482,7 @@ export function ProductFaqSection({
                   />
                 </span>
               </summary>
-              <p className="mt-2.5 pr-1 text-xs text-slate-600 leading-relaxed sm:text-sm">{faq.answer}</p>
+              <p className="mt-2.5 ps-1 text-xs text-slate-600 leading-relaxed sm:text-sm">{faq.answer}</p>
             </details>
           ))}
         </div>

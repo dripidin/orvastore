@@ -50,7 +50,7 @@ interface ConfiguredCourierItem {
   id: string;
   name: string;
   nameAr: string;
-  family: string;
+  family?: string;
   baseUrl?: string;
   isActive: boolean;
   isDefault: boolean;
@@ -166,18 +166,22 @@ function OrderPushDialogForm({
   React.useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    const isMember = audience === "member";
+    const couriersUrl = isMember ? "/api/confirm-desk/orders" : "/api/couriers";
     setLoadingCouriers(true);
     setCouriersLoadError(null);
 
-    orvaFetch("/api/couriers")
+    orvaFetch(couriersUrl)
       .then((res) => res.json())
       .then((data: { success?: boolean; couriers?: ConfiguredCourierItem[]; error?: string }) => {
         if (cancelled) return;
         if (!data?.success || !Array.isArray(data.couriers)) {
           throw new Error(data?.error ?? "تعذر جلب شركات التوصيل المهيأة.");
         }
-        const ready = data.couriers.filter(
-          (c) => c.isActive && !c.isExternalExcelOnly && Boolean(c.hasApiToken || c.hasApiKey || c.hasApiSecret),
+        const ready = data.couriers.filter((c) =>
+          isMember
+            ? c.isActive && !c.isExternalExcelOnly
+            : c.isActive && !c.isExternalExcelOnly && Boolean(c.hasApiToken || c.hasApiKey || c.hasApiSecret),
         );
         setConfiguredCouriers(ready);
         if (ready.length > 0) {
@@ -199,7 +203,7 @@ function OrderPushDialogForm({
     return () => {
       cancelled = true;
     };
-  }, [open, template.defaultCourierId]);
+  }, [audience, open, template.defaultCourierId]);
 
   const selectedCourier = configuredCouriers.find((c) => c.id === selectedCourierId) || configuredCouriers[0] || null;
   const isTerminal = order.status === "cancelled" || order.status === "deleted";
@@ -492,19 +496,24 @@ function OrderPushDialogForm({
               <div className="flex items-start gap-2 text-amber-800 dark:text-amber-300">
                 <AlertCircle className="size-4 shrink-0 mt-0.5" />
                 <span>
-                  {couriersLoadError || "لا توجد شركة توصيل مهيأة بمفاتيح API حالياً. قم بضبطها من صفحة الإعدادات."}
+                  {couriersLoadError ||
+                    (audience === "member"
+                      ? "لا توجد شركة توصيل مهيأة ومتاحة حالياً. تواصل مع المشرف."
+                      : "لا توجد شركة توصيل مهيأة بمفاتيح API حالياً. قم بضبطها من صفحة الإعدادات.")}
                 </span>
               </div>
-              <Button
-                nativeButton={false}
-                render={<Link href="/dashboard/settings" />}
-                size="xs"
-                variant="outline"
-                className="shrink-0 gap-1"
-              >
-                <Settings className="size-3" />
-                <span>الإعدادات</span>
-              </Button>
+              {audience !== "member" ? (
+                <Button
+                  nativeButton={false}
+                  render={<Link href="/dashboard/settings" />}
+                  size="xs"
+                  variant="outline"
+                  className="shrink-0 gap-1"
+                >
+                  <Settings className="size-3" />
+                  <span>الإعدادات</span>
+                </Button>
+              ) : null}
             </div>
           ) : (
             <div
@@ -525,7 +534,9 @@ function OrderPushDialogForm({
                   >
                     <div className="min-w-0">
                       <div className="font-bold text-foreground truncate">{c.nameAr || c.name}</div>
-                      <div className="text-[10px] text-muted-foreground font-mono uppercase">{c.family}</div>
+                      {c.family ? (
+                        <div className="text-[10px] text-muted-foreground font-mono uppercase">{c.family}</div>
+                      ) : null}
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
                       {c.isDefault && (
@@ -654,7 +665,7 @@ function OrderPushDialogForm({
               type="button"
               size="sm"
               onClick={() => void handlePushOrder(true)}
-              className="text-xs bg-purple-600 hover:bg-purple-700 text-white"
+              className="text-xs bg-primary text-primary-foreground hover:bg-primary/90"
             >
               إرسال للمحطة (Vers Station)
             </Button>

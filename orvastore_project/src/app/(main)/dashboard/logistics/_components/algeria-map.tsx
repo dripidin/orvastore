@@ -124,6 +124,7 @@ export function AlgeriaMap({
   const [transform, setTransform] = React.useState({ x: 0, y: 0, k: 1 });
   const [isDragging, setIsDragging] = React.useState(false);
   const dragStartRef = React.useRef({ x: 0, y: 0 });
+  const dragOriginRef = React.useRef({ x: 0, y: 0 });
   const dragDistRef = React.useRef(0);
 
   // Selected Pin Popup
@@ -395,6 +396,7 @@ export function AlgeriaMap({
     if (e.button !== 0) return; // Only left click / single touch
     setIsDragging(true);
     dragStartRef.current = { x: e.clientX - transform.x, y: e.clientY - transform.y };
+    dragOriginRef.current = { x: e.clientX, y: e.clientY };
     dragDistRef.current = 0;
   };
 
@@ -402,8 +404,8 @@ export function AlgeriaMap({
     if (!isDragging) return;
     const nextX = e.clientX - dragStartRef.current.x;
     const nextY = e.clientY - dragStartRef.current.y;
-    const delta = Math.abs(nextX - transform.x) + Math.abs(nextY - transform.y);
-    dragDistRef.current += delta;
+    const dist = Math.hypot(e.clientX - dragOriginRef.current.x, e.clientY - dragOriginRef.current.y);
+    dragDistRef.current = Math.max(dragDistRef.current, dist);
     if (dragDistRef.current > 6) {
       const canvas = e.currentTarget as HTMLElement;
       if (!canvas.hasPointerCapture(e.pointerId)) canvas.setPointerCapture(e.pointerId);
@@ -413,6 +415,8 @@ export function AlgeriaMap({
 
   const handlePointerUp = (e: React.PointerEvent) => {
     setIsDragging(false);
+    const canvas = e.currentTarget as HTMLElement;
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
   };
 
   // 12. Manual Zoom Controls
@@ -508,7 +512,7 @@ export function AlgeriaMap({
 
   return (
     <Card className="border-border shadow-xs overflow-hidden" dir="ltr">
-      <CardHeader className="pb-3 border-b text-right" dir="rtl">
+      <CardHeader className="pb-3 border-b text-start" dir="rtl">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
           <div className="space-y-0.5">
             <div className="flex flex-wrap items-center gap-2">
@@ -519,7 +523,7 @@ export function AlgeriaMap({
               {switchedRoute && (
                 <Badge
                   variant="outline"
-                  className="border-purple-500/50 bg-purple-500/10 text-purple-700 text-[11px] font-semibold animate-pulse flex items-center gap-1"
+                  className="border-purple-500/50 bg-purple-500/10 text-purple-700 text-[11px] font-semibold animate-pulse motion-reduce:animate-none flex items-center gap-1"
                 >
                   <ArrowLeftRight className="size-3" />
                   <span>تتبع طلبية محوّلة</span>
@@ -527,9 +531,7 @@ export function AlgeriaMap({
               )}
             </div>
             <CardDescription className="text-xs">
-              {compactRouteView
-                ? "مسار الشحنة من مركز الانطلاق إلى وجهة العميل — يدعم التكبير والسحب."
-                : "خريطة تفاعلية متجاوبة تدعم التكبير والتصغير والتحريك، مع تتبع مسارات التحويل للطلبيات المحوّلة عبر 69 ولاية."}
+              {compactRouteView ? "مسار الشحنة مع التكبير والسحب" : "خريطة تفاعلية لـ 69 ولاية"}
             </CardDescription>
           </div>
 
@@ -537,14 +539,14 @@ export function AlgeriaMap({
           <div className="flex items-center gap-2 w-full md:w-auto justify-end">
             {!compactRouteView ? (
               <form onSubmit={handleSearchWilaya} className="relative w-full md:w-56">
-                <Search className="absolute right-2.5 top-2.5 size-3.5 text-muted-foreground" />
+                <Search className="absolute start-2.5 top-2.5 size-3.5 text-muted-foreground" />
                 <Input
                   type="text"
                   placeholder="ابحث بالاسم أو رقم الولاية..."
                   aria-label="ابحث عن الولاية"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pr-8 h-8 text-xs bg-background"
+                  className="ps-8 h-8 text-xs bg-background"
                 />
               </form>
             ) : null}
@@ -566,13 +568,13 @@ export function AlgeriaMap({
 
       <CardContent className="p-0 relative bg-muted/10">
         {/* Floating Interactive Zoom & Pan Controls Toolbar */}
-        <div className="absolute top-3 left-3 z-30 flex flex-col items-center bg-background/90 backdrop-blur-md border border-border/80 shadow-md rounded-lg p-1 space-y-1">
+        <div className="absolute top-3 start-3 z-30 flex flex-col items-center bg-background/90 backdrop-blur-md border border-border/80 shadow-md rounded-lg p-1 space-y-1">
           <Button
             type="button"
             size="icon"
             variant="ghost"
             onClick={handleZoomIn}
-            className="size-9 sm:size-7 hover:bg-muted text-foreground"
+            className="size-11 md:size-8 hover:bg-muted text-foreground"
             aria-label="تكبير الخريطة"
             title="تكبير"
           >
@@ -586,7 +588,7 @@ export function AlgeriaMap({
             size="icon"
             variant="ghost"
             onClick={handleZoomOut}
-            className="size-9 sm:size-7 hover:bg-muted text-foreground"
+            className="size-11 md:size-8 hover:bg-muted text-foreground"
             aria-label="تصغير الخريطة"
             title="تصغير"
           >
@@ -598,7 +600,7 @@ export function AlgeriaMap({
             size="icon"
             variant="ghost"
             onClick={handleResetView}
-            className="size-9 sm:size-7 hover:bg-muted text-muted-foreground hover:text-foreground"
+            className="size-11 md:size-8 hover:bg-muted text-muted-foreground hover:text-foreground"
             aria-label="إعادة ضبط العرض"
             title="إعادة ضبط العرض"
           >
@@ -608,7 +610,7 @@ export function AlgeriaMap({
 
         {/* Floating Route Banner for Switched Orders (3 Points Info) */}
         {switchedRoute && switchedScreenData && (
-          <div className="absolute top-3 right-3 z-20 rounded-xl border border-purple-500/40 bg-background/95 backdrop-blur-md p-3 shadow-lg max-w-sm text-xs space-y-2 animate-in fade-in slide-in-from-top-2">
+          <div className="absolute top-3 end-3 z-20 rounded-xl border border-purple-500/40 bg-background/95 backdrop-blur-md p-3 shadow-lg max-w-sm text-xs space-y-2 animate-in fade-in slide-in-from-top-2">
             <div className="flex items-center justify-between border-b pb-1.5">
               <span className="font-bold text-purple-700 dark:text-purple-400 flex items-center gap-1.5">
                 <ArrowLeftRight className="size-4" />
@@ -682,7 +684,7 @@ export function AlgeriaMap({
 
         {/* Floating Route Banner for Normal Orders (2 Points Info) */}
         {!switchedRoute && standardRoute && (
-          <div className="absolute top-3 right-3 z-20 rounded-xl border border-primary/40 bg-background/95 backdrop-blur-md p-3 shadow-md max-w-xs text-xs space-y-1.5 animate-in fade-in slide-in-from-top-2">
+          <div className="absolute top-3 end-3 z-20 rounded-xl border border-primary/40 bg-background/95 backdrop-blur-md p-3 shadow-md max-w-xs text-xs space-y-1.5 animate-in fade-in slide-in-from-top-2">
             <div className="flex items-center justify-between border-b pb-1">
               <span className="font-bold text-primary flex items-center gap-1">
                 <Truck className="size-3.5" />
@@ -720,7 +722,7 @@ export function AlgeriaMap({
         {/* Hover Tooltip Overlay for Demand Mode */}
         {hoveredInfo && demandMetrics && (
           <div
-            className="absolute top-3 right-3 z-20 rounded-xl border bg-background/95 backdrop-blur-md p-3 shadow-md max-w-xs text-xs space-y-1.5 animate-in fade-in"
+            className="absolute top-3 end-3 z-20 rounded-xl border bg-background/95 backdrop-blur-md p-3 shadow-md max-w-xs text-xs space-y-1.5 animate-in fade-in"
             dir="ltr"
           >
             <div className="flex items-center justify-between border-b pb-1">
@@ -767,7 +769,7 @@ export function AlgeriaMap({
 
         {/* Hover Tooltip Overlay (when no order route is active and not in demand mode) */}
         {hoveredInfo && !switchedRoute && !standardRoute && !demandMetrics && (
-          <div className="absolute top-3 right-3 z-20 rounded-xl border bg-background/95 backdrop-blur-md p-3 shadow-md max-w-xs text-xs space-y-1 animate-in fade-in">
+          <div className="absolute top-3 end-3 z-20 rounded-xl border bg-background/95 backdrop-blur-md p-3 shadow-md max-w-xs text-xs space-y-1 animate-in fade-in">
             <div className="flex items-center justify-between border-b pb-1">
               <span className="font-bold text-foreground">
                 {String(hoveredInfo.code).padStart(2, "0")} — {hoveredInfo.name_ar}
@@ -885,34 +887,34 @@ export function AlgeriaMap({
             <defs>
               {/* Radial glow for Previous Destination */}
               <radialGradient id="prevDestGlow" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#ea580c" stopOpacity="0.8" />
-                <stop offset="60%" stopColor="#ea580c" stopOpacity="0.25" />
-                <stop offset="100%" stopColor="#ea580c" stopOpacity="0" />
+                <stop offset="0%" stopColor="var(--destructive)" stopOpacity="0.8" />
+                <stop offset="60%" stopColor="var(--destructive)" stopOpacity="0.25" />
+                <stop offset="100%" stopColor="var(--destructive)" stopOpacity="0" />
               </radialGradient>
 
               {/* Radial glow for New Destination */}
               <radialGradient id="newDestGlow" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#10b981" stopOpacity="0.85" />
-                <stop offset="60%" stopColor="#10b981" stopOpacity="0.3" />
-                <stop offset="100%" stopColor="#10b981" stopOpacity="0" />
+                <stop offset="0%" stopColor="var(--success)" stopOpacity="0.85" />
+                <stop offset="60%" stopColor="var(--success)" stopOpacity="0.3" />
+                <stop offset="100%" stopColor="var(--success)" stopOpacity="0" />
               </radialGradient>
 
               {/* Gradient for shipping route arc (Biskra -> New) */}
               <linearGradient id="routeGradientNew" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#f59e0b" />
-                <stop offset="100%" stopColor="#10b981" />
+                <stop offset="0%" stopColor="var(--warning)" />
+                <stop offset="100%" stopColor="var(--success)" />
               </linearGradient>
 
               {/* Gradient for shipping route arc (Biskra -> Prev) */}
               <linearGradient id="routeGradientPrev" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#f59e0b" />
-                <stop offset="100%" stopColor="#ea580c" />
+                <stop offset="0%" stopColor="var(--warning)" />
+                <stop offset="100%" stopColor="var(--destructive)" />
               </linearGradient>
 
               {/* Gradient for transfer arc (Prev -> New) */}
               <linearGradient id="routeGradientTransfer" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#ea580c" />
-                <stop offset="100%" stopColor="#9333ea" />
+                <stop offset="0%" stopColor="var(--destructive)" />
+                <stop offset="100%" stopColor="var(--primary)" />
               </linearGradient>
             </defs>
 
@@ -922,8 +924,8 @@ export function AlgeriaMap({
               width={dimensions.width}
               height={dimensions.height}
               rx={12}
-              fill="#f8fafc"
-              className="dark:fill-slate-900/90 transition-colors"
+              fill="color-mix(in oklch, var(--card) 92%, var(--muted))"
+              className="transition-colors"
               role="button"
               tabIndex={0}
               aria-label="Clear selected Wilaya filter"
@@ -952,13 +954,10 @@ export function AlgeriaMap({
                   const isHovered = hoveredWilaya === code;
                   const isBiskraHub = code === BISKRA_ORIGIN_HUB.code;
 
-                  // Explicit, guaranteed colors for both light and dark mode
-                  let defaultFill = "#f1f5f9";
-                  let defaultStroke = "#cbd5e1";
+                  // Semantic theme-aware fills & strokes (adapt to dark mode and theme presets)
+                  let defaultFill = "var(--muted)";
+                  let defaultStroke = "var(--border)";
                   let strokeWidth = 0.8;
-                  let fillClass =
-                    "fill-slate-100 hover:fill-sky-100/70 dark:fill-slate-800/80 dark:hover:fill-slate-700/80";
-                  let strokeClass = "stroke-slate-300 dark:stroke-slate-700";
 
                   if (demandMetrics) {
                     const dItem = demandMetrics.get(code);
@@ -967,93 +966,65 @@ export function AlgeriaMap({
                     const ratio = hasDemand ? Math.max(0, Math.min(1, (dItem?.metricValue ?? 0) / maxVal)) : 0;
 
                     if (isBiskraHub) {
-                      defaultFill = isSelected ? "#fcd34d" : "#fef3c7";
-                      defaultStroke = "#d97706";
+                      defaultFill = isSelected
+                        ? "color-mix(in oklch, var(--warning) 48%, var(--card))"
+                        : "color-mix(in oklch, var(--warning) 24%, var(--card))";
+                      defaultStroke = "var(--warning-foreground)";
                       strokeWidth = isSelected ? 2.4 : 1.8;
-                      fillClass = isSelected
-                        ? "fill-amber-300 dark:fill-amber-900"
-                        : "fill-amber-100 dark:fill-amber-950/70";
-                      strokeClass = "stroke-amber-600 dark:stroke-amber-500";
                     } else if (isSelected) {
-                      defaultFill = "#fed7aa";
-                      defaultStroke = "#ea580c";
+                      defaultFill = "color-mix(in oklch, var(--primary) 30%, var(--card))";
+                      defaultStroke = "var(--primary)";
                       strokeWidth = 2.4;
-                      fillClass = "fill-orange-200 dark:fill-orange-950";
-                      strokeClass = "stroke-orange-600 dark:stroke-orange-500";
                     } else if (isHovered) {
-                      defaultFill = "#e0f2fe";
-                      defaultStroke = "#0284c7";
+                      defaultFill = "color-mix(in oklch, var(--info) 24%, var(--accent))";
+                      defaultStroke = "var(--info)";
                       strokeWidth = 2.0;
-                      fillClass = "fill-sky-100 dark:fill-sky-950";
-                      strokeClass = "stroke-sky-500 dark:stroke-sky-400";
                     } else if (hasDemand) {
                       if (ratio >= 0.65) {
-                        defaultFill = "#1d4ed8";
-                        defaultStroke = "#1e40af";
+                        defaultFill = "var(--info)";
+                        defaultStroke = "color-mix(in oklch, var(--info) 75%, var(--foreground))";
                         strokeWidth = 1.4;
-                        fillClass = "fill-blue-700 dark:fill-blue-600";
-                        strokeClass = "stroke-blue-800 dark:stroke-blue-400";
                       } else if (ratio >= 0.35) {
-                        defaultFill = "#3b82f6";
-                        defaultStroke = "#2563eb";
+                        defaultFill = "color-mix(in oklch, var(--info) 72%, var(--card))";
+                        defaultStroke = "var(--info)";
                         strokeWidth = 1.2;
-                        fillClass = "fill-blue-500 dark:fill-blue-500";
-                        strokeClass = "stroke-blue-600 dark:stroke-blue-400";
                       } else if (ratio >= 0.15) {
-                        defaultFill = "#60a5fa";
-                        defaultStroke = "#3b82f6";
+                        defaultFill = "color-mix(in oklch, var(--info) 46%, var(--card))";
+                        defaultStroke = "color-mix(in oklch, var(--info) 65%, var(--border))";
                         strokeWidth = 1.1;
-                        fillClass = "fill-blue-400 dark:fill-blue-400";
-                        strokeClass = "stroke-blue-500 dark:stroke-blue-500";
                       } else {
-                        defaultFill = "#bfdbfe";
-                        defaultStroke = "#93c5fd";
+                        defaultFill = "color-mix(in oklch, var(--info) 24%, var(--muted))";
+                        defaultStroke = "color-mix(in oklch, var(--info) 42%, var(--border))";
                         strokeWidth = 1.0;
-                        fillClass = "fill-blue-200 dark:fill-blue-900/60";
-                        strokeClass = "stroke-blue-400 dark:stroke-blue-600";
                       }
                     } else {
-                      // Neutral for no demand
-                      defaultFill = "#f1f5f9";
-                      defaultStroke = "#cbd5e1";
+                      defaultFill = "var(--muted)";
+                      defaultStroke = "var(--border)";
                       strokeWidth = 0.8;
-                      fillClass =
-                        "fill-slate-100 hover:fill-slate-200 dark:fill-slate-800/80 dark:hover:fill-slate-700/80";
-                      strokeClass = "stroke-slate-300 dark:stroke-slate-700";
                     }
                   } else if (isBiskraHub) {
-                    defaultFill = isSelected ? "#fcd34d" : "#fef3c7";
-                    defaultStroke = "#d97706";
+                    defaultFill = isSelected
+                      ? "color-mix(in oklch, var(--warning) 48%, var(--card))"
+                      : "color-mix(in oklch, var(--warning) 24%, var(--card))";
+                    defaultStroke = "var(--warning-foreground)";
                     strokeWidth = isSelected ? 2.4 : 1.8;
-                    fillClass = isSelected
-                      ? "fill-amber-300/80 dark:fill-amber-900/80"
-                      : "fill-amber-200/60 dark:fill-amber-950/70";
-                    strokeClass = "stroke-amber-600 dark:stroke-amber-500";
                   } else if (isSelected) {
-                    defaultFill = "#fed7aa";
-                    defaultStroke = "#ea580c";
+                    defaultFill = "color-mix(in oklch, var(--primary) 30%, var(--card))";
+                    defaultStroke = "var(--primary)";
                     strokeWidth = 2.4;
-                    fillClass = "fill-orange-200/90 dark:fill-orange-950/90";
-                    strokeClass = "stroke-orange-600 dark:stroke-orange-500";
                   } else if (isHovered) {
-                    defaultFill = "#e0f2fe";
-                    defaultStroke = "#0284c7";
+                    defaultFill = "color-mix(in oklch, var(--info) 24%, var(--accent))";
+                    defaultStroke = "var(--info)";
                     strokeWidth = 1.8;
-                    fillClass = "fill-sky-100 dark:fill-sky-950/80";
-                    strokeClass = "stroke-sky-500 dark:stroke-sky-400";
                   } else if (hasOrders) {
                     if (orderCount > 5) {
-                      defaultFill = "#bfdbfe";
-                      defaultStroke = "#2563eb";
+                      defaultFill = "color-mix(in oklch, var(--info) 38%, var(--card))";
+                      defaultStroke = "var(--info)";
                       strokeWidth = 1.4;
-                      fillClass = "fill-blue-200/85 dark:fill-blue-900/60";
-                      strokeClass = "stroke-blue-500 dark:stroke-blue-500";
                     } else {
-                      defaultFill = "#dbeafe";
-                      defaultStroke = "#60a5fa";
+                      defaultFill = "color-mix(in oklch, var(--info) 20%, var(--card))";
+                      defaultStroke = "color-mix(in oklch, var(--info) 55%, var(--border))";
                       strokeWidth = 1.1;
-                      fillClass = "fill-blue-100/75 dark:fill-blue-950/50";
-                      strokeClass = "stroke-blue-400 dark:stroke-blue-600";
                     }
                   }
 
@@ -1066,7 +1037,7 @@ export function AlgeriaMap({
                         stroke={defaultStroke}
                         strokeWidth={strokeWidth}
                         strokeLinejoin="round"
-                        className={`cursor-pointer transition-colors duration-150 ${fillClass} ${strokeClass}`}
+                        className="cursor-pointer transition-[fill,stroke] duration-150"
                         role="button"
                         tabIndex={0}
                         aria-label={`Select Wilaya ${code}`}
@@ -1148,7 +1119,7 @@ export function AlgeriaMap({
                       <path
                         d={switchedScreenData.arcPrevToNew}
                         fill="none"
-                        stroke="rgba(147, 51, 234, 0.2)"
+                        stroke="color-mix(in oklch, var(--primary) 24%, transparent)"
                         strokeWidth="5"
                         strokeLinecap="round"
                       />
@@ -1159,7 +1130,7 @@ export function AlgeriaMap({
                         strokeWidth="2.6"
                         strokeDasharray="6 5"
                         strokeLinecap="round"
-                        className="animate-pulse"
+                        className="animate-pulse motion-reduce:animate-none"
                       />
                     </g>
                   )}
@@ -1183,7 +1154,7 @@ export function AlgeriaMap({
                     strokeWidth="2.6"
                     strokeDasharray="6 4"
                     strokeLinecap="round"
-                    className="animate-pulse"
+                    className="animate-pulse motion-reduce:animate-none"
                   />
                 </g>
               )}
@@ -1205,17 +1176,17 @@ export function AlgeriaMap({
                     <g key={`badge-${code}`} transform={`translate(${cx}, ${cy}) scale(${1 / transform.k})`}>
                       <circle
                         r={isSelected ? 10 : 8}
-                        fill={isSelected ? "#2563eb" : "#ffffff"}
-                        stroke="#2563eb"
+                        fill={isSelected ? "var(--primary)" : "var(--card)"}
+                        stroke="var(--primary)"
                         strokeWidth={1.5}
-                        className="shadow-sm dark:fill-slate-900"
+                        className="shadow-sm"
                       />
                       <text
                         textAnchor="middle"
                         dy="3.5"
                         fontSize="9"
                         fontWeight="bold"
-                        fill={isSelected ? "#ffffff" : "#2563eb"}
+                        fill={isSelected ? "var(--primary-foreground)" : "var(--primary)"}
                         className="font-mono select-none"
                       >
                         {stats.total}
@@ -1256,16 +1227,18 @@ export function AlgeriaMap({
                       });
                     }}
                   >
-                    <circle r="18" fill="url(#prevDestGlow)" className="animate-ping" opacity="0.4" />
-                    <circle r="7" fill="#ea580c" stroke="#ffffff" strokeWidth="2" />
+                    <circle r="18" fill="url(#prevDestGlow)" className="animate-ping motion-reduce:animate-none" opacity="0.4" />
+                    <circle r="7" fill="var(--destructive)" stroke="var(--card)" strokeWidth="2" />
                     <rect
                       x="-48"
                       y="-25"
                       width="96"
                       height="16"
                       rx="8"
-                      fill="#431407"
-                      opacity="0.92"
+                      fill="var(--popover)"
+                      stroke="var(--border)"
+                      strokeWidth="0.75"
+                      opacity="0.96"
                       className="pointer-events-none"
                     />
                     <text
@@ -1274,7 +1247,7 @@ export function AlgeriaMap({
                       textAnchor="middle"
                       fontSize="8.5"
                       fontWeight="bold"
-                      fill="#fed7aa"
+                      fill="var(--popover-foreground)"
                       className="pointer-events-none select-none"
                     >
                       الوجهة السابقة (
@@ -1317,16 +1290,18 @@ export function AlgeriaMap({
                       });
                     }}
                   >
-                    <circle r="20" fill="url(#newDestGlow)" className="animate-pulse" />
-                    <circle r="8" fill="#10b981" stroke="#ffffff" strokeWidth="2.2" />
+                    <circle r="20" fill="url(#newDestGlow)" className="animate-pulse motion-reduce:animate-none" />
+                    <circle r="8" fill="var(--success)" stroke="var(--card)" strokeWidth="2.2" />
                     <rect
                       x="-50"
                       y="-26"
                       width="100"
                       height="17"
                       rx="8.5"
-                      fill="#064e3b"
-                      opacity="0.92"
+                      fill="var(--popover)"
+                      stroke="var(--border)"
+                      strokeWidth="0.75"
+                      opacity="0.96"
                       className="pointer-events-none"
                     />
                     <text
@@ -1335,7 +1310,7 @@ export function AlgeriaMap({
                       textAnchor="middle"
                       fontSize="9"
                       fontWeight="bold"
-                      fill="#a7f3d0"
+                      fill="var(--popover-foreground)"
                       className="pointer-events-none select-none"
                     >
                       الوجهة الجديدة (
@@ -1375,16 +1350,18 @@ export function AlgeriaMap({
                       });
                     }}
                   >
-                    <circle r="16" fill="#3b82f6" opacity="0.25" className="animate-ping" />
-                    <circle r="7.5" fill="#3b82f6" stroke="#ffffff" strokeWidth="2" />
+                    <circle r="16" fill="var(--info)" opacity="0.25" className="animate-ping motion-reduce:animate-none" />
+                    <circle r="7.5" fill="var(--info)" stroke="var(--card)" strokeWidth="2" />
                     <rect
                       x="-40"
                       y="-25"
                       width="80"
                       height="16"
                       rx="8"
-                      fill="#1e3a5f"
-                      opacity="0.9"
+                      fill="var(--popover)"
+                      stroke="var(--border)"
+                      strokeWidth="0.75"
+                      opacity="0.96"
                       className="pointer-events-none"
                     />
                     <text
@@ -1393,7 +1370,7 @@ export function AlgeriaMap({
                       textAnchor="middle"
                       fontSize="8.5"
                       fontWeight="bold"
-                      fill="#93c5fd"
+                      fill="var(--popover-foreground)"
                       className="pointer-events-none select-none"
                     >
                       {standardRoute.targetPointInfo.name_ar}

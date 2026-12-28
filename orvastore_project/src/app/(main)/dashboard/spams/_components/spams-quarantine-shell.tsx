@@ -45,7 +45,7 @@ function formatSpamDate(dateStr: string): string {
 function RiskScoreBadge({ score, level }: { score: number; level: string }) {
   if (score >= 80 || level === "CRITICAL") {
     return (
-      <Badge className="gap-1 bg-rose-600 font-mono text-white text-xs">
+      <Badge className="gap-1 bg-rose-700 font-mono text-white text-xs">
         <ShieldOff className="size-3" />
         <span>{score}/100 (حرج)</span>
       </Badge>
@@ -53,14 +53,14 @@ function RiskScoreBadge({ score, level }: { score: number; level: string }) {
   }
   if (score >= 60 || level === "HIGH") {
     return (
-      <Badge className="gap-1 bg-orange-600 font-mono text-white text-xs">
+      <Badge className="gap-1 bg-orange-700 font-mono text-white text-xs">
         <ShieldAlert className="size-3" />
         <span>{score}/100 (عالي)</span>
       </Badge>
     );
   }
   return (
-    <Badge className="gap-1 bg-amber-500 font-mono text-white text-xs">
+    <Badge className="gap-1 bg-amber-700 font-mono text-white text-xs">
       <AlertTriangle className="size-3" />
       <span>{score}/100 (متوسط)</span>
     </Badge>
@@ -327,7 +327,7 @@ export function SpamsQuarantineShell() {
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <ShieldAlert className="size-6 text-rose-600" />
-            <h1 className="font-bold text-xl sm:text-2xl">عزل الطلبيات الوهمية والمشبوهة (Spams)</h1>
+            <h1 className="font-bold text-xl sm:text-2xl">الطلبات المزعجة</h1>
           </div>
           <p className="text-muted-foreground text-xs sm:text-sm">
             الطلبيات المتوسطة والعالية الخطورة تُعزل هنا تلقائياً لحماية جدول إدارة الطلبيات ومنع تسميم خوارزميات Meta
@@ -459,14 +459,14 @@ export function SpamsQuarantineShell() {
 
         <CardContent className="p-0">
           <div className="overflow-x-auto">
-            <Table className="w-full table-auto text-right">
+            <Table className="w-full table-auto text-start">
               <TableHeader className="bg-muted/40 text-xs">
                 <TableRow>
-                  <TableHead className="text-right font-bold">الطلبية والمنتج</TableHead>
-                  <TableHead className="text-right font-bold">الزبون والولاية</TableHead>
-                  <TableHead className="text-right font-bold">درجة الخطورة والمؤشرات السلوكية</TableHead>
-                  <TableHead className="text-right font-bold">حكم الوكيل الذكي (مباشر)</TableHead>
-                  <TableHead className="text-left font-bold">الإجراءات</TableHead>
+                  <TableHead className="text-start font-bold">الطلبية والمنتج</TableHead>
+                  <TableHead className="text-start font-bold">الزبون والولاية</TableHead>
+                  <TableHead className="text-start font-bold">درجة الخطورة والمؤشرات السلوكية</TableHead>
+                  <TableHead className="text-start font-bold">حكم الوكيل الذكي (مباشر)</TableHead>
+                  <TableHead className="text-end font-bold">الإجراءات</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody className="text-xs">
@@ -622,7 +622,7 @@ export function SpamsQuarantineShell() {
                           )}
                         </TableCell>
 
-                        <TableCell className="w-[180px] min-w-[175px] whitespace-normal px-3 py-3 text-left align-top">
+                        <TableCell className="w-[180px] min-w-[175px] whitespace-normal px-3 py-3 text-end align-top">
                           <div className="flex flex-col items-stretch gap-1.5">
                             <Button
                               type="button"

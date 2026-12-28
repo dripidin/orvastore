@@ -5,8 +5,8 @@ import { TeamLoginForm } from "@/app/confirm-desk/_components/team-login-form";
 import { orvaTeamMetadata } from "@/app/confirm-desk/_data/seo";
 
 export const metadata = orvaTeamMetadata({
-  title: "Sign in",
-  description: "Sign in to ORVA Team to confirm orders, track deliveries, and open your member workspace.",
+  title: "تسجيل الدخول",
+  description: "تسجيل دخول فريق تأكيد ORVA لإدارة المكالمات ومتابعة الطلبيات والتوصيل.",
   path: "/confirm-desk/login",
 });
 

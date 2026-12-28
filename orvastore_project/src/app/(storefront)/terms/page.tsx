@@ -117,25 +117,12 @@ const ARABIC_TERMS: LegalLanguageContent = {
         <ul>
           <li>
             يغطي التوصيل جميع <strong>الولايات الجزائرية الـ 69</strong> بالتعاون مع شركة التوصيل المعتمدة، سواء عبر
-            التوصيل للمنزل (
-            <span dir="ltr" className="font-mono text-xs">
-              DOMICILE
-            </span>
-            ) أو الاستلام من مكتب التوصيل (
-            <span dir="ltr" className="font-mono text-xs">
-              STOP_DESK
-            </span>
-            ) في الولايات والمراكز المدعومة.
+            التوصيل إلى باب المنزل أو الاستلام من <strong>مكتب الاستلام (Stop-Desk)</strong> المتوفر في جميع الولايات
+            الـ 69.
           </li>
           <li>
-            <strong>تنبيه خاص بولايات الجنوب (الولايات 49 إلى 58 — المنطقة 5):</strong> نظراً لعدم توفر خدمة الاستلام من
-            المكتب في هذه الولايات ضمن شبكة الشحن الحالية، تُحوَّل طلبات هذه الولايات تلقائياً إلى{" "}
-            <strong>التوصيل للمنزل (DOMICILE)</strong> وفق التعريفة المعتمدة للمنطقة.
-          </li>
-          <li>
-            <strong>آجال التوصيل التقديرية:</strong> من <strong>24 إلى 48 ساعة</strong> لولايات الشمال والهضاب العليا،
-            ومن <strong>48 إلى 72 ساعة</strong> لولايات الجنوب. هذه الآجال تقديرية وتخضع لظروف النقل والولاية وجدولة
-            الموزع.
+            <strong>آجال التوصيل التقديرية:</strong> شمال وهضاب <strong>24–48 ساعة</strong> • جنوب{" "}
+            <strong>48–72 ساعة</strong>. هذه الآجال تقديرية وتخضع لظروف النقل والولاية وجدولة الموزع.
           </li>
         </ul>
       ),
@@ -350,18 +337,11 @@ const FRENCH_TERMS: LegalLanguageContent = {
         <ul>
           <li>
             La livraison couvre les <strong>69 wilayas d&apos;Algérie</strong> via notre transporteur partenaire, à
-            domicile (<span className="font-mono text-xs">DOMICILE</span>) ou en bureau Stop Desk (
-            <span className="font-mono text-xs">STOP_DESK</span>) dans les wilayas éligibles.
+            domicile ou en point de retrait <strong>Stop-Desk</strong> disponible dans les 69 wilayas.
           </li>
           <li>
-            <strong>Règle applicable aux wilayas du Sud (Wilayas 49 à 58 — Zone 5) :</strong> le retrait Stop Desk
-            n'étant pas disponible pour ces wilayas, les demandes concernées sont automatiquement orientées vers la{" "}
-            <strong>livraison à domicile (DOMICILE)</strong> avec le tarif de Zone 5 correspondant.
-          </li>
-          <li>
-            <strong>Délais estimés :</strong> <strong>24 à 48 heures</strong> pour les wilayas du Nord et des Hauts
-            Plateaux, et <strong>48 à 72 heures</strong> pour les wilayas du Sud (délais indicatifs soumis aux
-            contraintes logistiques du transporteur).
+            <strong>Délais estimés :</strong> Nord <strong>24–48h</strong> • Sud <strong>48–72h</strong> (délais
+            indicatifs soumis aux contraintes logistiques du transporteur).
           </li>
         </ul>
       ),

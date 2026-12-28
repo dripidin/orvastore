@@ -1,4 +1,10 @@
+import type { Metadata } from "next";
+
 import { AnalyticsOverview } from "./_components/analytics-overview";
+
+export const metadata: Metadata = {
+  title: "التحليلات والأداء | ORVA Store",
+};
 
 export default function Page() {
   return (

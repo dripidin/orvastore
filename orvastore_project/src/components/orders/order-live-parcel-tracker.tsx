@@ -384,7 +384,7 @@ export function OrderLiveParcelTracker({
           <button
             type="button"
             onClick={handleCopyTracking}
-            className="inline-flex min-h-9 sm:min-h-7 items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1 font-mono text-foreground text-xs shadow-2xs transition-[background-color,border-color,scale] duration-150 ease-out hover:bg-muted enabled:active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-ring"
+            className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1 font-mono text-foreground text-xs shadow-2xs transition-[background-color,border-color,scale] duration-150 ease-out hover:bg-muted enabled:active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-ring"
             dir="ltr"
             title="نسخ رقم التتبع"
             aria-label={`نسخ رقم التتبع ${trackingCode}`}
@@ -404,7 +404,7 @@ export function OrderLiveParcelTracker({
               onClick={() => void onRefreshTracking()}
               title="تحديث حالة التتبع من شركة التوصيل"
               aria-label="تحديث حالة التتبع من شركة التوصيل"
-              className="size-9 sm:size-7 rounded-lg transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
+              className="size-11 sm:size-9 rounded-lg transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
             >
               <RefreshCw className={`size-4 sm:size-3.5 ${syncing ? "animate-spin text-primary" : ""}`} />
             </Button>

@@ -3,8 +3,9 @@
 import * as React from "react";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 
-import { AlertCircle, Forklift, RefreshCw } from "lucide-react";
+import { AlertCircle, Forklift, RefreshCw, Users } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -137,15 +138,25 @@ function LogisticsWorkspace() {
           <div className="flex items-center gap-2.5">
             <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground flex items-center gap-2.5">
               <Forklift className="size-6 text-primary" />
-              <span>اللوجستيك</span>
+              <span>الشحن والولايات</span>
             </h1>
           </div>
-          <p className="text-muted-foreground text-xs sm:text-sm">
-            نظام لوجستي متكامل لإدارة وجهات الشحن، وحساب المسافات الجغرافية، وتتبع بوليصات التوصيل عبر 69 ولاية.
-          </p>
+          <p className="text-muted-foreground text-xs sm:text-sm">وجهات الشحن عبر 69 ولاية.</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {audience === "admin" ? (
+            <Button
+              size="sm"
+              variant="outline"
+              nativeButton={false}
+              render={<Link href="/dashboard/customers-delivery" />}
+              className="h-8 gap-1.5 text-xs font-semibold"
+            >
+              <Users className="size-3.5" />
+              <span>تتبع توصيل الزبائن</span>
+            </Button>
+          ) : null}
           <Button
             size="sm"
             variant="outline"

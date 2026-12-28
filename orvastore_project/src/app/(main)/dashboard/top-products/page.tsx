@@ -1,4 +1,10 @@
+import type { Metadata } from "next";
+
 import { TopProducts } from "../ecommerce/_components/top-products";
+
+export const metadata: Metadata = {
+  title: "أفضل المنتجات مبيعاً | ORVA Store",
+};
 
 export default function Page() {
   return (

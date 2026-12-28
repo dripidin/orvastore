@@ -46,15 +46,21 @@ export function StorefrontScrollChrome({ children }: { children: ReactNode }) {
     <>
       <div
         ref={barRef}
-        className={cn("fixed inset-x-0 top-0 z-40", hidden ? "pointer-events-none" : "pointer-events-auto")}
+        className={cn(
+          "fixed inset-x-0 top-0 z-40 transition-transform duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+          hidden ? "pointer-events-none" : "pointer-events-auto",
+        )}
         style={{
           transform: hidden ? "translateY(-100%)" : "translateY(0)",
-          transition: hidden ? "transform 0.3s ease-out" : "none",
         }}
       >
         {children}
       </div>
-      <div aria-hidden="true" className={height ? undefined : "h-28 sm:h-32"} style={height ? { height } : undefined} />
+      <div
+        aria-hidden="true"
+        className={height ? undefined : "h-[92px] sm:h-[116px]"}
+        style={height ? { height } : undefined}
+      />
     </>
   );
 }

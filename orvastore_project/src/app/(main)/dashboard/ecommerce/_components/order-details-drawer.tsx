@@ -46,6 +46,7 @@ import {
 import { formatDzd, orvaFetch } from "@/lib/orva-api";
 import type { Product } from "@/lib/repository/product-types";
 import { serializeUnsaved, unsavedAttr } from "@/lib/ui/unsaved";
+import { workspaceOrdersActionUrl } from "@/lib/workspace/workspace-api";
 import { useWorkspaceAudience } from "@/lib/workspace/workspace-audience";
 
 import { type OrderRow, resolveOperationalOrderBucket } from "./recent-orders-table/schema";
@@ -106,41 +107,41 @@ function resolveStatusLabel(order: OrderRow): { label: string; className: string
   const bucket = resolveOperationalOrderBucket(order);
 
   if (bucket === "Cancelled") {
-    return { label: "ملغاة (Cancelled)", className: "border-red-600/30 bg-red-500/10 text-red-700 dark:text-red-300" };
+    return { label: "ملغاة", className: "border-red-600/30 bg-red-500/10 text-red-700 dark:text-red-300" };
   }
   if (bucket === "Delivered") {
     return {
-      label: "مسلّمة (Delivered)",
-      className: "border-green-600/30 bg-green-500/10 text-green-700 dark:text-green-300",
+      label: "مسلّمة",
+      className: "border-emerald-600/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300",
     };
   }
   if (bucket === "Returned") {
     return {
-      label: "مرتجعة (Returned)",
-      className: "border-orange-600/30 bg-orange-500/10 text-orange-700 dark:text-orange-300",
+      label: "مرتجعة",
+      className: "border-orange-600/30 bg-orange-500/10 text-orange-800 dark:text-orange-300",
     };
   }
   if (bucket === "Shipped") {
     return {
-      label: "مشحونة (Shipped)",
+      label: "مشحونة",
       className: "border-purple-600/30 bg-purple-500/10 text-purple-700 dark:text-purple-300",
     };
   }
   if (bucket === "Pushed to Redex") {
     return {
-      label: "Pushed to Redex (جاهز للإرسال)",
-      className: "border-cyan-600/30 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300",
+      label: "في التوصيل",
+      className: "border-cyan-600/30 bg-cyan-500/10 text-cyan-800 dark:text-cyan-300",
     };
   }
   if (bucket === "Confirmed") {
     return {
-      label: "مؤكدة (Confirmed)",
+      label: "مؤكدة",
       className: "border-blue-600/30 bg-blue-500/10 text-blue-700 dark:text-blue-300",
     };
   }
   return {
-    label: "قيد الانتظار (Pending)",
-    className: "border-amber-600/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+    label: "قيد الانتظار",
+    className: "border-amber-600/30 bg-amber-500/10 text-amber-800 dark:text-amber-300",
   };
 }
 
@@ -301,7 +302,7 @@ export function OrderDetailsDrawer({
     }
     setSavingDiscount(true);
     try {
-      const response = await orvaFetch("/api/delivery?action=apply_discount", {
+      const response = await orvaFetch(workspaceOrdersActionUrl(audience, "apply_discount"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ orderId: order.id, discountDzd: parsedDraftDiscount }),
@@ -310,7 +311,12 @@ export function OrderDetailsDrawer({
       if (!response.ok || !result?.success) throw new Error(result?.error || "تعذر حفظ الخصم.");
       const savedDiscount = Number(result.discountDzd) || 0;
       setDiscountInput(savedDiscount ? String(savedDiscount) : "");
-      onDiscountUpdated?.(order.id, savedDiscount, Number(result.finalTotalDzd), Number(result.originalTotalDzd));
+      onDiscountUpdated?.(
+        order.id,
+        savedDiscount,
+        Number(result.finalTotalDzd),
+        Number(result.originalTotalDzd ?? originalTotalDzd),
+      );
       toast.add({
         title: savedDiscount ? "تم حفظ الخصم" : "تم إلغاء الخصم",
         description: `المبلغ الجديد عند الاستلام: ${formatDzd(Number(result.finalTotalDzd))}`,
@@ -345,7 +351,7 @@ export function OrderDetailsDrawer({
     }
     setSavingCustomerName(true);
     try {
-      const response = await orvaFetch("/api/delivery?action=update_customer_name", {
+      const response = await orvaFetch(workspaceOrdersActionUrl(audience, "update_customer_name"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ orderId: order.id, customerName: clean }),
@@ -485,7 +491,7 @@ export function OrderDetailsDrawer({
     if (draftItems.length === 0) return;
     setSavingItems(true);
     try {
-      const response = await orvaFetch("/api/delivery?action=update_order_items", {
+      const response = await orvaFetch(workspaceOrdersActionUrl(audience, "update_order_items"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ orderId: order.id, items: draftItems }),
@@ -894,7 +900,9 @@ export function OrderDetailsDrawer({
                   الإجمالي بعد الخصم: <strong className="text-foreground">{formatDzd(previewTotalDzd)}</strong>
                   {sentToCourier
                     ? " · لا يمكن تعديل الخصم بعد تسجيل الشحنة لدى شركة التوصيل."
-                    : " · بعد الحفظ يُرسل هذا المبلغ تلقائياً كمبلغ تحصيل في البوليصة."}
+                    : audience === "member"
+                      ? " · يطبَّق الخصم حسب سياسة الفريق المسموحة (0% / 5% / 10%)."
+                      : " · بعد الحفظ يُرسل هذا المبلغ تلقائياً كمبلغ تحصيل في البوليصة."}
                 </p>
               </div>
               <div className="mt-3 flex items-center justify-between rounded-lg bg-primary/5 px-3 py-2.5">
@@ -930,7 +938,15 @@ export function OrderDetailsDrawer({
                   variant="outline"
                   className="h-7 gap-1 text-[11px]"
                   onClick={() =>
-                    window.open(`/api/delivery?action=label_pdf&tracking=${encodeURIComponent(trackingCode)}`, "_blank")
+                    window.open(
+                      workspaceOrdersActionUrl(
+                        audience,
+                        "label_pdf",
+                        `tracking=${encodeURIComponent(trackingCode)}`,
+                      ),
+                      "_blank",
+                      "noopener,noreferrer",
+                    )
                   }
                 >
                   <Printer className="size-3" />
@@ -952,6 +968,7 @@ export function OrderDetailsDrawer({
             </section>
           )}
 
+          {audience === "admin" && (
           <section className="min-w-0 overflow-hidden rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
             <h3 className="mb-2 font-bold text-foreground text-sm">تتبع الحملة والمصدر (Attribution &amp; Redex)</h3>
             <div className="divide-y">
@@ -1023,6 +1040,7 @@ export function OrderDetailsDrawer({
               </InfoRow>
             </div>
           </section>
+          )}
 
           {order.conversions && order.conversions.length > 0 && (
             <section className="rounded-xl border p-3">
@@ -1068,22 +1086,22 @@ export function OrderDetailsDrawer({
                 تأكيد
               </Button>
             )}
-            {onUpdateStatus && transitions.includes("delivered") && (
+            {audience === "admin" && onUpdateStatus && transitions.includes("delivered") && (
               <Button
                 size="sm"
                 variant="outline"
-                className="gap-1 text-emerald-700 border-emerald-500/40 hover:bg-emerald-500/10"
+                className="gap-1 text-emerald-800 border-emerald-500/40 hover:bg-emerald-500/10 dark:text-emerald-300"
                 onClick={() => runStatus("delivered")}
               >
                 <CheckCircle2 className="size-3.5" />
                 مستلمة
               </Button>
             )}
-            {onUpdateStatus && transitions.includes("returned") && (
+            {audience === "admin" && onUpdateStatus && transitions.includes("returned") && (
               <Button
                 size="sm"
                 variant="outline"
-                className="gap-1 text-orange-700 border-orange-500/40 hover:bg-orange-500/10"
+                className="gap-1 text-orange-800 border-orange-500/40 hover:bg-orange-500/10 dark:text-orange-300"
                 onClick={() => runStatus("returned")}
               >
                 <RotateCcw className="size-3.5" />
@@ -1104,7 +1122,7 @@ export function OrderDetailsDrawer({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <OrderWhatsAppButton orderId={order.id} mode="admin" />
+            <OrderWhatsAppButton orderId={order.id} mode={audience} />
             <Button
               type="button"
               size="sm"
@@ -1136,7 +1154,7 @@ export function OrderDetailsDrawer({
             {!sentToCourier && !isTerminal && onOpenPushDialog && (
               <Button
                 size="sm"
-                className="gap-1 bg-emerald-600 text-white hover:bg-emerald-700"
+                className="gap-1 bg-emerald-700 text-white hover:bg-emerald-800"
                 onClick={() => {
                   onOpenChange(false);
                   onOpenPushDialog(order);

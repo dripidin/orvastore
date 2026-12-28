@@ -1019,7 +1019,7 @@ export default function ProductsManagementPage() {
           {feedbackMessage.type !== "error" && (
             <div className="absolute bottom-0 inset-x-0 h-0.5 bg-muted/30">
               <div
-                className="h-full bg-emerald-500 transition-all duration-100 ease-linear"
+                className="h-full bg-emerald-500 transition-[width] duration-100 ease-linear"
                 style={{ width: `${feedbackProgress}%` }}
               />
             </div>

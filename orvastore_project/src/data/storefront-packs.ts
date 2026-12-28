@@ -76,7 +76,7 @@ export const STOREFRONT_PACKS: Record<"PACK1" | "PACK2" | "PACK3", StorefrontPac
     nameFr: "Pack Compresseur & Clés 4-en-1",
     subtitleAr: "4 أدوات أساسية للسيارة، المنزل والصيانة المتكاملة",
     badgeAr: "باقة 4 في 1",
-    badgeColor: "bg-emerald-600",
+    badgeColor: "bg-emerald-700",
     priceDzd: 4950,
     originalPriceDzd: 9750,
     savingsDzd: 4800,
@@ -104,7 +104,7 @@ export const STOREFRONT_PACKS: Record<"PACK1" | "PACK2" | "PACK3", StorefrontPac
       },
       {
         id: 2,
-        name: "علبة مفاتيح ورؤوس 46 قطعة STARLCE PRO",
+        name: "علبة مفاتيح ورؤوس 46 قطعة STARCLE PRO",
         tag: "فولاذ كروم فاناديوم CR-V",
         desc: "طقم متكامل مع ذراع كليكي سريع 1/4 بوصة، 13 حبة من 4 إلى 14 ملم، 21 رأس مفك (Torx, Hex, PH, Flat)، ووصلات تمديد في حقيبة صلبة.",
         iconName: "Wrench",
@@ -112,7 +112,7 @@ export const STOREFRONT_PACKS: Record<"PACK1" | "PACK2" | "PACK3", StorefrontPac
       },
       {
         id: 3,
-        name: "مفك مرن 11 قطعة STARLCE PRO",
+        name: "مفك مرن 11 قطعة STARCLE PRO",
         tag: "للزوايا والأماكن الضيقة",
         desc: "خرطوم مرن عالي التحمل يلتوي للوصول لأصعب البراغي في المحرك والزوايا المحصورة مع مقبض مريح وطقم رؤوس صيانة.",
         iconName: "RotateCcw",
@@ -134,7 +134,7 @@ export const STOREFRONT_PACKS: Record<"PACK1" | "PACK2" | "PACK3", StorefrontPac
     seo: {
       title: "باك منفاخ تويوتا وطقم المفاتيح — 4,950 د.ج | متجر أورفا ORVA Store",
       description:
-        "باك الخدمة والصيانة 4 في 1 للسيارة والمنزل: منفاخ عجلات TOYOTA، طقم مفاتيح 46 قطعة، مفك مرن 11 قطعة، وطقم 6 مفكات بـ 4950 د.ج مع التوصيل والدفع عند الاستلام.",
+        "باك الخدمة والصيانة 4 في 1 للسيارة والمنزل: منفاخ عجلات TOYOTA، طقم مفاتيح 46 قطعة، مفك مرن 11 قطعة، وطقم 6 مفكات بـ 4950 د.ج. توصيل لـ 69 ولاية مع مكتب استلام (Stop-Desk) في كل الولايات | شمال وهضاب 24–48 ساعة • جنوب 48–72 ساعة.",
       keywords: ["منفاخ عجلات تويوتا", "طقم مفاتيح 46 قطعة", "starcle pro", "مفكات", "الجزائر", "الدفع عند الاستلام"],
     },
   },
@@ -147,7 +147,7 @@ export const STOREFRONT_PACKS: Record<"PACK1" | "PACK2" | "PACK3", StorefrontPac
     nameFr: "Pack Visseuse Crown Elite 5-en-1",
     subtitleAr: "5 أدوات احترافية للورشة، المنزل والصيانة",
     badgeAr: "باقة 5 في 1",
-    badgeColor: "bg-amber-600",
+    badgeColor: "bg-amber-700",
     priceDzd: 12950,
     alternatePriceDzd: 12950,
     originalPriceDzd: 21250,
@@ -161,8 +161,8 @@ export const STOREFRONT_PACKS: Record<"PACK1" | "PACK2" | "PACK3", StorefrontPac
       "باك المحترفين 5 في 1 للورشة والصيانة: ماكينة CROWN 20V ببطاريتين و29 قطعة، طقم مفكات 6 قطع، علبة مفاتيح 46 قطعة، مفك مرن 11 قطعة، وقفازات GILAN بـ 12,950 د.ج.",
     highlightsAr: [
       "ماكينة ثقب CROWN 20V الأصلية مع 2 بطاريات 20V قوية وحقيبة تضم 29 قطعة وملحق",
-      "علبة مفاتيح ورؤوس 46 قطعة STARLCE PRO كليكي CR-V متكاملة",
-      "مفك مرن 11 قطعة STARLCE PRO للأماكن والزوايا الضيقة",
+      "علبة مفاتيح ورؤوس 46 قطعة STARCLE PRO كليكي CR-V متكاملة",
+      "مفك مرن 11 قطعة STARCLE PRO للأماكن والزوايا الضيقة",
       "طقم مفكات 6 قطع + قفازات حماية احترافية GILAN الأصلية",
     ],
     boxItems: [
@@ -184,7 +184,7 @@ export const STOREFRONT_PACKS: Record<"PACK1" | "PACK2" | "PACK3", StorefrontPac
       },
       {
         id: 3,
-        name: "علبة مفاتيح ورؤوس 46 قطعة STARLCE PRO",
+        name: "علبة مفاتيح ورؤوس 46 قطعة STARCLE PRO",
         tag: "جودة صناعية CR-V",
         desc: "مع ذراع كليكي (Ratchet) ورؤوس صيانة متكاملة مع حبات ومفصل مرن عالي التحمل لجميع أعمال الفك السريع.",
         iconName: "Wrench",
@@ -192,7 +192,7 @@ export const STOREFRONT_PACKS: Record<"PACK1" | "PACK2" | "PACK3", StorefrontPac
       },
       {
         id: 4,
-        name: "مفك مرن 11 قطعة STARLCE PRO",
+        name: "مفك مرن 11 قطعة STARCLE PRO",
         tag: "خرطوم مرن للأماكن الضيقة",
         desc: "خرطوم مرن للوصول للأماكن والزوايا الضيقة التي يصعب الوصول إليها بالمفكات العادية.",
         iconName: "RotateCcw",
@@ -214,7 +214,7 @@ export const STOREFRONT_PACKS: Record<"PACK1" | "PACK2" | "PACK3", StorefrontPac
     seo: {
       title: "باك ماكينة كراون CROWN 20V الأصلية — 12,950 د.ج | متجر أورفا ORVA Store",
       description:
-        "باك المحترفين 5 في 1 للورشة والصيانة: ماكينة CROWN 20V ببطاريتين و29 قطعة، طقم مفكات 6 قطع، علبة مفاتيح 46 قطعة، مفك مرن 11 قطعة، وقفازات GILAN بـ 12,950 د.ج.",
+        "باك المحترفين 5 في 1 للورشة والصيانة: ماكينة CROWN 20V ببطاريتين و29 قطعة، طقم مفكات 6 قطع، علبة مفاتيح 46 قطعة، مفك مرن 11 قطعة، وقفازات GILAN بـ 12,950 د.ج. توصيل لـ 69 ولاية مع مكتب استلام (Stop-Desk) في كل الولايات | شمال وهضاب 24–48 ساعة • جنوب 48–72 ساعة.",
       keywords: ["ماكينة ثقب crown 20v", "فيسوز كراون", "قفازات gilan", "طقم مفاتيح 46 قطعة", "الجزائر"],
     },
   },
@@ -226,8 +226,8 @@ export const STOREFRONT_PACKS: Record<"PACK1" | "PACK2" | "PACK3", StorefrontPac
     nameAr: "باك الأشغال الشاقة CROWN و Starcle Pro",
     nameFr: "Pack Soudeur Crown MMA-200 Mini",
     subtitleAr: "ماكينة لحام CROWN MMA-200 MINI مع قفازات حماية GILAN وملحقات اللحام",
-    badgeAr: "",
-    badgeColor: "bg-purple-700",
+    badgeAr: "باقة اللحام والورشة",
+    badgeColor: "bg-slate-900",
     priceDzd: 15950,
     originalPriceDzd: 24500,
     savingsDzd: 8550,
@@ -301,7 +301,7 @@ export const STOREFRONT_PACKS: Record<"PACK1" | "PACK2" | "PACK3", StorefrontPac
     seo: {
       title: "باك الأشغال الشاقة CROWN و Starcle Pro — 15,950 د.ج | متجر أورفا ORVA Store",
       description:
-        "باك اللحام والورشة: ماكينة لحام CROWN CT33102 MMA-200 MINI مع قفازات حماية GILAN Anti-Cut، قناع لحام، فرشاة سلك، طقم مفكات 6 قطع، وكوابل لحام بـ 15,950 د.ج.",
+        "باك اللحام والورشة: ماكينة لحام CROWN CT33102 MMA-200 MINI مع قفازات حماية GILAN Anti-Cut، قناع لحام، فرشاة سلك، طقم مفكات 6 قطع، وكوابل لحام بـ 15,950 د.ج. توصيل لـ 69 ولاية مع مكتب استلام (Stop-Desk) في كل الولايات | شمال وهضاب 24–48 ساعة • جنوب 48–72 ساعة.",
       keywords: ["ماكينة لحام كراون", "crown ct33102", "mma 200 mini", "قفازات gilan", "لحام كهربائي", "الجزائر"],
     },
   },

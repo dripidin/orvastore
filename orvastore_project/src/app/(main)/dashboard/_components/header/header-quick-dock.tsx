@@ -265,7 +265,7 @@ export function HeaderQuickDock() {
               className={`${RAINBOW_BUTTON_CLASS} h-8 gap-1.5 rounded-lg px-4 text-xs`}
             >
               <Settings2 className="relative z-10 size-3.5" />
-              <span className="relative z-10">فتح البوبات الزمنية</span>
+              <span className="relative z-10">فتح البوابات الزمنية</span>
             </Button>
             <Button
               type="button"

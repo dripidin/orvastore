@@ -86,8 +86,8 @@ const ARABIC_PRIVACY: LegalLanguageContent = {
           <ul>
             <li>
               <strong>بيانات استمارة الطلب المباشر في الموقع:</strong> الاسم الكامل، رقم الهاتف المحمول الجزائري (
-              <span dir="ltr">05 / 06 / 07</span>)، رقم هاتف ثانوي اختياري، الولاية (من 1 إلى 58)، البلدية، نوع التوصيل
-              (منزل أو مكتب)، عنوان التوصيل عند اختيار التوصيل للمنزل، تفاصيل المنتج والمبلغ.
+              <span dir="ltr">05 / 06 / 07</span>)، رقم هاتف ثانوي اختياري، الولاية (من 1 إلى 69)، البلدية، نوع التوصيل
+              (منزل أو مكتب استلام Stop-Desk في جميع الولايات)، عنوان التوصيل عند اختيار التوصيل للمنزل، تفاصيل المنتج والمبلغ.
             </li>
             <li>
               <strong>استمارة «طلب منتج غير متوفر»:</strong> الاسم، اسم المنتج المطلوب، ورقم الهاتف والولاية والرسالة
@@ -108,7 +108,7 @@ const ARABIC_PRIVACY: LegalLanguageContent = {
       body: (
         <ul>
           <li>استقبال طلبيات الشراء ومراجعتها والتواصل معك هاتفياً أو عبر واتساب لتأكيد الطلبية والعنوان قبل الشحن.</li>
-          <li>احتساب تعريفة التوصيل الصحيحة لكل ولاية (بما في ذلك توجيه الولايات 49–58 إلى التوصيل للمنزل تلقائياً).</li>
+          <li>احتساب تعريفة التوصيل الصحيحة لكل ولاية من الولايات الـ 69 (للمنزل أو مكتب الاستلام Stop-Desk المتوفر في جميع الولايات).</li>
           <li>تسليم الطرود المؤكدة لشركة الشحن لمتابعة التوصيل وتحصيل مبلغ الدفع عند الاستلام.</li>
           <li>معالجة طلبات المنتجات غير المتوفرة، الاستبدالات المصنعية، وخدمة ما بعد البيع.</li>
         </ul>
@@ -216,8 +216,8 @@ const FRENCH_PRIVACY: LegalLanguageContent = {
           <ul>
             <li>
               <strong>Formulaire de commande COD sur le site :</strong> nom complet, numéro de téléphone mobile algérien
-              (05 / 06 / 07), téléphone secondaire optionnel, wilaya (1 à 58), commune, mode de livraison (Domicile ou
-              Stop Desk), adresse postale (requise pour la livraison à domicile), produit/pack et montant total.
+              (05 / 06 / 07), téléphone secondaire optionnel, wilaya (1 à 69), commune, mode de livraison (à domicile ou
+              retrait Stop-Desk disponible partout), adresse postale (requise pour la livraison à domicile), produit/pack et montant total.
             </li>
             <li>
               <strong>Formulaire « Demander un produit indisponible » :</strong> nom, produit recherché, et à titre
@@ -242,8 +242,8 @@ const FRENCH_PRIVACY: LegalLanguageContent = {
             wilaya, la commune et l'adresse avant expédition.
           </li>
           <li>
-            Calculer les frais de livraison exacts (y compris l'orientation automatique en livraison à domicile pour les
-            wilayas 49 à 58).
+            Calculer les frais de livraison exacts sur les 69 wilayas (livraison à domicile et retrait Stop-Desk
+            disponibles dans toutes les wilayas).
           </li>
           <li>Transmettre les colis confirmés au transporteur afin d'assurer la livraison et l'encaissement COD.</li>
           <li>Traiter les demandes de produits, échanges pour défaut de fabrication et SAV.</li>

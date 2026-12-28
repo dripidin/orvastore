@@ -259,11 +259,11 @@ export function AdDetailDrawer({
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead className="text-right text-xs">التاريخ</TableHead>
-                        <TableHead className="text-right text-xs">الصرف</TableHead>
-                        <TableHead className="text-right text-xs">زيارات / طلبات / مسلّم</TableHead>
-                        <TableHead className="text-right text-xs">تكلفة المسلّم</TableHead>
-                        <TableHead className="text-right text-xs">الربح الحقيقي</TableHead>
+                        <TableHead className="text-start text-xs">التاريخ</TableHead>
+                        <TableHead className="text-start text-xs">الصرف</TableHead>
+                        <TableHead className="text-start text-xs">زيارات / طلبات / مسلّم</TableHead>
+                        <TableHead className="text-start text-xs">تكلفة المسلّم</TableHead>
+                        <TableHead className="text-start text-xs">الربح الحقيقي</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -306,11 +306,11 @@ export function AdDetailDrawer({
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead className="text-right text-xs">الولاية</TableHead>
-                        <TableHead className="text-right text-xs">الطلبيات</TableHead>
-                        <TableHead className="text-right text-xs">المسلّم / المرتجع</TableHead>
-                        <TableHead className="text-right text-xs">نسبة التسليم</TableHead>
-                        <TableHead className="text-right text-xs">الإيراد</TableHead>
+                        <TableHead className="text-start text-xs">الولاية</TableHead>
+                        <TableHead className="text-start text-xs">الطلبيات</TableHead>
+                        <TableHead className="text-start text-xs">المسلّم / المرتجع</TableHead>
+                        <TableHead className="text-start text-xs">نسبة التسليم</TableHead>
+                        <TableHead className="text-start text-xs">الإيراد</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>

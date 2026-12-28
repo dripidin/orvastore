@@ -384,13 +384,13 @@ export function DynamicPackLayout({
     >
       <Link
         href="/"
-        className={`flex items-center gap-1 transition ${monochrome ? "hover:text-neutral-900" : "hover:text-amber-600"}`}
+        className={`flex items-center gap-1 transition ${monochrome ? "hover:text-neutral-900" : "hover:text-amber-700"}`}
       >
         <Home className="size-3.5" />
         <span>الرئيسية</span>
       </Link>
       <span>/</span>
-      <Link href="/shop/" className={`transition ${monochrome ? "hover:text-neutral-900" : "hover:text-amber-600"}`}>
+      <Link href="/shop/" className={`transition ${monochrome ? "hover:text-neutral-900" : "hover:text-amber-700"}`}>
         كل المنتجات
       </Link>
       <span>/</span>
@@ -413,7 +413,7 @@ export function DynamicPackLayout({
     const dotActiveColor =
       typeof effective["gallery.dotActiveColor"] === "string" && effective["gallery.dotActiveColor"].trim()
         ? effective["gallery.dotActiveColor"].trim()
-        : "#d97706";
+        : "#b45309";
     const dotInactiveColor =
       typeof effective["gallery.dotInactiveColor"] === "string" && effective["gallery.dotInactiveColor"].trim()
         ? effective["gallery.dotInactiveColor"].trim()
@@ -472,7 +472,7 @@ export function DynamicPackLayout({
       <div
         className={cn(
           "space-y-5",
-          !align && "text-right",
+          !align && "text-start",
           hasCustomCardShell ? "p-2 sm:p-4" : "rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8",
         )}
         style={
@@ -537,7 +537,7 @@ export function DynamicPackLayout({
             <div className="flex flex-wrap items-baseline gap-3">
               {showPriceNow ? (
                 <span
-                  className="font-black font-mono text-2xl text-amber-600 sm:text-3xl"
+                  className="font-black font-mono text-2xl text-amber-700 sm:text-3xl"
                   style={hasCustomPrimary ? { color: "var(--theme-color-primary)" } : undefined}
                 >
                   {formatPrice(activePriceDzd)}
@@ -545,7 +545,7 @@ export function DynamicPackLayout({
               ) : null}
               {showPriceBefore && hasDiscount && activeOrigPriceDzd ? (
                 <>
-                  <span className="font-mono text-slate-400 text-sm line-through">
+                  <span className="font-mono text-slate-500 text-sm line-through">
                     {formatPrice(activeOrigPriceDzd)}
                   </span>
                   <span className="rounded border border-red-200 bg-red-50 px-2 py-0.5 font-bold text-[10px] text-red-700">
@@ -603,14 +603,14 @@ export function DynamicPackLayout({
               <ShieldCheck className="size-4 shrink-0 text-emerald-600" />
               <div className="min-w-0">
                 <div className="font-bold text-slate-900">المعاينة قبل الدفع</div>
-                <div className="text-[10px] text-slate-500">افحص محتوى الطرد يداً بيد</div>
+                <div className="text-[11px] text-slate-500">افحص محتوى الطرد يداً بيد</div>
               </div>
             </div>
             <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <Truck className="size-4 shrink-0 text-amber-600" />
+              <Truck className="size-4 shrink-0 text-amber-700" />
               <div className="min-w-0">
-                <div className="font-bold text-slate-900">توصيل سريع لجميع الولايات</div>
-                <div className="text-[10px] text-slate-500">خلال 24 إلى 48 ساعة</div>
+                <div className="font-bold text-slate-900">69 ولاية — Stop-Desk في كل الولايات</div>
+                <div className="text-[11px] text-slate-500">شمال وهضاب 24–48 ساعة • جنوب 48–72 ساعة</div>
               </div>
             </div>
           </div>
@@ -623,7 +623,7 @@ export function DynamicPackLayout({
               className={cn(
                 "inline-flex w-full min-w-0 flex-wrap items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-center font-black text-sm shadow-md transition active:scale-[0.99] sm:text-base",
                 !hasCustomPrimary &&
-                  "bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 hover:from-amber-600 hover:to-amber-700",
+                  "bg-amber-500 text-slate-950 hover:bg-amber-400",
               )}
               style={{
                 ...(hasCustomPrimary
@@ -658,7 +658,7 @@ export function DynamicPackLayout({
       <div
         className={cn(
           "text-sm leading-relaxed",
-          !align && "text-right",
+          !align && "text-start",
           hasCustomCardShell ? "p-2" : "rounded-2xl border border-amber-200/80 bg-amber-50/70 p-4 text-slate-700",
         )}
         style={
@@ -666,7 +666,7 @@ export function DynamicPackLayout({
         }
       >
         {pack.badgeAr ? (
-          <span className="ml-2 inline-block rounded-full bg-amber-500 px-2.5 py-0.5 font-bold text-slate-950 text-xs">
+          <span className="me-2 inline-block rounded-full bg-amber-500 px-2.5 py-0.5 font-bold text-slate-950 text-xs">
             {pack.badgeAr}
           </span>
         ) : null}
@@ -691,7 +691,7 @@ export function DynamicPackLayout({
       <div
         className={cn(
           "space-y-4",
-          !align && "text-right",
+          !align && "text-start",
           hasCustomCardShell ? "p-2 sm:p-4" : "rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8",
         )}
         style={
@@ -971,6 +971,10 @@ export function DynamicPackLayout({
 
   const renderCodAnnouncementBar = () => {
     if (effectiveTemplateStyle !== "cod_landing" || monochrome) return null;
+    const globalNoticeBarVisible =
+      themeTemplate === "storefront_spree" ? (spreeTheme?.showNoticeBar ?? true) : true;
+    const countdownText = effectiveCountdownTextAr.trim();
+    if (globalNoticeBarVisible && !countdownText) return null;
     return (
       <div className="mx-auto max-w-7xl px-4 pt-4 sm:px-6">
         <div
@@ -986,14 +990,16 @@ export function DynamicPackLayout({
           }}
         >
           <Truck
-            className="size-4 shrink-0 text-amber-600"
+            className="size-4 shrink-0 text-amber-700"
             style={hasCustomPrimary ? { color: "var(--theme-color-primary)" } : undefined}
             aria-hidden="true"
           />
-          <span>التوصيل متوفر لجميع الولايات (69 ولاية) والدفع عند الاستلام</span>
-          {effectiveCountdownTextAr.trim() && (
+          {!globalNoticeBarVisible && (
+            <span>69 ولاية — مكتب استلام (Stop-Desk) في كل الولايات | شمال وهضاب 24–48 ساعة • جنوب 48–72 ساعة</span>
+          )}
+          {countdownText && (
             <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] text-amber-900">
-              {effectiveCountdownTextAr}
+              {countdownText}
             </span>
           )}
         </div>
@@ -1001,17 +1007,25 @@ export function DynamicPackLayout({
     );
   };
 
-  const hasVisibleReviewsSection = activeSchema.sections.some((s) => s.visible && s.type === "reviews");
-  const shouldInjectPack2Reviews = pack.slug === "pack2" && !hasVisibleReviewsSection;
-  const legacyPack2ReviewsNode = activeSchema.sections.find(
-    (s) => s.type === "rich_text_image" && (s.id === PACK2_REVIEWS_SECTION_ID || String(s.settings.heading ?? "").trim() === PACK2_REVIEWS_HEADING),
+  const hasVisibleReviewsSection = activeSchema.sections.some(
+    (s) => s.visible && (s.type === "reviews" || s.type === "testimonials"),
   );
+  const shouldInjectReviews = !hasVisibleReviewsSection;
+  const legacyPack2ReviewsNode =
+    pack.slug === "pack2"
+      ? activeSchema.sections.find(
+          (s) =>
+            s.type === "rich_text_image" &&
+            (s.id === PACK2_REVIEWS_SECTION_ID || String(s.settings.heading ?? "").trim() === PACK2_REVIEWS_HEADING),
+        )
+      : undefined;
   const gallerySecNode = activeSchema.sections.find((s) => s.type === "gallery");
-  const pack2ReviewsMobOrder =
+  const injectedReviewsMobOrder =
     (legacyPack2ReviewsNode ? mobileOrderIndexMap.get(legacyPack2ReviewsNode.id) : undefined) ??
     (gallerySecNode && mobileOrderIndexMap.has(gallerySecNode.id)
       ? (mobileOrderIndexMap.get(gallerySecNode.id) ?? 2) + 1
       : 3);
+  const injectedReviewsSectionId = pack.slug === "pack2" ? "pack2_reviews_slider" : `${pack.slug}_reviews_slider`;
 
   const showComparePrice = showPriceBefore && hasDiscount && activeOrigPriceDzd !== null;
   const isSplitMode = effectiveDesktopLayoutMode === "split";
@@ -1069,13 +1083,13 @@ export function DynamicPackLayout({
                   </div>
                 </section>
 
-                {(splitBelowSections.length > 0 || shouldInjectPack2Reviews) && (
+                {(splitBelowSections.length > 0 || shouldInjectReviews) && (
                   <div className="contents lg:block lg:space-y-12" style={sectionGapStyle}>
                     {splitBelowSections.map((sec) => renderAstSection(sec))}
-                    {shouldInjectPack2Reviews && (
+                    {shouldInjectReviews && (
                       <div
-                        data-section-id="pack2_reviews_slider"
-                        style={{ "--mob-order": pack2ReviewsMobOrder } as React.CSSProperties}
+                        data-section-id={injectedReviewsSectionId}
+                        style={{ "--mob-order": injectedReviewsMobOrder } as React.CSSProperties}
                         className="w-full max-lg:[order:var(--mob-order)]"
                       >
                         <ReviewsSlider />
@@ -1092,10 +1106,10 @@ export function DynamicPackLayout({
               >
                 {renderBreadcrumbs()}
                 {visibleAstSections.map((sec) => renderAstSection(sec))}
-                {shouldInjectPack2Reviews && (
+                {shouldInjectReviews && (
                   <div
-                    data-section-id="pack2_reviews_slider"
-                    style={{ "--mob-order": pack2ReviewsMobOrder } as React.CSSProperties}
+                    data-section-id={injectedReviewsSectionId}
+                    style={{ "--mob-order": injectedReviewsMobOrder } as React.CSSProperties}
                     className="w-full max-lg:[order:var(--mob-order)]"
                   >
                     <ReviewsSlider />
@@ -1106,6 +1120,7 @@ export function DynamicPackLayout({
 
             {spreeTheme?.showStickyMobileBar !== false ? (
               <StickyMobileOrderBar
+                enabled={showOrderForm}
                 priceDzd={activePriceDzd}
                 originalPriceDzd={activeOrigPriceDzd ?? 0}
                 packName={pack.nameAr}
@@ -1159,7 +1174,7 @@ export function DynamicPackLayout({
                   <span className="font-black font-mono text-3xl sm:text-4xl">{formatPrice(activePriceDzd)}</span>
                 ) : null}
                 {showComparePrice && activeOrigPriceDzd ? (
-                  <span className="font-mono text-slate-400 text-base line-through">
+                  <span className="font-mono text-slate-500 text-base line-through">
                     {formatPrice(activeOrigPriceDzd)}
                   </span>
                 ) : null}
@@ -1191,7 +1206,7 @@ export function DynamicPackLayout({
 
           <div className="flex flex-col gap-12 sm:gap-16">
             {monoLowerSections.map((sec) => renderAstSection(sec))}
-            {shouldInjectPack2Reviews && <ReviewsSlider />}
+            {shouldInjectReviews && <ReviewsSlider />}
           </div>
         </div>
       </OrderFormStyleProvider>

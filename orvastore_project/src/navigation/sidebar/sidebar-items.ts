@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   LayoutTemplate,
   type LucideIcon,
+  Mail,
   MapPin,
   Package,
   Palette,
@@ -94,6 +95,12 @@ export const sidebarItems: NavGroup[] = [
         url: "/dashboard/reconciliation",
         icon: GitCompareArrows,
       },
+      {
+        id: "requests",
+        title: "الرسائل والطلبات",
+        url: "/dashboard/requests",
+        icon: Mail,
+      },
     ],
   },
   {
@@ -169,7 +176,7 @@ export const sidebarItems: NavGroup[] = [
     items: [
       {
         id: "gateways",
-        title: "البوبات الزمنية",
+        title: "البوابات الزمنية",
         url: "/dashboard/gateways",
         icon: Cable,
         badge: "new",

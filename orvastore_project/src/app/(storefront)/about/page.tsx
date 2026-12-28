@@ -34,7 +34,7 @@ const PILLARS = [
   {
     icon: Truck,
     title: "توصيل سريع عبر 69 ولاية",
-    desc: "شحن موثوق إلى باب المنزل أو مكتب التوصيل (Stop Desk) خلال 24–48 ساعة للشمال والهضاب و48–72 ساعة للجنوب.",
+    desc: "مكتب استلام (Stop-Desk) في كل الولايات | شمال وهضاب 24–48 ساعة • جنوب 48–72 ساعة، أو التوصيل إلى باب المنزل.",
   },
   {
     icon: Headphones,
@@ -45,17 +45,17 @@ const PILLARS = [
 
 export default function AboutPage() {
   return (
-    <div className="mx-auto max-w-5xl space-y-10 px-4 py-12 text-right sm:px-6 sm:py-16">
+    <div className="mx-auto max-w-5xl space-y-10 px-4 py-12 text-start sm:px-6 sm:py-16">
       <header className="space-y-4 rounded-3xl border border-slate-200 bg-white p-7 shadow-2xs sm:p-10">
         <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">
           <MapPin className="size-3.5" />
-          متجر أورفا الجزائر — ORVA Store DZ
+          متجر أورفا الجزائر • ORVA Store DZ
         </span>
-        <h1 className="font-black text-3xl text-slate-900 sm:text-4xl">من نحن — ORVA Store Algeria</h1>
+        <h1 className="font-black text-3xl text-slate-900 sm:text-4xl">من نحن | ORVA Store Algeria</h1>
         <p className="text-base leading-relaxed text-slate-600">
           متجر <strong>ORVA Store Algeria</strong> هو متجر إلكتروني جزائري متخصص في تجهيزات الورشة، معدات التلحيم،
           والأدوات الكهربائية واليدوية الأصلية من علامتي <strong>CROWN</strong> و <strong>STARCLE PRO</strong>. نعمل على
-          تسهيل حصول الحرفيين وأصحاب الورشات في كل ولايات الوطن الـ 58 على عتاد عملي وموثوق بسعر شفاف ودفع عند الاستلام
+          تسهيل حصول الحرفيين وأصحاب الورشات في كل ولايات الوطن الـ 69 على عتاد عملي وموثوق بسعر شفاف ودفع عند الاستلام
           مع حق المعاينة.
         </p>
       </header>
@@ -63,7 +63,7 @@ export default function AboutPage() {
       <section className="grid gap-4 sm:grid-cols-2">
         {PILLARS.map(({ icon: Icon, title, desc }) => (
           <div key={title} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-            <div className="grid size-11 place-items-center rounded-xl bg-amber-50 text-amber-600">
+            <div className="grid size-11 place-items-center rounded-xl bg-amber-50 text-amber-700">
               <Icon className="size-5" />
             </div>
             <h2 className="font-black text-lg text-slate-900">{title}</h2>
@@ -112,6 +112,21 @@ export default function AboutPage() {
           </a>
         </div>
       </section>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5 text-sm">
+        <span className="text-slate-600">السياسات والمعلومات القانونية:</span>
+        <div className="flex flex-wrap gap-4">
+          <Link href="/terms/" className="font-bold text-amber-700 hover:underline">
+            الشروط والأحكام
+          </Link>
+          <Link href="/privacy/" className="font-bold text-slate-800 hover:underline">
+            سياسة الخصوصية
+          </Link>
+          <Link href="/contact/" className="font-bold text-slate-800 hover:underline">
+            اتصل بنا
+          </Link>
+        </div>
+      </div>
     </div>
   );
 }

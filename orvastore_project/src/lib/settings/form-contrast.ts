@@ -36,7 +36,7 @@ const INVERSE_SKIN: FormContrastSkin = {
   required: "text-neutral-200",
   rule: "border-white/15",
   input:
-    "w-full border border-neutral-600 bg-neutral-900 text-sm text-white placeholder:text-neutral-500 transition focus:border-white focus:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-white/25 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white",
+    "w-full min-h-11 border border-neutral-600 bg-neutral-900 text-base sm:text-sm text-white placeholder:text-neutral-500 transition-[border-color,background-color,box-shadow] duration-200 focus:border-white focus:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-white/25 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white",
   summary: "border border-neutral-700 bg-neutral-900",
   cardSelected: "border-2 border-white bg-white/10 text-white shadow-sm",
   cardIdle: "border border-neutral-700 bg-neutral-900 text-neutral-200 hover:border-neutral-400 hover:bg-neutral-800",
@@ -59,12 +59,12 @@ export function resolveClassicFormSkin(accentColor: StoreAccentPreset = "amber")
     title: "text-slate-900",
     label: "text-slate-800",
     body: "text-slate-600",
-    muted: "text-slate-400",
+    muted: "text-slate-500",
     icon: "text-amber-700",
     required: "text-amber-700",
     rule: "border-slate-200",
     input:
-      "w-full border border-slate-300 bg-slate-50 text-sm text-slate-900 placeholder:text-slate-500 transition focus:border-amber-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-600/35 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-600",
+      "w-full min-h-11 border border-slate-300 bg-slate-50 text-base sm:text-sm text-slate-900 placeholder:text-slate-500 transition-[border-color,background-color,box-shadow] duration-200 focus:border-amber-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-600/35 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-600",
     summary: "border border-slate-200 bg-slate-50",
     cardSelected: "border-2 border-amber-500 bg-amber-50/85 text-slate-900 shadow-sm ring-2 ring-amber-500/20",
     cardIdle: "border border-slate-200 bg-slate-50/70 text-slate-700 hover:border-amber-300 hover:bg-amber-50/30",
@@ -110,7 +110,7 @@ export function resolveFormContrastSkin(
       required: "text-neutral-900",
       rule: "border-slate-200",
       input:
-        "w-full border border-slate-300 bg-slate-50 text-sm text-slate-900 placeholder:text-slate-500 transition focus:border-neutral-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-neutral-900/20 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neutral-900",
+        "w-full min-h-11 border border-slate-300 bg-slate-50 text-base sm:text-sm text-slate-900 placeholder:text-slate-500 transition-[border-color,background-color,box-shadow] duration-200 focus:border-neutral-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-neutral-900/20 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neutral-900",
       summary: "border border-slate-200 bg-slate-50",
       cardSelected: "border-2 border-neutral-900 bg-neutral-100 text-slate-900 shadow-sm",
       cardIdle: "border border-slate-200 bg-slate-50/70 text-slate-700 hover:border-neutral-400 hover:bg-white",
