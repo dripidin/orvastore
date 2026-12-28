@@ -307,7 +307,7 @@ export function MediaGalleryLightbox({
           ref={scrollerRef}
           dir="rtl"
           className={cn(
-            "flex touch-pan-x snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+            "flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
             hasMultiple ? "gap-3 px-4 sm:px-0" : "px-0",
           )}
           style={{ WebkitOverflowScrolling: "touch" }}
