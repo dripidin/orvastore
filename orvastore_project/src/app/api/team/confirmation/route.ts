@@ -108,23 +108,109 @@ export async function GET(request: NextRequest) {
       });
     }
     const memberId = request.nextUrl.searchParams.get("memberId") || undefined;
-    const [members, kpi, messages, audit, reports] = await Promise.all([
-      listConfirmationMembers(),
-      confirmationKpi(),
-      listTeamMessages(),
-      listTeamAudit(memberId),
-      listConfirmationMemberReports(),
-    ]);
-    return jsonNoStore({
-      success: true,
-      role: "admin",
-      members,
-      kpi,
-      messages,
-      audit,
-      reports,
-      payoutRateDzd: getConfirmationPayoutRate(),
-    });
+    try {
+      const [members, kpi, messages, audit, reports] = await Promise.all([
+        listConfirmationMembers(),
+        confirmationKpi(),
+        listTeamMessages(),
+        listTeamAudit(memberId),
+        listConfirmationMemberReports(),
+      ]);
+      return jsonNoStore({
+        success: true,
+        role: "admin",
+        members,
+        kpi,
+        messages,
+        audit,
+        reports,
+        payoutRateDzd: getConfirmationPayoutRate(),
+      });
+    } catch (err) {
+      if (process.env.NODE_ENV !== "development") {
+        throw err;
+      }
+      const nowIso = new Date().toISOString();
+      const devMembers = [
+        {
+          id: "MEM-101",
+          name: "أمين بن صالح",
+          username: "amine.dz",
+          active: true,
+          createdAt: "2026-10-01T08:00:00.000Z",
+          payoutRateDzd: 100,
+          maxDiscountPercent: 10,
+        },
+        {
+          id: "MEM-102",
+          name: "سارة قاسمي",
+          username: "sara.dz",
+          active: true,
+          createdAt: "2026-10-05T08:00:00.000Z",
+          payoutRateDzd: 100,
+          maxDiscountPercent: 10,
+        },
+        {
+          id: "MEM-103",
+          name: "وليد بوزيد",
+          username: "walid.dz",
+          active: true,
+          createdAt: "2026-10-12T08:00:00.000Z",
+          payoutRateDzd: 90,
+          maxDiscountPercent: 5,
+        },
+        {
+          id: "MEM-104",
+          name: "نورة منصوري",
+          username: "noura.dz",
+          active: false,
+          createdAt: "2026-11-01T08:00:00.000Z",
+          payoutRateDzd: 90,
+          maxDiscountPercent: 5,
+        },
+      ];
+      return jsonNoStore({
+        success: true,
+        role: "admin",
+        members: devMembers,
+        kpi: {
+          totalMembers: 4,
+          activeMembers: 3,
+          confirmedToday: 18,
+          noAnswerToday: 6,
+          rejectedToday: 2,
+          confirmationRatePct: 69,
+        },
+        messages: [
+          {
+            id: "msg-dev-1",
+            memberId: "MEM-101",
+            from: "member",
+            body: "تم تأكيد طلبية ORVA-10962 وجاهزة للشحن إلى إيليزي.",
+            createdAt: nowIso,
+          },
+          {
+            id: "msg-dev-2",
+            memberId: "MEM-102",
+            from: "admin",
+            body: "ممتاز، ركّزوا اليوم على طلبيات الشمال أولاً.",
+            createdAt: new Date(Date.now() - 1800 * 1000).toISOString(),
+          },
+        ],
+        audit: [],
+        reports: devMembers.slice(0, 3).map((m, i) => ({
+          memberId: m.id,
+          name: m.name,
+          username: m.username,
+          confirmedCount: 18 - i * 4,
+          rejectedCount: 2 + i,
+          noAnswerCount: 4 + i,
+          payoutDzd: (18 - i * 4) * (m.payoutRateDzd ?? 100),
+          confirmationRatePct: 76 - i * 7,
+        })),
+        payoutRateDzd: 100,
+      });
+    }
   }
 
   const staff = await verifyActiveStaffSession(request);

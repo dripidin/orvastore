@@ -32,6 +32,10 @@
   Why: Calling `setPointerCapture` on `pointerdown` retargets `pointerup` away from child cards/links and swallows click navigation.
   <!-- 2026-12-25: "make when clicking on any card of this componenet goes to order page detals" -->
 
+- **When a primary action button or header control changes role across workflow states (e.g., `إرسال للتوصيل` → `طباعة البوردورو` → `تحويل الآن`), morph it in place with `AnimatePresence` (`opacity` + subtle `scale`, `~200ms`, `ACTION_EASE_OUT`) inside a stable `min-w` slot so the header never shifts or jumps.**
+  Why: Prevents layout shift and gives operators immediate, calm visual confirmation that an action succeeded and advanced the record to its next stage.
+  <!-- 2026-12-26: "اوافق و بشدة و اضف هذه كأهتماماتنا في اساسيات الواجهة الأمامية /learn" -->
+
 ## Copy & Action Density
 
 - **Admin cards and settings/gateway panels use short-form headlines (`<= 5` words), omit multi-sentence muted gray helper paragraphs, and expose at most one primary CTA per card with secondary CRUD/options grouped into compact segmented tabs or menus.**

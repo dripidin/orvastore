@@ -9,15 +9,16 @@ import {
   ArrowRight,
   Calendar,
   CheckCircle2,
+  ChevronDown,
   Compass,
   History,
   MapPin,
   Navigation,
   Package,
   Phone,
+  Printer,
   RefreshCw,
   RotateCcw,
-  Send,
   ShieldAlert,
   Truck,
   User,
@@ -52,6 +53,12 @@ import { OrderQuickControlDeck } from "@/components/orders/order-quick-control-d
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { toast } from "@/components/ui/toast";
 import {
   BISKRA_ORIGIN_HUB,
@@ -70,7 +77,11 @@ import { extractEditableOrderItems, shortenLongToken } from "@/lib/order-items";
 import { mapOrvaOrderToOrderRow } from "@/lib/orders/order-row-mapper";
 import { formatDzd, normalizeOrvaOrder, orvaRequestJson } from "@/lib/orva-api";
 import { useOrvaOrders } from "@/lib/use-orva-orders";
-import { getWorkspaceOrdersRepository, workspaceConvertedOrdersUrl } from "@/lib/workspace/workspace-api";
+import {
+  getWorkspaceOrdersRepository,
+  workspaceConvertedOrdersUrl,
+  workspaceOrdersActionUrl,
+} from "@/lib/workspace/workspace-api";
 
 interface OrderDetailRouteViewProps {
   orderId: string;
@@ -289,11 +300,48 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
     el.scrollIntoView({ behavior: "smooth", block: "start" });
   }, []);
 
-  const copyValue = React.useCallback((key: string, value: string) => {
+  const copyValue = React.useCallback((key: string, value: string, toastTitle?: string) => {
     navigator.clipboard?.writeText(value);
     setCopiedKey(key);
+    if (toastTitle) {
+      toast.add({ title: toastTitle, description: value, type: "success" });
+    }
     window.setTimeout(() => setCopiedKey(null), 1600);
   }, []);
+
+  // Desktop keyboard shortcuts: C (copy order ID), S (save active dirty tab) & 1–4 (switch control tab)
+  React.useEffect(() => {
+    if (!order) return;
+    const onGlobalKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === "c") {
+        copyValue("orderId", order.id, "تم نسخ رقم الطلبية");
+        return;
+      }
+      if (key === "s") {
+        window.dispatchEvent(new CustomEvent("orva:order-control-save"));
+        return;
+      }
+      const tabByDigit: Record<string, "contact" | "items" | "discount" | "actions"> = {
+        "1": "contact",
+        "2": "items",
+        "3": "discount",
+        "4": "actions",
+      };
+      const tab = tabByDigit[event.key];
+      if (tab) {
+        window.dispatchEvent(new CustomEvent("orva:order-control-tab", { detail: { tab } }));
+      }
+    };
+    window.addEventListener("keydown", onGlobalKeyDown);
+    return () => window.removeEventListener("keydown", onGlobalKeyDown);
+  }, [order, copyValue]);
 
   const backHref = workspace === "member" ? "/confirm-desk/orders/" : "/dashboard/orders/";
   const overviewHref = workspace === "member" ? "/confirm-desk/" : "/dashboard/ecommerce/";
@@ -404,24 +452,53 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
   const bucket = resolveOperationalOrderBucket(order);
   const isTerminal = bucket === "Delivered" || bucket === "Cancelled" || bucket === "Returned";
   const sentToCourier = Boolean(order.in_redex || trackingCode);
+  const labelPdfUrl = trackingCode
+    ? workspaceOrdersActionUrl(workspace, "label_pdf", `tracking=${encodeURIComponent(trackingCode)}`)
+    : null;
+  const isSuspendedSwitchable = Boolean(
+    liveTracking?.isSwitchable ||
+      liveTracking?.locationStage === "suspended_switchable" ||
+      order.carrier_status?.toLowerCase().includes("suspend"),
+  );
+  const heroPrimaryStage: "push" | "switch" | "print_label" | "none" =
+    !sentToCourier && !isTerminal
+      ? "push"
+      : sentToCourier && !isTerminal && isSuspendedSwitchable
+        ? "switch"
+        : sentToCourier && !isTerminal && labelPdfUrl
+          ? "print_label"
+          : "none";
+
+  const orderRawObj =
+    order.rawOrder && typeof order.rawOrder === "object" ? (order.rawOrder as Record<string, unknown>) : {};
+  const discountMetaObj =
+    orderRawObj.metadata &&
+    typeof orderRawObj.metadata === "object" &&
+    (orderRawObj.metadata as Record<string, unknown>).orderDiscount &&
+    typeof (orderRawObj.metadata as Record<string, unknown>).orderDiscount === "object"
+      ? ((orderRawObj.metadata as Record<string, unknown>).orderDiscount as Record<string, unknown>)
+      : null;
+  const appliedDiscountDzd = Number(discountMetaObj?.amountDzd ?? 0) || 0;
+  const itemsSubtotalDzd = lineItems.reduce((sum, item) => sum + (item.lineTotal || item.unitPrice * item.quantity), 0);
+  const numericShippingDzd = Number(String(order.shippingFee ?? "").replace(/[^\d.-]/g, "")) || 0;
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-3 pb-14 md:px-6" dir="rtl">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-3 pb-24 md:px-6 md:pb-14" dir="rtl">
         {/* Sticky Smart Scroll Anchor Bar (offsets cleanly below sticky dashboard header) */}
         <motion.div
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.45, ease: EASE_OUT_CINEMATIC }}
-          className="sticky top-2 z-30 [html[data-navbar-style=sticky]_&]:top-14 flex flex-wrap items-center justify-between gap-2 rounded-2xl border bg-background/90 px-3 py-2 shadow-sm backdrop-blur-md"
+          className="sticky top-2 z-30 [html[data-navbar-style=sticky]_&]:top-14 flex flex-wrap items-center justify-between gap-2 rounded-2xl border bg-background/90 p-2 shadow-sm backdrop-blur-md"
         >
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1">
             <Button
               type="button"
               size="sm"
               variant="ghost"
               onClick={handleBackNavigation}
-              className="min-h-9 sm:min-h-7 gap-1.5 text-xs"
+              className="min-h-9 sm:min-h-7 gap-1.5 rounded-lg ps-2.5 pe-2 text-xs"
             >
               <ArrowRight className="size-3.5" />
               <span>العودة للطلبيات</span>
@@ -431,45 +508,66 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
               size="sm"
               variant="ghost"
               onClick={() => navigateWithOrderTransition(router, overviewHref)}
-              className="min-h-9 sm:min-h-7 text-muted-foreground text-xs"
+              className="min-h-9 sm:min-h-7 rounded-lg text-muted-foreground text-xs"
             >
               الرئيسية
             </Button>
           </div>
 
-          <nav
-            className="flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0"
-            aria-label="التنقل الذكي داخل الطلبية"
-          >
-            {SMART_SECTIONS.map((sec) => {
-              const isActive = activeSection === sec.id;
-              return (
-                <button
-                  key={sec.id}
-                  type="button"
-                  aria-current={isActive ? "location" : undefined}
-                  onClick={() => scrollToSection(sec.id)}
-                  className={`relative min-h-9 sm:min-h-7 shrink-0 rounded-full px-3 py-1 text-xs transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring ${
-                    isActive
-                      ? "font-medium text-primary-foreground"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                  }`}
-                >
-                  {isActive ? (
-                    <motion.span
-                      layoutId="order-detail-active-section-pill"
-                      transition={TAB_INDICATOR_SPRING}
-                      className="absolute inset-0 rounded-full bg-primary shadow-xs"
-                    />
-                  ) : null}
-                  <span className="relative z-10 whitespace-nowrap">{sec.label}</span>
-                </button>
-              );
-            })}
-          </nav>
+          <div className="flex max-w-full items-center gap-2">
+            <nav
+              className="flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0"
+              aria-label="التنقل الذكي داخل الطلبية"
+            >
+              {SMART_SECTIONS.map((sec) => {
+                const isActive = activeSection === sec.id;
+                return (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    aria-current={isActive ? "location" : undefined}
+                    onClick={() => scrollToSection(sec.id)}
+                    className={`relative min-h-9 sm:min-h-7 shrink-0 rounded-lg px-2.5 py-1 text-xs transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring ${
+                      isActive
+                        ? "font-medium text-primary-foreground"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                    }`}
+                  >
+                    {isActive ? (
+                      <motion.span
+                        layoutId="order-detail-active-section-pill"
+                        transition={TAB_INDICATOR_SPRING}
+                        className="absolute inset-0 rounded-lg bg-primary shadow-xs"
+                      />
+                    ) : null}
+                    <span className="relative z-10 whitespace-nowrap">{sec.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Desktop/Tablet-only compact keyboard shortcut hints */}
+            <div
+              className="hidden items-center gap-1.5 border-s ps-2 text-[11px] text-muted-foreground lg:flex"
+              aria-hidden="true"
+            >
+              <span className="inline-flex items-center gap-1">
+                <kbd className="rounded border bg-muted px-1 py-0.5 font-mono text-[10px]">C</kbd>
+                <span>نسخ</span>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <kbd className="rounded border bg-muted px-1 py-0.5 font-mono text-[10px]">1-4</kbd>
+                <span>تبويب</span>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <kbd className="rounded border bg-muted px-1 py-0.5 font-mono text-[10px]">S</kbd>
+                <span>حفظ</span>
+              </span>
+            </div>
+          </div>
         </motion.div>
 
-        {/* Section 1: Hero Header & Quick Actions */}
+        {/* Section 1: Hero Summary Header (Single Smart Stage Primary CTA + Compact Status Menu) */}
         <motion.section
           id="section-summary"
           initial={{ opacity: 0, y: 16 }}
@@ -478,7 +576,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
           className="scroll-mt-28"
         >
           <Card className="overflow-hidden border-primary/15">
-            <CardHeader className="gap-4 bg-muted/30">
+            <CardHeader className="gap-3 bg-muted/30">
               <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
@@ -511,7 +609,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                   <div className="flex flex-wrap items-center gap-3 text-muted-foreground text-xs">
                     <button
                       type="button"
-                      onClick={() => copyValue("orderId", order.id)}
+                      onClick={() => copyValue("orderId", order.id, "تم نسخ رقم الطلبية")}
                       className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-0.5 font-mono text-foreground transition-[background-color,scale] duration-150 ease-out hover:bg-muted enabled:active:scale-[0.96]"
                       dir="ltr"
                     >
@@ -529,97 +627,123 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                   </div>
                 </div>
 
+                {/* Single Smart Stage Primary CTA (AnimatePresence zero-layout-shift morph) + Compact Status Dropdown */}
                 <div className="flex flex-wrap items-center gap-2">
-                  <OrderWhatsAppButton orderId={order.id} mode={workspace} />
-                  {!isTerminal ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setSwitchDialogOpen(true)}
-                      className="gap-1.5"
-                    >
-                      <RefreshCw className="size-3.5" />
-                      <span>تحويل</span>
-                    </Button>
+                  {transitions.length > 0 ? (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={statusBusy}
+                            className="h-9 sm:h-8 gap-1.5 rounded-lg ps-3 pe-2.5 text-xs"
+                          />
+                        }
+                      >
+                        <span>تغيير الحالة</span>
+                        <ChevronDown className="size-3.5 opacity-70" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" dir="rtl" className="min-w-40 text-xs">
+                        {transitions.includes("confirmed") ? (
+                          <DropdownMenuItem onClick={() => void handleUpdateStatus("confirmed")} className="gap-2">
+                            <CheckCircle2 className="size-3.5 text-blue-600 dark:text-blue-400" />
+                            <span>تأكيد الطلبية</span>
+                          </DropdownMenuItem>
+                        ) : null}
+                        {transitions.includes("delivered") ? (
+                          <DropdownMenuItem onClick={() => void handleUpdateStatus("delivered")} className="gap-2">
+                            <CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                            <span>مستلمة (Delivered)</span>
+                          </DropdownMenuItem>
+                        ) : null}
+                        {transitions.includes("returned") ? (
+                          <DropdownMenuItem onClick={() => void handleUpdateStatus("returned")} className="gap-2">
+                            <RotateCcw className="size-3.5 text-orange-600 dark:text-orange-400" />
+                            <span>مرتجعة (Returned)</span>
+                          </DropdownMenuItem>
+                        ) : null}
+                        {transitions.includes("cancelled") ? (
+                          <DropdownMenuItem
+                            variant="destructive"
+                            onClick={() => void handleUpdateStatus("cancelled")}
+                            className="gap-2"
+                          >
+                            <XCircle className="size-3.5" />
+                            <span>إلغاء الطلبية</span>
+                          </DropdownMenuItem>
+                        ) : null}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   ) : null}
-                  {!sentToCourier && !isTerminal ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => setPushDialogOpen(true)}
-                      className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700"
-                    >
-                      <Truck className="size-3.5" />
-                      <span>إرسال للتوصيل</span>
-                    </Button>
-                  ) : null}
+
+                  <div className="flex min-w-[148px] justify-end">
+                    <AnimatePresence initial={false} mode="wait">
+                      {heroPrimaryStage === "push" ? (
+                        <motion.div
+                          key="hero-cta-push"
+                          initial={{ opacity: 0, scale: 0.96 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.96 }}
+                          transition={{ duration: 0.2, ease: ACTION_EASE_OUT }}
+                        >
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => setPushDialogOpen(true)}
+                            className="h-9 sm:h-8 min-w-[148px] gap-1.5 rounded-lg bg-emerald-600 ps-3 pe-2.5 text-white hover:bg-emerald-700"
+                          >
+                            <Truck className="size-3.5" />
+                            <span>إرسال للتوصيل</span>
+                          </Button>
+                        </motion.div>
+                      ) : heroPrimaryStage === "switch" ? (
+                        <motion.div
+                          key="hero-cta-switch"
+                          initial={{ opacity: 0, scale: 0.96 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.96 }}
+                          transition={{ duration: 0.2, ease: ACTION_EASE_OUT }}
+                        >
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => setSwitchDialogOpen(true)}
+                            className="h-9 sm:h-8 min-w-[148px] gap-1.5 rounded-lg bg-amber-600 ps-3 pe-2.5 text-white hover:bg-amber-700"
+                          >
+                            <RefreshCw className="size-3.5" />
+                            <span>تحويل الآن</span>
+                          </Button>
+                        </motion.div>
+                      ) : heroPrimaryStage === "print_label" && labelPdfUrl ? (
+                        <motion.div
+                          key="hero-cta-print"
+                          initial={{ opacity: 0, scale: 0.96 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.96 }}
+                          transition={{ duration: 0.2, ease: ACTION_EASE_OUT }}
+                        >
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => window.open(labelPdfUrl, "_blank", "noopener,noreferrer")}
+                            className="h-9 sm:h-8 min-w-[148px] gap-1.5 rounded-lg ps-3 pe-2.5"
+                          >
+                            <Printer className="size-3.5" />
+                            <span>طباعة البوردورو</span>
+                          </Button>
+                        </motion.div>
+                      ) : null}
+                    </AnimatePresence>
+                  </div>
                 </div>
               </div>
-
-              {/* Outcome status transitions row */}
-              {transitions.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-1.5 border-t pt-3">
-                  <span className="ml-1 text-muted-foreground text-xs">تغيير الحالة:</span>
-                  {transitions.includes("confirmed") ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={statusBusy}
-                      onClick={() => void handleUpdateStatus("confirmed")}
-                      className="gap-1 border-blue-500/40 text-blue-700 hover:bg-blue-500/10 dark:text-blue-300"
-                    >
-                      <CheckCircle2 className="size-3.5" />
-                      <span>تأكيد</span>
-                    </Button>
-                  ) : null}
-                  {transitions.includes("delivered") ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={statusBusy}
-                      onClick={() => void handleUpdateStatus("delivered")}
-                      className="gap-1 border-emerald-500/40 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
-                    >
-                      <CheckCircle2 className="size-3.5" />
-                      <span>مستلمة</span>
-                    </Button>
-                  ) : null}
-                  {transitions.includes("returned") ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={statusBusy}
-                      onClick={() => void handleUpdateStatus("returned")}
-                      className="gap-1 border-orange-500/40 text-orange-700 hover:bg-orange-500/10 dark:text-orange-300"
-                    >
-                      <RotateCcw className="size-3.5" />
-                      <span>مرتجعة</span>
-                    </Button>
-                  ) : null}
-                  {transitions.includes("cancelled") ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={statusBusy}
-                      onClick={() => void handleUpdateStatus("cancelled")}
-                      className="gap-1 border-red-500/40 text-red-700 hover:bg-red-500/10 dark:text-red-300"
-                    >
-                      <XCircle className="size-3.5" />
-                      <span>إلغاء</span>
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null}
             </CardHeader>
           </Card>
         </motion.section>
 
-        {/* Section 2: Delivery Route Map + Origin-to-Destination Telemetry (Delayed Reveal) */}
+        {/* Section 2: Sticky Control Deck (4 cols) + Map & Live Tracker Stack (8 cols) */}
         <motion.section
           id="section-route-map"
           initial={{ opacity: 0, y: 20 }}
@@ -627,18 +751,18 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
           transition={{ duration: 0.58, delay: 0.14, ease: EASE_OUT_CINEMATIC }}
           className="scroll-mt-28 grid grid-cols-1 items-start gap-4 lg:grid-cols-12"
         >
-          <Card className="lg:col-span-4 flex flex-col justify-start">
+          <Card className="lg:col-span-4 flex flex-col justify-start lg:sticky lg:top-28">
             <CardHeader className="pb-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Compass className="size-4 text-primary" />
-                  <CardTitle className="text-base">مسار الإرسال والتحكم</CardTitle>
+                  <CardTitle className="text-base">تحكم الطلبية</CardTitle>
                 </div>
                 <Badge variant="outline" className="text-[10px]">
                   تحكم فوري
                 </Badge>
               </div>
-              <CardDescription className="text-xs">تواصل، تعديل العميل والمنتجات والخصم، ومسار التوصيل</CardDescription>
+              <CardDescription className="text-xs">تواصل، تعديل العميل والمنتجات والخصم</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2.5 text-xs">
               <OrderQuickControlDeck
@@ -646,17 +770,27 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                 trackingCode={trackingCode}
                 sentToCourier={sentToCourier}
                 isTerminal={isTerminal}
-                statusBusy={statusBusy}
                 workspace={workspace}
+                hideSwitchAction={heroPrimaryStage === "switch"}
                 onOpenPushDialog={() => setPushDialogOpen(true)}
                 onOpenSwitchDialog={() => setSwitchDialogOpen(true)}
-                onUpdateStatus={handleUpdateStatus}
                 onOrderPatched={handleOrderPatched}
                 onOrderDeleted={handleBackNavigation}
               />
 
-              <div className="rounded-xl border bg-muted/30 p-2.5 space-y-2">
-                <div className="flex items-start gap-2.5">
+              {/* Desktop/Tablet-only switched-order side-by-side route diff */}
+              {switchedRoute?.previousDestination ? (
+                <div className="hidden items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-2 text-[11px] lg:flex">
+                  <span className="truncate text-muted-foreground">
+                    {switchedRoute.previousDestination.wilayaName || "وجهة سابقة"}
+                  </span>
+                  <ArrowRight className="size-3 shrink-0 rotate-180 text-amber-600" />
+                  <span className="truncate font-semibold text-foreground">{order.wilaya || "—"}</span>
+                </div>
+              ) : null}
+
+              <div className="rounded-2xl border bg-muted/30 p-2 space-y-2">
+                <div className="flex items-start gap-2 rounded-lg bg-background/70 p-2">
                   <Warehouse className="mt-0.5 size-4 shrink-0 text-emerald-600" />
                   <div>
                     <div className="text-muted-foreground">نقطة الانطلاق</div>
@@ -665,7 +799,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                 </div>
 
                 {switchedRoute?.previousDestination ? (
-                  <div className="flex items-start gap-2.5 border-r-2 border-amber-500/50 pr-2">
+                  <div className="flex items-start gap-2 border-r-2 border-amber-500/50 pr-2">
                     <Navigation className="mt-0.5 size-4 shrink-0 text-amber-600" />
                     <div>
                       <div className="text-muted-foreground">نقطة التحويل السابقة</div>
@@ -683,7 +817,7 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                   </div>
                 ) : null}
 
-                <div className="flex items-start gap-2.5">
+                <div className="flex items-start gap-2 rounded-lg bg-background/70 p-2">
                   <MapPin className="mt-0.5 size-4 shrink-0 text-primary" />
                   <div>
                     <div className="text-muted-foreground">وجهة التسليم الحالية</div>
@@ -715,25 +849,11 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                   <span className="text-muted-foreground">شركة التوصيل</span>
                   <span className="font-medium">{order.courierName || (sentToCourier ? "متصل" : "لم يُرسل بعد")}</span>
                 </div>
-                {trackingCode ? (
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <span className="text-muted-foreground">رمز التتبع</span>
-                    <button
-                      type="button"
-                      onClick={() => copyValue("tracking", trackingCode)}
-                      className="inline-flex items-center gap-1 font-mono text-foreground transition-[color,scale] duration-150 ease-out hover:text-primary enabled:active:scale-[0.96]"
-                      dir="ltr"
-                    >
-                      <span>{trackingCode}</span>
-                      <AnimatedCopyIcon copied={copiedKey === "tracking"} className="size-3" />
-                    </button>
-                  </div>
-                ) : null}
               </div>
             </CardContent>
           </Card>
 
-          <div className="lg:col-span-8">
+          <div className="lg:col-span-8 flex flex-col gap-4">
             <AlgeriaMap
               compactRouteView
               orders={[mapSelectedOrder]}
@@ -743,80 +863,70 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
               }}
               selectedOrder={mapSelectedOrder}
             />
+
+            <div id="section-tracking-customer" className="scroll-mt-28">
+              <Card className="overflow-hidden">
+                <CardHeader>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Truck className="size-4 text-primary" />
+                      <CardTitle className="text-base">التتبع المباشر ومحطات الطرد</CardTitle>
+                    </div>
+                    {trackingCode ? (
+                      <Badge
+                        variant="outline"
+                        className="border-emerald-500/30 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300"
+                      >
+                        تتبع حي مفعل
+                      </Badge>
+                    ) : null}
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <AnimatedStageContainer stageKey={trackingCode ? `tracked:${trackingCode}` : "unpushed"}>
+                    {trackingCode ? (
+                      <OrderLiveParcelTracker
+                        order={order}
+                        trackingCode={trackingCode}
+                        distanceKm={distanceKm}
+                        workspace={workspace}
+                        justPushed={isJustPushedActive}
+                        pushedAtIso={justPushedMeta?.orderId === order.id ? justPushedMeta.pushedAtIso : null}
+                        liveTracking={liveTracking}
+                        syncing={trackingSyncing}
+                        onRefreshTracking={() => refreshTracking()}
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed bg-muted/20 px-4 py-8 text-center text-muted-foreground text-xs">
+                        <div className="flex size-10 items-center justify-center rounded-xl border bg-background shadow-2xs">
+                          <Truck className="size-5 text-muted-foreground/75" />
+                        </div>
+                        <div className="space-y-1">
+                          <p className="font-medium text-foreground text-sm">
+                            لم يتم دفع هذه الطلبية إلى شركة التوصيل بعد.
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">
+                            استخدم زر «إرسال للتوصيل» في الأعلى لتتحول البطاقة تلقائياً إلى خريطة التتبع الحية من{" "}
+                            {BISKRA_ORIGIN_HUB.name_ar} إلى {order.wilaya || "وجهة العميل"}.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </AnimatedStageContainer>
+                </CardContent>
+              </Card>
+            </div>
           </div>
         </motion.section>
 
-        {/* Section 3: Live Tracking & Customer / Attribution Info (Delayed Reveal) */}
+        {/* Section 3: Customer/MAJ & Pricing Breakdown Split */}
         <motion.section
-          id="section-tracking-customer"
+          id="section-items-history"
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.58, delay: 0.24, ease: EASE_OUT_CINEMATIC }}
           className="scroll-mt-28 grid grid-cols-1 items-start gap-4 lg:grid-cols-12"
         >
-          <Card className="lg:col-span-6 overflow-hidden">
-            <CardHeader>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Truck className="size-4 text-primary" />
-                  <CardTitle className="text-base">التتبع المباشر ومحطات الطرد</CardTitle>
-                </div>
-                {trackingCode ? (
-                  <Badge
-                    variant="outline"
-                    className="border-emerald-500/30 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300"
-                  >
-                    تتبع حي مفعل
-                  </Badge>
-                ) : null}
-              </div>
-            </CardHeader>
-            <CardContent>
-              <AnimatedStageContainer stageKey={trackingCode ? `tracked:${trackingCode}` : "unpushed"}>
-                {trackingCode ? (
-                  <OrderLiveParcelTracker
-                    order={order}
-                    trackingCode={trackingCode}
-                    distanceKm={distanceKm}
-                    workspace={workspace}
-                    justPushed={isJustPushedActive}
-                    pushedAtIso={justPushedMeta?.orderId === order.id ? justPushedMeta.pushedAtIso : null}
-                    liveTracking={liveTracking}
-                    syncing={trackingSyncing}
-                    onRefreshTracking={() => refreshTracking()}
-                  />
-                ) : (
-                  <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed bg-muted/20 px-4 py-10 text-center text-muted-foreground text-xs">
-                    <div className="flex size-11 items-center justify-center rounded-2xl border bg-background shadow-2xs">
-                      <Truck className="size-5 text-muted-foreground/75" />
-                    </div>
-                    <div className="space-y-1">
-                      <p className="font-medium text-foreground text-sm">
-                        لم يتم دفع هذه الطلبية إلى شركة التوصيل بعد.
-                      </p>
-                      <p className="text-[11px] text-muted-foreground">
-                        بمجرد الإرسال، ستتحول البطاقة مباشرة إلى خريطة التتبع الحية ومحطات الطرد من مركز{" "}
-                        {BISKRA_ORIGIN_HUB.name_ar} إلى {order.wilaya || "وجهة العميل"}.
-                      </p>
-                    </div>
-                    {!isTerminal ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setPushDialogOpen(true)}
-                        className="mt-0.5 gap-1.5 transition-[background-color,border-color,scale] duration-150 ease-out hover:border-emerald-500/50 hover:bg-emerald-500/10 hover:text-emerald-700 enabled:active:scale-[0.96] dark:hover:text-emerald-300"
-                      >
-                        <Send className="size-3.5" />
-                        <span>إرسال إلى التوصيل الآن</span>
-                      </Button>
-                    ) : null}
-                  </div>
-                )}
-              </AnimatedStageContainer>
-            </CardContent>
-          </Card>
-
           <Card className="lg:col-span-6">
             <CardHeader>
               <div className="flex items-center gap-2">
@@ -825,13 +935,6 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
               </div>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
-              <div className="flex items-center justify-between border-b pb-2.5">
-                <span className="text-muted-foreground text-xs flex items-center gap-1.5">
-                  <User className="size-3.5" />
-                  العميل
-                </span>
-                <span className="font-semibold">{order.customer || "—"}</span>
-              </div>
               <div className="flex items-center justify-between border-b pb-2.5">
                 <span className="text-muted-foreground text-xs flex items-center gap-1.5">
                   <Phone className="size-3.5" />
@@ -854,9 +957,9 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                       type="button"
                       size="icon-xs"
                       variant="ghost"
-                      onClick={() => copyValue("phone", order.phone)}
+                      onClick={() => copyValue("phone", order.phone, "تم نسخ رقم الهاتف")}
                       aria-label="نسخ رقم الهاتف"
-                      className="size-9 sm:size-7 transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
+                      className="size-9 sm:size-7 rounded-lg transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
                     >
                       <AnimatedCopyIcon copied={copiedKey === "phone"} className="size-3.5 sm:size-3" />
                     </Button>
@@ -918,17 +1021,8 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
               </div>
             </CardContent>
           </Card>
-        </motion.section>
 
-        {/* Section 4: Line Items, Pricing Breakdown & Conversion History */}
-        <motion.section
-          id="section-items-history"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.58, delay: 0.32, ease: EASE_OUT_CINEMATIC }}
-          className="scroll-mt-28 grid grid-cols-1 gap-4 lg:grid-cols-12"
-        >
-          <Card className={order.conversions && order.conversions.length > 0 ? "lg:col-span-7" : "lg:col-span-12"}>
+          <Card className="lg:col-span-6">
             <CardHeader>
               <div className="flex items-center gap-2">
                 <Package className="size-4 text-primary" />
@@ -957,6 +1051,24 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
                 <div className="rounded-xl border p-3 text-foreground">{order.items}</div>
               )}
 
+              {/* Desktop/Tablet-only compact Unit Economics / Net COD Breakdown */}
+              <div className="hidden grid-cols-3 gap-2 rounded-xl border bg-muted/20 p-2 text-center text-xs md:grid">
+                <div className="rounded-lg bg-background p-2">
+                  <div className="text-[11px] text-muted-foreground">المنتجات</div>
+                  <div className="mt-0.5 font-semibold tabular-nums">{formatDzd(itemsSubtotalDzd)}</div>
+                </div>
+                <div className="rounded-lg bg-background p-2">
+                  <div className="text-[11px] text-muted-foreground">الخصم</div>
+                  <div className="mt-0.5 font-semibold text-emerald-600 tabular-nums dark:text-emerald-400">
+                    {appliedDiscountDzd > 0 ? `-${formatDzd(appliedDiscountDzd)}` : "0 د.ج"}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-background p-2">
+                  <div className="text-[11px] text-muted-foreground">الشحن</div>
+                  <div className="mt-0.5 font-semibold tabular-nums">{formatDzd(numericShippingDzd)}</div>
+                </div>
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/40 px-3.5 py-2.5">
                 <span className="text-xs sm:text-sm text-muted-foreground">
                   سعر المنتجات + التوصيل ({order.shippingFee || "0 د.ج"})
@@ -967,14 +1079,14 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
           </Card>
 
           {order.conversions && order.conversions.length > 0 ? (
-            <Card className="lg:col-span-5">
+            <Card className="lg:col-span-12">
               <CardHeader>
                 <div className="flex items-center gap-2">
                   <History className="size-4 text-amber-600" />
                   <CardTitle className="text-base">سجل التحويلات ({order.conversions.length})</CardTitle>
                 </div>
               </CardHeader>
-              <CardContent className="space-y-2 text-xs">
+              <CardContent className="grid grid-cols-1 gap-2 text-xs md:grid-cols-2">
                 {order.conversions.map((c, idx) => (
                   <div
                     key={String(c.conversion_id ?? `${c.timestamp_utc ?? idx}-${idx}`)}
@@ -993,6 +1105,54 @@ export function OrderDetailRouteView({ orderId, workspace }: OrderDetailRouteVie
             </Card>
           ) : null}
         </motion.section>
+
+        {/* Mobile-only Sticky Bottom Quick-Action Bar */}
+        <div
+          className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t bg-background/95 px-3 py-2 backdrop-blur-md md:hidden"
+          dir="rtl"
+        >
+          {order.phone ? (
+            <a
+              href={`tel:${order.phone}`}
+              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border bg-background px-3 font-medium text-xs text-foreground shadow-2xs active:scale-[0.97]"
+            >
+              <Phone className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>اتصال</span>
+            </a>
+          ) : null}
+          <OrderWhatsAppButton orderId={order.id} mode={workspace} className="min-h-10 rounded-lg" />
+          {heroPrimaryStage === "push" ? (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setPushDialogOpen(true)}
+              className="min-h-10 flex-1 gap-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+            >
+              <Truck className="size-3.5" />
+              <span>إرسال للتوصيل</span>
+            </Button>
+          ) : heroPrimaryStage === "switch" ? (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setSwitchDialogOpen(true)}
+              className="min-h-10 flex-1 gap-1.5 rounded-lg bg-amber-600 text-white hover:bg-amber-700"
+            >
+              <RefreshCw className="size-3.5" />
+              <span>تحويل الآن</span>
+            </Button>
+          ) : heroPrimaryStage === "print_label" && labelPdfUrl ? (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => window.open(labelPdfUrl, "_blank", "noopener,noreferrer")}
+              className="min-h-10 flex-1 gap-1.5 rounded-lg"
+            >
+              <Printer className="size-3.5" />
+              <span>طباعة البوردورو</span>
+            </Button>
+          ) : null}
+        </div>
 
         <OrderPushDialog
           order={order}

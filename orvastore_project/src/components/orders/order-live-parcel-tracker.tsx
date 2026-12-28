@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { ExternalLink, Printer, RefreshCw, Sparkles, Truck } from "lucide-react";
+import { RefreshCw, Sparkles, Truck } from "lucide-react";
 
 import {
   type OrderRow,
@@ -26,7 +26,7 @@ import { BISKRA_ORIGIN_HUB } from "@/data/geoalgeria/geo-helper";
 import type { ParcelLocationStage } from "@/lib/couriers/types";
 import { classifyParcelLocationStage } from "@/lib/delivery/courier-status-mapper";
 import { orvaFetch } from "@/lib/orva-api";
-import { workspaceOrdersActionUrl, workspaceOrdersApi } from "@/lib/workspace/workspace-api";
+import { workspaceOrdersApi } from "@/lib/workspace/workspace-api";
 import type { WorkspaceAudience } from "@/lib/workspace/workspace-types";
 
 const DAY_MS = 86_400_000;
@@ -347,11 +347,6 @@ export function OrderLiveParcelTracker({
     [order, trackingCode, distanceKm, liveTracking, pushedAtIso],
   );
 
-  const labelPdfUrl = React.useMemo(
-    () => workspaceOrdersActionUrl(workspace, "label_pdf", `tracking=${encodeURIComponent(trackingCode)}`),
-    [workspace, trackingCode],
-  );
-
   const handleCopyTracking = React.useCallback(() => {
     navigator.clipboard
       ?.writeText(trackingCode)
@@ -367,18 +362,21 @@ export function OrderLiveParcelTracker({
 
   return (
     <div className="space-y-3" dir="rtl">
-      {/* Compact Header Strip: Courier Badge + Copyable Tracking Pill + Label Print + Sync */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-muted/30 px-3 py-2">
+      {/* Compact Header Strip: Courier Badge + Single Copyable Tracking Pill + Sync */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-muted/30 p-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <Badge
             variant="outline"
-            className="gap-1.5 border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+            className="gap-1.5 rounded-lg border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
           >
             <Truck className="size-3" />
             <span>{model.courierDisplayName}</span>
           </Badge>
           {justPushed ? (
-            <Badge variant="outline" className="gap-1 border-primary/30 bg-primary/10 text-[10px] text-primary">
+            <Badge
+              variant="outline"
+              className="gap-1 rounded-lg border-primary/30 bg-primary/10 text-[10px] text-primary"
+            >
               <Sparkles className="size-2.5" />
               <span>تم الدفع للتو</span>
             </Badge>
@@ -396,18 +394,7 @@ export function OrderLiveParcelTracker({
           </button>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            onClick={() => window.open(labelPdfUrl, "_blank", "noopener,noreferrer")}
-            className="h-9 sm:h-7 gap-1 text-xs sm:text-[11px] transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
-          >
-            <Printer className="size-3.5 sm:size-3" />
-            <span>البوردورو</span>
-            <ExternalLink className="size-2.5 opacity-60" />
-          </Button>
+        <div className="flex shrink-0 items-center gap-1.5">
           {onRefreshTracking ? (
             <Button
               type="button"
@@ -417,7 +404,7 @@ export function OrderLiveParcelTracker({
               onClick={() => void onRefreshTracking()}
               title="تحديث حالة التتبع من شركة التوصيل"
               aria-label="تحديث حالة التتبع من شركة التوصيل"
-              className="size-9 sm:size-7 transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
+              className="size-9 sm:size-7 rounded-lg transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
             >
               <RefreshCw className={`size-4 sm:size-3.5 ${syncing ? "animate-spin text-primary" : ""}`} />
             </Button>

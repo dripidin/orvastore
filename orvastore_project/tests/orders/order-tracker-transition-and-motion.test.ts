@@ -340,7 +340,7 @@ function run() {
   );
   check(
     algeriaMapSrc.includes("compactRouteView?: boolean") &&
-      algeriaMapSrc.includes("h-[340px] sm:h-[430px]") &&
+      algeriaMapSrc.includes("h-[300px] sm:h-[360px]") &&
       routeViewSrc.includes("compactRouteView"),
     "AlgeriaMap supports compactRouteView for balanced Order Detail height without altering Logistics Hub map",
   );
@@ -348,6 +348,39 @@ function run() {
   check(
     !hasEmojiIcons && trackingPanelSrc.includes("<Clock") && liveTrackerSrc.includes("size-9 sm:size-7"),
     "ShipmentTrackingPanel uses crisp Lucide SVG icons instead of Unicode emojis and OrderLiveParcelTracker honors mobile touch sizes",
+  );
+
+  console.log("\n── 9. Stitch De-duplication, Smart Stage CTA & Mobile/Desktop Ergonomics ──");
+  const heroSectionBlock = routeViewSrc.split('id="section-summary"')[1]?.split('id="section-route-map"')[0] ?? "";
+  check(
+    !heroSectionBlock.includes("<OrderWhatsAppButton") &&
+      heroSectionBlock.includes("hero-cta-push") &&
+      heroSectionBlock.includes("hero-cta-switch") &&
+      heroSectionBlock.includes("hero-cta-print") &&
+      heroSectionBlock.includes("min-w-[148px]") &&
+      heroSectionBlock.includes("<DropdownMenu"),
+    "Hero header uses a single Smart Stage Primary CTA with zero-layout-shift AnimatePresence slot and compact status DropdownMenu (no duplicate WhatsApp)",
+  );
+  check(
+    !liveTrackerSrc.includes("البوردورو") &&
+      !controlDeckSrc.includes("البوردورو") &&
+      !controlDeckSrc.includes("تحويل الزبون") &&
+      !controlDeckSrc.includes("statusBusy") &&
+      !controlDeckSrc.includes("onUpdateStatus"),
+    "Duplicate البوردورو / تحويل الزبون buttons and unused statusBusy/onUpdateStatus props are removed from tracker strip and control deck",
+  );
+  check(
+    routeViewSrc.includes("orva:order-control-tab") &&
+      routeViewSrc.includes("orva:order-control-save") &&
+      !routeViewSrc.includes("Ctrl+S") &&
+      !controlDeckSrc.includes("Ctrl+S") &&
+      routeViewSrc.includes('hideSwitchAction={heroPrimaryStage === "switch"}') &&
+      routeViewSrc.includes("md:hidden") &&
+      routeViewSrc.includes("lg:sticky lg:top-28") &&
+      controlDeckSrc.includes("orva:order-control-tab") &&
+      controlDeckSrc.includes("orva:order-control-save") &&
+      controlDeckSrc.includes("min-h-9 sm:min-h-6"),
+    "Desktop keyboard shortcuts (C, S without Ctrl+S collision, 1-4), sticky control column, mobile-only sticky bottom bar (md:hidden), and min-h-9 preset targets are wired",
   );
 
   console.log(`\nALL ${passed} ORDER TRACKER & MOTION TRANSITION CHECKS PASSED!`);

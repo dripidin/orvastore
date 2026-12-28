@@ -6,10 +6,12 @@ import * as React from "react";
 import { AppSidebar } from "@/app/(main)/dashboard/_components/sidebar/app-sidebar";
 import { Separator } from "@/components/ui/separator";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { APP_CONFIG } from "@/config/app-config";
 import { AdminLocaleProvider, useAdminLocale } from "@/lib/i18n/admin-locale";
 import { cn } from "@/lib/utils";
 import { getPreference } from "@/server/server-actions";
 
+import { AbandonedOrdersSessionDialog } from "./_components/abandoned-orders-session-dialog";
 import { AdminSessionGate } from "./_components/admin-session-gate";
 import { HeaderQuickDock } from "./_components/header/header-quick-dock";
 import { LayoutControls } from "./_components/header/layout-controls";
@@ -41,6 +43,7 @@ function DashboardShell({
       </a>
       <OrderSoundWatcher />
       <TeamChatWatcher />
+      <AbandonedOrdersSessionDialog />
       <OrvaAgentProvider>
         <SidebarProvider
           dir={dir}
@@ -95,6 +98,27 @@ function DashboardShell({
             >
               {children}
             </main>
+            <footer className="flex h-8 shrink-0 items-center justify-between gap-2 border-border/60 border-t bg-background/60 px-4 text-[11px] text-muted-foreground md:px-6">
+              <a
+                href="https://www.instagram.com/dripidin/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 font-medium transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                dir="ltr"
+              >
+                <img
+                  src="/brand/dripidin.png"
+                  alt="DRIPIDIN"
+                  width={16}
+                  height={16}
+                  className="size-4 rounded-[3px] border border-border/60 object-cover"
+                />
+                <span>@dripidin</span>
+              </a>
+              <span className="font-mono text-[10px] tabular-nums" dir="ltr">
+                v{APP_CONFIG.version}
+              </span>
+            </footer>
           </SidebarInset>
         </SidebarProvider>
       </OrvaAgentProvider>

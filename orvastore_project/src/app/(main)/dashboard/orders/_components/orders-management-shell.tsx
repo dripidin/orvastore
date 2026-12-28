@@ -1,6 +1,9 @@
 "use client";
 
+import { Suspense, useEffect, useState } from "react";
+
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 
 import { BarChart3, RefreshCw, Settings2, ShoppingBag, ShoppingCart } from "lucide-react";
 
@@ -18,7 +21,14 @@ import { RecentOrders } from "../../ecommerce/_components/recent-orders";
 
 function OrdersManagementContent({ workspace }: { workspace: "admin" | "member" }) {
   const { allOrders, isRefreshing, refreshAll, formattedToday } = useEcommerceOverview();
+  const searchParams = useSearchParams();
+  const requestedTab = searchParams.get("tab") === "abandoned" ? "abandoned" : "orders";
+  const [activeTab, setActiveTab] = useState<"orders" | "abandoned">(requestedTab);
   const showAdminLinks = workspace === "admin";
+
+  useEffect(() => {
+    setActiveTab(requestedTab);
+  }, [requestedTab]);
 
   return (
     <div className="flex flex-col gap-4" dir="rtl">
@@ -73,7 +83,13 @@ function OrdersManagementContent({ workspace }: { workspace: "admin" | "member" 
         </div>
       </div>
 
-      <Tabs defaultValue="orders" className="w-full">
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => {
+          if (value === "orders" || value === "abandoned") setActiveTab(value);
+        }}
+        className="w-full"
+      >
         <TabsList>
           <TabsTrigger value="orders" className="gap-1.5 text-xs">
             <ShoppingCart className="size-3.5" aria-hidden="true" />
@@ -101,7 +117,9 @@ function OrdersManagementContent({ workspace }: { workspace: "admin" | "member" 
 export function OrdersManagementShell({ workspace = "admin" }: { workspace?: "admin" | "member" } = {}) {
   return (
     <EcommerceOverviewProvider>
-      <OrdersManagementContent workspace={workspace} />
+      <Suspense fallback={null}>
+        <OrdersManagementContent workspace={workspace} />
+      </Suspense>
     </EcommerceOverviewProvider>
   );
 }

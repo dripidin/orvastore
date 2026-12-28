@@ -19,6 +19,7 @@ import {
   Zap,
 } from "lucide-react";
 
+import { AssistantConnectSection } from "@/components/integrations/assistant-connect-section";
 import { Badge as ReuiBadge } from "@/components/reui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -95,6 +96,8 @@ export interface AiGatewayPanelProps {
   onSaveImageStudio: (next: ImageStudioProviderConfig) => Promise<void>;
   onClearImageStudioSecret: (field: "cloudflareApiToken" | "openaiCompatibleApiKey") => Promise<void>;
   isDirty?: boolean;
+  mcpEnabled?: boolean;
+  mcpUrl?: string;
 }
 
 export function AiGatewayPanel({
@@ -129,6 +132,8 @@ export function AiGatewayPanel({
   onSaveImageStudio,
   onClearImageStudioSecret,
   isDirty = false,
+  mcpEnabled = process.env.NEXT_PUBLIC_MCP_ENABLED === "true",
+  mcpUrl = process.env.NEXT_PUBLIC_MCP_URL ?? "http://127.0.0.1:3000/mcp/",
 }: AiGatewayPanelProps) {
   const [showGeminiKey, setShowGeminiKey] = React.useState(false);
   const [advancedOpen, setAdvancedOpen] = React.useState(false);
@@ -452,6 +457,8 @@ export function AiGatewayPanel({
           </Button>
         </CardFooter>
       </Card>
+
+      <AssistantConnectSection enabled={mcpEnabled} mcpUrl={mcpUrl} />
 
       <ImageStudioProviderCard
         value={imageStudioConfig}

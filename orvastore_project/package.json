@@ -23,7 +23,9 @@
     "test:phase8a1": "ts-node -P tsconfig.scripts.json ../../scripts/audit-phase8a1-suite.js"
   },
   "lint-staged": {
-    "*.{js,ts,jsx,tsx}": ["biome check --write --no-errors-on-unmatched"]
+    "*.{js,ts,jsx,tsx}": [
+      "biome check --write --no-errors-on-unmatched"
+    ]
   },
   "dependencies": {
     "@animate-ui/react": "^2.4.6",
@@ -52,6 +54,7 @@
     "geist": "^1.7.2",
     "imapflow": "^2.11.0",
     "input-otp": "^1.5.0",
+    "jose": "^6.3.1",
     "lucide-react": "^1.68.0",
     "mailparser": "^3.15.0",
     "motion": "^14.14.0",

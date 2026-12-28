@@ -5,6 +5,7 @@ import * as React from "react";
 
 import { LockKeyhole, RefreshCw, Sparkles } from "lucide-react";
 
+import { clearAbandonedDialogSeen } from "@/app/(main)/dashboard/_components/abandoned-orders-session-dialog";
 import { AdminGateSkeleton } from "@/components/skeletons/dashboard-skeletons";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -232,6 +233,7 @@ export function AdminSessionGate({ children }: { children: ReactNode }) {
       if (typeof window !== "undefined") {
         localStorage.setItem("orva_demo_session_active", "false");
         localStorage.removeItem("orva_admin_token");
+        clearAbandonedDialogSeen();
       }
       setState("signed-out");
       setPassword("");

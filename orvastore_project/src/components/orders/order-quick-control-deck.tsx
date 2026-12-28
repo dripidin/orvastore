@@ -11,11 +11,9 @@ import {
   Percent,
   Phone,
   Plus,
-  Printer,
   RefreshCw,
   SlidersHorizontal,
   Trash2,
-  Truck,
   User,
 } from "lucide-react";
 import { motion } from "motion/react";
@@ -59,11 +57,13 @@ export interface OrderQuickControlDeckProps {
   trackingCode: string;
   sentToCourier: boolean;
   isTerminal: boolean;
-  statusBusy: boolean;
   workspace: WorkspaceAudience;
+  /** When true, suppresses the inline Switch button because Hero promoted it as the primary stage CTA. */
+  hideSwitchAction?: boolean;
+  /** When true (default), suppresses the inline Push button because Hero owns the single primary CTA. */
+  hidePushAction?: boolean;
   onOpenPushDialog: () => void;
   onOpenSwitchDialog: () => void;
-  onUpdateStatus: (nextStatus: string) => Promise<void> | void;
   onOrderPatched: (patch: Partial<OrderRow>, rawPatch?: Record<string, unknown>) => void;
   onOrderDeleted: () => void;
 }
@@ -74,6 +74,8 @@ export function OrderQuickControlDeck({
   sentToCourier,
   isTerminal,
   workspace,
+  hideSwitchAction = false,
+  hidePushAction = true,
   onOpenPushDialog,
   onOpenSwitchDialog,
   onOrderPatched,
@@ -570,70 +572,76 @@ export function OrderQuickControlDeck({
 
   const deckRef = React.useRef<HTMLDivElement | null>(null);
 
+  // Save active dirty tab on plain "S" shortcut (avoids browser Save-As dialog)
   React.useEffect(() => {
-    const node = deckRef.current;
-    if (!node) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        if (activeTab === "contact" && isContactDirty) void handleSaveContact();
-        else if (activeTab === "items" && isItemsDirty) void handleSaveItems();
-        else if (activeTab === "discount" && isDiscountDirty) void applyDiscountAmount(parsedDiscount);
-      }
+    const onSaveShortcut = () => {
+      if (activeTab === "contact" && isContactDirty) void handleSaveContact();
+      else if (activeTab === "items" && isItemsDirty) void handleSaveItems();
+      else if (activeTab === "discount" && isDiscountDirty) void applyDiscountAmount(parsedDiscount);
     };
-    node.addEventListener("keydown", onKeyDown);
-    return () => node.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("orva:order-control-save", onSaveShortcut);
+    return () => window.removeEventListener("orva:order-control-save", onSaveShortcut);
   });
 
-  const labelPdfUrl = trackingCode
-    ? workspaceOrdersActionUrl(workspace, "label_pdf", `tracking=${encodeURIComponent(trackingCode)}`)
-    : null;
+  // Listen for desktop keyboard tab shortcuts (1–4) dispatched by OrderDetailRouteView
+  React.useEffect(() => {
+    const onTabShortcut = (event: Event) => {
+      const custom = event as CustomEvent<{ tab?: ControlTabId }>;
+      const next = custom.detail?.tab;
+      if (next && CONTROL_TABS.some((t) => t.id === next)) {
+        setActiveTab(next);
+      }
+    };
+    window.addEventListener("orva:order-control-tab", onTabShortcut);
+    return () => window.removeEventListener("orva:order-control-tab", onTabShortcut);
+  }, []);
+
+  void trackingCode;
 
   return (
     <div
       ref={deckRef}
       data-unsaved={unsavedAttr(anyUnsaved)}
-      className="rounded-2xl border border-border/80 bg-muted/25 p-2.5 space-y-2.5"
+      className="rounded-2xl border border-border/80 bg-muted/25 p-2 space-y-2.5"
       dir="rtl"
     >
-      {/* 1. Direct 1-Tap Contact & Dispatch Dock */}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* 1. Direct 1-Tap Contact & Contextual Switch Dock */}
+      <div className="flex flex-wrap items-center gap-1.5">
         {order.phone ? (
           <a
             href={`tel:${order.phone}`}
-            className="inline-flex min-h-10 sm:min-h-7 flex-1 items-center justify-center gap-1 rounded-xl border bg-background px-2.5 font-medium text-xs text-foreground shadow-2xs transition-[background-color,border-color,scale] duration-150 ease-out hover:bg-muted active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
+            className="inline-flex min-h-10 sm:min-h-7 flex-1 items-center justify-center gap-1 rounded-lg border bg-background ps-2.5 pe-2 font-medium text-xs text-foreground shadow-2xs transition-[background-color,border-color,scale] duration-150 ease-out hover:bg-muted active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
           >
             <Phone className="size-3.5 text-emerald-600 dark:text-emerald-400" />
             <span>اتصال</span>
           </a>
         ) : null}
 
-        <OrderWhatsAppButton orderId={order.id} mode={workspace} className="min-h-10 sm:min-h-7" />
+        <OrderWhatsAppButton orderId={order.id} mode={workspace} className="min-h-10 sm:min-h-7 rounded-lg" />
 
         <button
           type="button"
           onClick={handleCopySlip}
-          className="inline-flex min-h-10 sm:min-h-7 items-center justify-center gap-1 rounded-xl border bg-background px-2.5 font-medium text-xs text-foreground shadow-2xs transition-[background-color,border-color,scale] duration-150 ease-out hover:bg-muted enabled:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
+          className="inline-flex min-h-10 sm:min-h-7 items-center justify-center gap-1 rounded-lg border bg-background ps-2.5 pe-2 font-medium text-xs text-foreground shadow-2xs transition-[background-color,border-color,scale] duration-150 ease-out hover:bg-muted enabled:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
           title="نسخ ملخص الطلبية"
         >
           <AnimatedCopyIcon copied={copiedSlip} className="size-3.5" />
           <span>نسخ</span>
         </button>
 
-        {!sentToCourier && !isTerminal ? (
+        {!hidePushAction && !sentToCourier && !isTerminal ? (
           <button
             type="button"
             onClick={onOpenPushDialog}
-            className="inline-flex min-h-10 sm:min-h-7 items-center justify-center gap-1 rounded-xl bg-emerald-600 px-3 font-semibold text-xs text-white shadow-2xs transition-[background-color,scale] duration-150 ease-out hover:bg-emerald-700 enabled:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
+            className="inline-flex min-h-10 sm:min-h-7 items-center justify-center gap-1 rounded-lg bg-emerald-600 px-3 font-semibold text-xs text-white shadow-2xs transition-[background-color,scale] duration-150 ease-out hover:bg-emerald-700 enabled:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
           >
-            <Truck className="size-3.5" />
             <span>إرسال</span>
           </button>
-        ) : !isTerminal ? (
+        ) : !hideSwitchAction && sentToCourier && !isTerminal ? (
           <button
             type="button"
             onClick={onOpenSwitchDialog}
-            className="inline-flex min-h-10 sm:min-h-7 items-center justify-center gap-1 rounded-xl border bg-background px-2.5 font-medium text-xs text-foreground shadow-2xs transition-[background-color,scale] duration-150 ease-out hover:bg-muted enabled:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
+            className="inline-flex min-h-10 sm:min-h-7 items-center justify-center gap-1 rounded-lg border bg-background ps-2.5 pe-2 font-medium text-xs text-foreground shadow-2xs transition-[background-color,scale] duration-150 ease-out hover:bg-muted enabled:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
           >
             <RefreshCw className="size-3.5 text-amber-600" />
             <span>تحويل</span>
@@ -758,7 +766,7 @@ export function OrderQuickControlDeck({
                     <button
                       type="button"
                       onClick={() => setDeliveryModeDraft("home")}
-                      className={`min-h-8 sm:min-h-6 rounded-md px-2.5 text-[11px] transition-colors ${
+                      className={`min-h-9 sm:min-h-6 rounded-md px-2.5 text-[11px] transition-colors ${
                         deliveryModeDraft === "home"
                           ? "bg-primary font-medium text-primary-foreground"
                           : "text-muted-foreground hover:text-foreground"
@@ -769,7 +777,7 @@ export function OrderQuickControlDeck({
                     <button
                       type="button"
                       onClick={() => setDeliveryModeDraft("desk")}
-                      className={`min-h-8 sm:min-h-6 rounded-md px-2.5 text-[11px] transition-colors ${
+                      className={`min-h-9 sm:min-h-6 rounded-md px-2.5 text-[11px] transition-colors ${
                         deliveryModeDraft === "desk"
                           ? "bg-primary font-medium text-primary-foreground"
                           : "text-muted-foreground hover:text-foreground"
@@ -790,7 +798,7 @@ export function OrderQuickControlDeck({
 
               <div className="flex items-center justify-between gap-2 pt-0.5">
                 <span className="text-[11px] text-muted-foreground">
-                  {isContactDirty ? "تعديلات غير محفوظة (Ctrl+S)" : "البيانات محدّثة"}
+                  {isContactDirty ? "تعديلات غير محفوظة (S)" : "البيانات محدّثة"}
                 </span>
                 <Button
                   type="submit"
@@ -912,7 +920,7 @@ export function OrderQuickControlDeck({
                     key={preset}
                     type="button"
                     onClick={() => setDiscountDraft(String(preset))}
-                    className="min-h-8 sm:min-h-6 rounded-lg border bg-background px-2.5 py-1 font-mono text-[11px] hover:bg-muted enabled:active:scale-[0.96]"
+                    className="min-h-9 sm:min-h-6 rounded-lg border bg-background px-2.5 py-1 font-mono text-[11px] hover:bg-muted enabled:active:scale-[0.96]"
                   >
                     -{preset}
                   </button>
@@ -921,7 +929,7 @@ export function OrderQuickControlDeck({
                   <button
                     type="button"
                     onClick={() => setDiscountDraft(String(shippingFeeDzd))}
-                    className="min-h-8 sm:min-h-6 rounded-lg border bg-background px-2.5 py-1 text-[11px] hover:bg-muted enabled:active:scale-[0.96]"
+                    className="min-h-9 sm:min-h-6 rounded-lg border bg-background px-2.5 py-1 text-[11px] hover:bg-muted enabled:active:scale-[0.96]"
                   >
                     شحن مجاني
                   </button>
@@ -930,7 +938,7 @@ export function OrderQuickControlDeck({
                   <button
                     type="button"
                     onClick={() => setDiscountDraft("0")}
-                    className="min-h-8 sm:min-h-6 rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-1 text-[11px] text-destructive hover:bg-destructive/10 enabled:active:scale-[0.96]"
+                    className="min-h-9 sm:min-h-6 rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-1 text-[11px] text-destructive hover:bg-destructive/10 enabled:active:scale-[0.96]"
                   >
                     إلغاء (0)
                   </button>
@@ -1009,35 +1017,8 @@ export function OrderQuickControlDeck({
                 </div>
               ) : null}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  {labelPdfUrl ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => window.open(labelPdfUrl, "_blank", "noopener,noreferrer")}
-                      className="h-9 sm:h-7 gap-1 text-xs sm:text-[11px]"
-                    >
-                      <Printer className="size-3.5 sm:size-3" />
-                      <span>البوردورو</span>
-                    </Button>
-                  ) : null}
-                  {!isTerminal ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={onOpenSwitchDialog}
-                      className="h-9 sm:h-7 gap-1 text-xs sm:text-[11px]"
-                    >
-                      <RefreshCw className="size-3.5 sm:size-3" />
-                      <span>تحويل الزبون</span>
-                    </Button>
-                  ) : null}
-                </div>
-
-                {workspace === "admin" ? (
+              {workspace === "admin" ? (
+                <div className="flex items-center justify-end border-t pt-2">
                   <Button
                     type="button"
                     size="sm"
@@ -1051,10 +1032,10 @@ export function OrderQuickControlDeck({
                     ) : (
                       <Trash2 className="size-3.5 sm:size-3" />
                     )}
-                    <span>حذف</span>
+                    <span>حذف الطلبية</span>
                   </Button>
-                ) : null}
-              </div>
+                </div>
+              ) : null}
             </div>
           )}
         </AnimatedStageContainer>

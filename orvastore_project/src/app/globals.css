@@ -428,3 +428,59 @@ html[data-order-transition="true"]::view-transition-new(root) {
   border-start-end-radius: inherit;
   background: linear-gradient(90deg, transparent 8%, #ff7300 29%, #00e5ff 50%, #ff8811 71%, transparent 92%);
 }
+
+/* ORVA AI Assistant Connect Cards — semantic travelling light & monochrome SVG mask */
+@property --orva-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes orva-ray-spin {
+  to {
+    --orva-angle: 360deg;
+  }
+}
+
+/* Logos are drawn in the current text color through a mask, so they follow the theme. */
+.orva-logo {
+  -webkit-mask: var(--logo) center / contain no-repeat;
+  mask: var(--logo) center / contain no-repeat;
+}
+
+.orva-ray-card {
+  position: relative;
+}
+
+/* The travelling light: a 1px conic gradient on the border only. */
+.orva-ray-card::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: conic-gradient(from var(--orva-angle), transparent 0deg 280deg, var(--ring) 325deg, transparent 360deg);
+  -webkit-mask:
+    linear-gradient(var(--foreground) 0 0) content-box,
+    linear-gradient(var(--foreground) 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(var(--foreground) 0 0) content-box,
+    linear-gradient(var(--foreground) 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+
+.orva-ray-card:is(:hover, :has(:focus-visible))::before {
+  opacity: 1;
+  animation: orva-ray-spin 5s linear infinite;
+}
+
+/* Reduced motion: keep the light visible on hover, but stop it moving. */
+@media (prefers-reduced-motion: reduce) {
+  .orva-ray-card::before {
+    animation: none !important;
+  }
+}

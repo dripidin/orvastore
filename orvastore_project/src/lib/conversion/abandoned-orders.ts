@@ -56,8 +56,175 @@ const g = globalThis as {
   __orvaAbandonedMysqlDisabled?: boolean;
 };
 
+function seedDevAbandonedOrders(store: Map<string, AbandonedOrderRecord>): void {
+  if (process.env.NODE_ENV !== "development" || store.size > 0) return;
+  const now = Date.now();
+  const samples: Array<{
+    id: string;
+    name: string;
+    phone: string;
+    wilayaCode: number;
+    wilayaName: string;
+    communeName: string;
+    packId: string;
+    productName: string;
+    total: number;
+    status: AbandonedOrderStatus;
+    recoveredOrderId: string | null;
+    utm: string;
+    hoursAgo: number;
+  }> = [
+    {
+      id: "abn-dev-101",
+      name: "حسام بلعيد",
+      phone: "0554128934",
+      wilayaCode: 16,
+      wilayaName: "الجزائر (Alger)",
+      communeName: "باب الزوار",
+      packId: "pack3",
+      productName: "Pack 3 Ultra",
+      total: 16550,
+      status: "abandoned",
+      recoveredOrderId: null,
+      utm: "pack3_dec_scale",
+      hoursAgo: 2,
+    },
+    {
+      id: "abn-dev-102",
+      name: "نذير عمراوي",
+      phone: "0663419082",
+      wilayaCode: 31,
+      wilayaName: "وهران (Oran)",
+      communeName: "السانية",
+      packId: "pack2",
+      productName: "Pack 2 Elite 6-in-1",
+      total: 13650,
+      status: "abandoned",
+      recoveredOrderId: null,
+      utm: "pack2_ugc_video",
+      hoursAgo: 6,
+    },
+    {
+      id: "abn-dev-103",
+      name: "كمال بن يونس",
+      phone: "0771884520",
+      wilayaCode: 25,
+      wilayaName: "قسنطينة (Constantine)",
+      communeName: "الخروب",
+      packId: "pack1",
+      productName: "Pack 1 Pro 4-in-1",
+      total: 5650,
+      status: "abandoned",
+      recoveredOrderId: null,
+      utm: "pack1_retarget",
+      hoursAgo: 11,
+    },
+    {
+      id: "abn-dev-104",
+      name: "أسامة دحمان",
+      phone: "0559672310",
+      wilayaCode: 19,
+      wilayaName: "سطيف (Sétif)",
+      communeName: "العلمة",
+      packId: "pack3",
+      productName: "Pack 3 Ultra",
+      total: 16650,
+      status: "abandoned",
+      recoveredOrderId: null,
+      utm: "pack3_dec_scale",
+      hoursAgo: 18,
+    },
+    {
+      id: "abn-dev-105",
+      name: "يونس فرحات",
+      phone: "0669301174",
+      wilayaCode: 9,
+      wilayaName: "البليدة (Blida)",
+      communeName: "بوفاريك",
+      packId: "pack4",
+      productName: "Sac Banane Moto Yamaha",
+      total: 5000,
+      status: "abandoned",
+      recoveredOrderId: null,
+      utm: "tiktok_workshop_q4",
+      hoursAgo: 26,
+    },
+    {
+      id: "abn-dev-106",
+      name: "منير زيتوني",
+      phone: "0778450912",
+      wilayaCode: 7,
+      wilayaName: "بسكرة (Biskra)",
+      communeName: "طولقة",
+      packId: "pack2",
+      productName: "Pack 2 Elite 6-in-1",
+      total: 13450,
+      status: "recovered",
+      recoveredOrderId: "ORVA-11028",
+      utm: "pack2_ugc_video",
+      hoursAgo: 32,
+    },
+    {
+      id: "abn-dev-107",
+      name: "رضا مسعودي",
+      phone: "0551987345",
+      wilayaCode: 6,
+      wilayaName: "بجاية (Béjaïa)",
+      communeName: "أقبو",
+      packId: "pack1",
+      productName: "Pack 1 Pro 4-in-1",
+      total: 5700,
+      status: "recovered",
+      recoveredOrderId: "ORVA-11021",
+      utm: "pack1_retarget",
+      hoursAgo: 44,
+    },
+    {
+      id: "abn-dev-108",
+      name: "إبراهيم قاسي",
+      phone: "0660114422",
+      wilayaCode: 13,
+      wilayaName: "تلمسان (Tlemcen)",
+      communeName: "مغنية",
+      packId: "pack3",
+      productName: "Pack 3 Ultra",
+      total: 16750,
+      status: "dismissed",
+      recoveredOrderId: null,
+      utm: "direct",
+      hoursAgo: 60,
+    },
+  ];
+  for (const s of samples) {
+    const ts = new Date(now - s.hoursAgo * 3600 * 1000).toISOString();
+    const record: AbandonedOrderRecord = {
+      id: s.id,
+      storeId: "orva",
+      draftKey: `orva:${s.id}`,
+      customerName: s.name,
+      customerPhone: s.phone,
+      customerPhoneMasked: maskPhoneForPrivacy(s.phone),
+      wilayaCode: s.wilayaCode,
+      wilayaName: s.wilayaName,
+      communeName: s.communeName,
+      packId: s.packId,
+      productName: s.productName,
+      variantLabel: "الباك الكامل",
+      estimatedTotalDzd: s.total,
+      status: s.status,
+      recoveredOrderId: s.recoveredOrderId,
+      sourceUrl: `https://orva-store.com/${s.packId}/`,
+      utmCampaign: s.utm,
+      createdAt: ts,
+      updatedAt: ts,
+    };
+    store.set(record.draftKey, record);
+  }
+}
+
 function getMemoryStore(): Map<string, AbandonedOrderRecord> {
   g.__orvaAbandonedMemory ??= new Map();
+  seedDevAbandonedOrders(g.__orvaAbandonedMemory);
   return g.__orvaAbandonedMemory;
 }
 

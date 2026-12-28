@@ -872,7 +872,7 @@ export function AlgeriaMap({
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
           className={`w-full ${
-            compactRouteView ? "h-[340px] sm:h-[430px]" : "h-[520px] sm:h-[620px]"
+            compactRouteView ? "h-[300px] sm:h-[360px]" : "h-[520px] sm:h-[620px]"
           } relative overflow-hidden select-none touch-none ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
         >
           <svg

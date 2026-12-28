@@ -266,6 +266,147 @@ export async function recordLandingVisit(
   };
 }
 
+let devProfitabilitySeeded = false;
+
+function seedDevAdProfitabilityIfEmpty(): void {
+  if (process.env.NODE_ENV !== "development" || devProfitabilitySeeded) return;
+  if (memoryAdSpendDaily.size > 0 || memoryVisits.size > 0 || memoryAdsCatalog.size > 0) {
+    devProfitabilitySeeded = true;
+    return;
+  }
+  devProfitabilitySeeded = true;
+
+  const adsMeta = [
+    {
+      adId: "12021984120213",
+      adName: "Pack 3 Ultra — Scale Reel AR",
+      adsetId: "12021984120112",
+      adsetName: "Broad DZ 24-50",
+      campaignId: "12021984120011",
+      campaignName: "ORVA Pack3 Dec Scale",
+      productId: "legacy-pack3",
+      dailyUsd: 26,
+      dailyClicks: 220,
+      dailyImpr: 9800,
+    },
+    {
+      adId: "12021984120215",
+      adName: "Pack 2 Elite — UGC Demo",
+      adsetId: "12021984120114",
+      adsetName: "Workshops & Mechanics",
+      campaignId: "12021984120011",
+      campaignName: "ORVA Pack3 Dec Scale",
+      productId: "legacy-pack2",
+      dailyUsd: 18,
+      dailyClicks: 165,
+      dailyImpr: 7400,
+    },
+    {
+      adId: "12021984550223",
+      adName: "Pack 1 Pro — Retarget Carousel",
+      adsetId: "12021984550122",
+      adsetName: "30d Visitors & Engagers",
+      campaignId: "12021984550022",
+      campaignName: "ORVA Retargeting Q4",
+      productId: "legacy-pack1",
+      dailyUsd: 11,
+      dailyClicks: 115,
+      dailyImpr: 4200,
+    },
+    {
+      adId: "tt_884122",
+      adName: "Workshop Kit — TikTok Spark",
+      adsetId: "tt_884121",
+      adsetName: "Algeria Men 22-45",
+      campaignId: "tt_884120",
+      campaignName: "TikTok Workshop Q4",
+      productId: "legacy-pack2",
+      dailyUsd: 14,
+      dailyClicks: 190,
+      dailyImpr: 11500,
+    },
+  ];
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const rate = 280;
+
+  for (const ad of adsMeta) {
+    memoryAdsCatalog.set(ad.adId, {
+      adId: ad.adId,
+      adName: ad.adName,
+      adsetId: ad.adsetId,
+      adsetName: ad.adsetName,
+      campaignId: ad.campaignId,
+      campaignName: ad.campaignName,
+      creativeThumbnail: null,
+      previewUrl: null,
+      effectiveStatus: "ACTIVE",
+      productId: ad.productId,
+      updatedAtUtc: nowIso,
+    });
+  }
+
+  for (let d = 0; d < 28; d += 1) {
+    const dt = new Date(now.getTime() - d * 86_400_000);
+    const ymd = toAlgiersBusinessDate(dt);
+    const factor = 0.8 + ((d * 7) % 5) * 0.1;
+
+    for (const ad of adsMeta) {
+      const spendUsd = Math.round(ad.dailyUsd * factor * 100) / 100;
+      const spendDzd = Math.round(spendUsd * rate);
+      const key = `${ymd}:${ad.adId}`;
+      memoryAdSpendDaily.set(key, {
+        id: `dev-spend-${ymd}-${ad.adId}`,
+        spendDate: ymd,
+        adId: ad.adId,
+        adName: ad.adName,
+        adsetId: ad.adsetId,
+        adsetName: ad.adsetName,
+        campaignId: ad.campaignId,
+        campaignName: ad.campaignName,
+        accountCurrency: "USD",
+        spendOriginal: spendUsd,
+        spendUsd,
+        usdToDzdRate: rate,
+        spendDzd,
+        impressions: Math.round(ad.dailyImpr * factor),
+        clicks: Math.round(ad.dailyClicks * factor),
+        metaPurchases: 1 + ((d + ad.dailyUsd) % 3),
+        updatedAtUtc: nowIso,
+      });
+
+      // Seed representative daily landing visits
+      for (let v = 0; v < 4; v += 1) {
+        const sid = `dev-visit-${ymd}-${ad.adId}-${v}`;
+        memoryVisits.set(`${sid}:${ymd}:${ad.adId}`, {
+          id: sid,
+          sessionId: sid,
+          visitorId: `vis-${d}-${v}`,
+          visitDate: ymd,
+          adId: ad.adId,
+          adName: ad.adName,
+          adsetId: ad.adsetId,
+          campaignId: ad.campaignId,
+          utmSource: ad.adId.startsWith("tt_") ? "tiktok" : "facebook",
+          utmMedium: "paid_social",
+          utmCampaign: ad.campaignName,
+          utmContent: ad.adName,
+          utmTerm: null,
+          fbclid: ad.adId.startsWith("tt_") ? null : `IwZXh0bgDev${d}${v}`,
+          attributionSource: ad.adId.startsWith("tt_") ? "tiktok_ads" : "meta_ads",
+          landingUrl: `https://orva-store.com/${ad.productId.replace("legacy-", "")}/`,
+          landingPath: `/${ad.productId.replace("legacy-", "")}/`,
+          referrer: ad.adId.startsWith("tt_") ? "https://www.tiktok.com/" : "https://l.facebook.com/",
+          device: v % 4 === 0 ? "desktop" : "mobile",
+          createdAtUtc: dt.toISOString(),
+        });
+      }
+    }
+  }
+  lastMetaSyncAtUtc = nowIso;
+}
+
 export async function listLandingVisitsInRange(
   sinceYmd?: string | null,
   untilYmd?: string | null,
@@ -314,6 +455,7 @@ export async function listLandingVisitsInRange(
     }
   }
 
+  seedDevAdProfitabilityIfEmpty();
   return Array.from(memoryVisits.values()).filter((v) => {
     if (sinceYmd && v.visitDate < sinceYmd) return false;
     if (untilYmd && v.visitDate > untilYmd) return false;
@@ -462,6 +604,7 @@ export async function listAdSpendDailyInRange(
     }
   }
 
+  seedDevAdProfitabilityIfEmpty();
   return Array.from(memoryAdSpendDaily.values()).filter((r) => {
     if (sinceYmd && r.spendDate < sinceYmd) return false;
     if (untilYmd && r.spendDate > untilYmd) return false;
@@ -571,6 +714,7 @@ export async function listAdsCreativeCatalog(): Promise<Record<string, AdCreativ
     }
   }
 
+  seedDevAdProfitabilityIfEmpty();
   for (const [id, rec] of memoryAdsCatalog.entries()) {
     out[id] = rec;
   }
